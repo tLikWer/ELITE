@@ -73,5 +73,7 @@ mkdir -p "${INTERDIR}"
   LDFLAGS="$LDFLAGS ${OPT_LDFLAGS} -fPIE -miphoneos-version-min=${MINIOSVERSION} -L${OUTPUTDIR}/lib" \
   CFLAGS="$CFLAGS ${EXTRA_CFLAGS} ${OPT_CFLAGS} -fPIE -miphoneos-version-min=${MINIOSVERSION} -I${OUTPUTDIR}/include -isysroot ${SDK_PATH}" \
 
-make -j
+# An unqualified -j starts an unlimited number of compilers inside one Bazel
+# action, ignoring Bazel's --jobs limit and exhausting small CI machines.
+make -j4
 make install

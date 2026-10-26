@@ -166,14 +166,15 @@ def decode_secret(env, key):
         raise ConfigError(f"{key} must be valid Base64") from None
 
 
-def check_host():
+def check_host(*, require_build_space=True):
     require(platform.system() == "Darwin", "iOS compilation/signing requires macOS + Xcode; Windows supports 'validate' and the portable tests only")
     require(platform.machine() == "arm64", "Use an Apple Silicon Codemagic machine")
     versions = read_json(ROOT / "versions.json")
     actual = capture(["xcodebuild", "-version"]).splitlines()[0]
     require(actual == "Xcode " + versions["xcode"], f"Expected Xcode {versions['xcode']}; selected {actual}")
     require(int(platform.mac_ver()[0].split('.')[0]) >= int(versions["macos"]), "macOS image is older than versions.json")
-    require(shutil.disk_usage(ROOT).free >= 45 * 1024**3, "At least 45 GiB of free disk space is required before the iOS build")
+    if require_build_space:
+        require(shutil.disk_usage(ROOT).free >= 45 * 1024**3, "At least 45 GiB of free disk space is required before the iOS build")
     print(f"Apple Silicon / {actual} / macOS {platform.mac_ver()[0]}")
 
 
@@ -318,7 +319,8 @@ def build():
     args = [sys.executable, "build-system/Make/Make.py", "--cacheDir=" + str(ROOT / "build-input/bazel-cache"),
             "build", "--configurationPath=" + str(PRIVATE / "configuration.json"),
             "--codesigningInformationPath=" + str(PRIVATE / "signing"), "--buildNumber=" + number,
-            "--configuration=release_arm64", "--outputBuildArtifactsPath=" + str(PRIVATE / "output")]
+            "--configuration=release_arm64", "--continueOnError",
+            "--outputBuildArtifactsPath=" + str(PRIVATE / "output")]
     if settings["embed_watch_app"]:
         args += ["--embedWatchApp", "--watchApiId=" + config["api_id"], "--watchApiHash=" + config["api_hash"],
                  "--watchProvisioningProfile=" + str(PRIVATE / "signing/profiles/WatchApp.mobileprovision")]
@@ -329,22 +331,23 @@ def build():
             print(safe, end="", flush=True)
             log.write(safe)
         require(proc.wait() == 0, "Official Bazel build failed; see sanitized artifacts/build.log")
-    shutil.copyfile(PRIVATE / "output/Telegram.ipa", ARTIFACTS / "Elite.ipa")
-    shutil.copyfile(PRIVATE / "output/Telegram.DSYMs.zip", ARTIFACTS / "Elite.DSYMs.zip")
+    # Leave uploadable files private until verify_ipa has checked every bundle.
+    # Codemagic publishing can run after a failed script.
     write_json(ARTIFACTS / "build-metadata.json", {
         "elite_commit": capture(["git", "rev-parse", "HEAD"]), "upstream_commit": settings["upstream_commit"],
         "bundle_id": config["bundle_id"], "build_number": number, "versions": read_json(ROOT / "versions.json"),
         "submodules": capture(["git", "submodule", "status", "--recursive"]).splitlines(),
-        "ipa_sha256": hashlib.sha256((ARTIFACTS / "Elite.ipa").read_bytes()).hexdigest(),
+        "ipa_sha256": hashlib.sha256((PRIVATE / "output/Telegram.ipa").read_bytes()).hexdigest(),
     })
 
 
 def verify_ipa():
-    check_host()
+    # The compiler has already consumed part of the pre-build disk allowance.
+    check_host(require_build_space=False)
     config = read_json(PRIVATE / "configuration.json")
     metadata = read_json(ARTIFACTS / "build-metadata.json")
     with tempfile.TemporaryDirectory(prefix="elite-ipa-") as tmp:
-        capture(["ditto", "-x", "-k", ARTIFACTS / "Elite.ipa", tmp])
+        capture(["ditto", "-x", "-k", PRIVATE / "output/Telegram.ipa", tmp])
         apps = list((Path(tmp) / "Payload").glob("*.app"))
         require(len(apps) == 1, "IPA must contain exactly one app")
         app = apps[0]
@@ -378,6 +381,11 @@ def verify_ipa():
             checked.append(bid)
         require(set(checked) == set(expected) and len(checked) == len(expected), "Required extension or Watch app missing/duplicated in IPA")
     write_json(ARTIFACTS / "verification.json", {"signed_bundles": checked, "production_apns": True, "codesign_verified": True, "runtime_tested": False, "apple_upload_validated": False})
+    shutil.copyfile(PRIVATE / "output/Telegram.DSYMs.zip", ARTIFACTS / "Elite.DSYMs.zip")
+    # Expose the IPA last, only after signature/entitlement verification succeeds.
+    pending = ARTIFACTS / "Elite.ipa.pending"
+    shutil.copyfile(PRIVATE / "output/Telegram.ipa", pending)
+    pending.replace(ARTIFACTS / "Elite.ipa")
     print(f"PASS: signed IPA and all {len(checked)} app/extension bundles; device/runtime testing remains required")
 
 

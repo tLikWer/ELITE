@@ -9,6 +9,10 @@ SOURCE_DIR="$2"
 BUILD_DIR=$(echo "$(cd "$(dirname "$3")"; pwd -P)/$(basename "$3")")
 OPENSSL_DIR="$4"
 
+# Bazel genrules have a restricted PATH (no /usr/sbin). Do not derive -j from
+# sysctl: a missing command turns it into unlimited parallelism on CI machines.
+BUILD_JOBS=4
+
 openssl_crypto_library="${OPENSSL_DIR}/lib/libcrypto.a"
 options=""
 options="$options -DOPENSSL_FOUND=1"
@@ -22,8 +26,10 @@ cd "$BUILD_DIR"
 # Generate source files
 mkdir native-build
 cd native-build
-cmake -DTD_GENERATE_SOURCE_FILES=ON ../td
-cmake --build . -- -j$(sysctl -n hw.ncpu)
+# CMake can discover Homebrew ccache outside PATH, but TDLib launches it by its
+# bare name. Bazel already caches this action; disable the optional inner cache.
+cmake -DTD_GENERATE_SOURCE_FILES=ON -DCCACHE_FOUND=OFF ../td
+cmake --build . --parallel "$BUILD_JOBS"
 cd ..
 
 if [ "$ARCH" = "arm64" ]; then
@@ -53,5 +59,5 @@ echo "set(CMAKE_SYSTEM_NAME Darwin)" >> toolchain.cmake
 echo "set(CMAKE_SYSTEM_PROCESSOR aarch64)" >> toolchain.cmake
 echo "set(CMAKE_C_COMPILER $(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang)" >> toolchain.cmake
 
-cmake -G"Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=toolchain.cmake -DCMAKE_OSX_SYSROOT=${IOS_SYSROOT[0]} ../td $options
-make tde2e -j$(sysctl -n hw.ncpu)
+cmake -G"Unix Makefiles" -DCCACHE_FOUND=OFF -DCMAKE_TOOLCHAIN_FILE=toolchain.cmake -DCMAKE_OSX_SYSROOT=${IOS_SYSROOT[0]} ../td $options
+cmake --build . --target tde2e --parallel "$BUILD_JOBS"

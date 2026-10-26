@@ -62,3 +62,20 @@ After registering the Apple IDs and protected variables in README, run `elite-io
 - Test alongside official Telegram, including deep-link routing. Optional Watch builds require their own additional profile and device checks.
 
 Report any failures with the build number, sanitized CI log and device/iOS version. A passing configuration check is not evidence of runtime success or Apple review approval.
+
+## Follow-up: Codemagic build 5 (2026-10-26)
+
+Inspected build `6adf70804a72334e32e5632f`, source `ecb7b3363cb9a897b50d394c8744cec44aa32ead`, on Mac mini M2 / Xcode 27.1 / macOS 27.0.1 through the owner's Chrome tab. Metal setup and validation of seven App Store profiles and their Distribution identity passed. The full Bazel build failed in `//third-party/td:td_build` after 613 seconds; no successful IPA was produced.
+
+Confirmed errors: `sysctl: command not found`, followed by unbounded `cmake --build . -- -j`; `/bin/sh: ccache: command not found`. The action PATH was `/bin:/usr/bin:/usr/local/bin`. TDLib's CMake discovers ccache through CMake's system paths but launches it by bare name. Both native-generator and target configurations now pass `-DCCACHE_FOUND=OFF`, and both build phases use four jobs. This uses the documented [CMake find_program cached-variable behavior](https://cmake.org/cmake/help/latest/command/find_program.html); no system tools or application features are replaced.
+
+Additional pipeline review and fixes:
+
+- Opus's Apple build used unbounded `make -j`; it now uses `make -j4`.
+- IPA verification no longer repeats the **pre-build** 45 GiB reserve requirement after compilation has consumed disk space. Host/Xcode checks still run.
+- Uploadable artifacts remain private until all seven bundles pass verification. The IPA is copied to a non-artifact temporary filename and renamed only on successful copy, so a verification or copy failure cannot expose an incomplete IPA to the existing publishing configuration.
+- The official Make.py invocation now uses its supported `--continueOnError` option (Bazel `--keep_going`) to report failures in independent build branches in one CI run. It still exits unsuccessfully if any branch fails.
+
+Local checks after these changes: 31 Elite Python tests passed, including actual shell-driver execution with test-only tool substitutes for device/simulator/macOS architecture branches and simulated IPA/signature failure cases; 44 upstream Python tests passed; real Postbox import check passed; configuration validation, Bash syntax checks and `git diff --check` passed. The upstream one-second performance assertion failed once (1.276 s) while another source scan was running concurrently, then the whole upstream suite passed when run alone; its threshold was not relaxed. The Codemagic workflow already runs these checks sequentially.
+
+These portable tests do not compile C++/Swift or validate real Apple signatures. The modified full iOS build still requires the owner's next Codemagic run. No push, build trigger, upload or deployment was performed during this fix.
