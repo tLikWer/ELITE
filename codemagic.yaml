@@ -1,7 +1,7 @@
 workflows:
   elite-ios:
     name: Elite - signed iOS IPA (Bazel)
-    instance_type: mac_mini_m4
+    instance_type: mac_mini_m2
     max_build_duration: 120
     integrations:
       app_store_connect: SavdoGO
