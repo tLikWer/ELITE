@@ -78,6 +78,23 @@ class ProfileTests(unittest.TestCase):
     def test_complete_distribution_profile(self):
         elite.validate_profile(self.profile, self.config, "")
 
+    def test_apple_icloud_profile_wildcards(self):
+        for value in ("*", ["*"]):
+            with self.subTest(value=value):
+                self.profile["Entitlements"]["com.apple.developer.icloud-services"] = value
+                elite.validate_profile(self.profile, self.config, "")
+
+    def test_partial_or_invalid_icloud_profile_services_rejected(self):
+        for value in ([], ["CloudKit"], ["CloudDocuments"], "CloudKit", None, {"*": True}, [None]):
+            with self.subTest(value=value), self.assertRaises(elite.ConfigError):
+                elite.validate_icloud_services(value, provisioning_profile=True)
+
+    def test_signed_app_requires_concrete_icloud_services(self):
+        elite.validate_icloud_services(["CloudKit", "CloudDocuments"])
+        for value in ("*", ["*"], ["CloudKit"], ["CloudDocuments"], ["CloudKit", "CloudDocuments", "*"]):
+            with self.subTest(value=value), self.assertRaises(elite.ConfigError):
+                elite.validate_icloud_services(value)
+
     def test_extension_profile_matches_exact_suffix(self):
         self.profile["Entitlements"]["application-identifier"] += ".Share"
         elite.validate_profile(self.profile, self.config, ".Share")
