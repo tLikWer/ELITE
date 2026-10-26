@@ -6,6 +6,7 @@ Run: python3 -m unittest discover -s build-system/Make/tests -v
 import io
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,7 +28,17 @@ class TreeTestCase(unittest.TestCase):
         self.allow_access()
 
     def tearDown(self):
-        shutil.rmtree(self.root)
+        # Git objects are read-only on Windows. Only retry removal inside this
+        # test's own temporary directory; do not mask unrelated cleanup errors.
+        def remove_readonly(function, path, exc_info):
+            if not isinstance(exc_info[1], PermissionError):
+                raise exc_info[1]
+            root = os.path.realpath(self.root)
+            if os.path.commonpath([root, os.path.realpath(path)]) != root:
+                raise exc_info[1]
+            os.chmod(path, stat.S_IWRITE)
+            function(path)
+        shutil.rmtree(self.root, onerror=remove_readonly)
 
     def write(self, path, text):
         full = os.path.join(self.root, path)

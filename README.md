@@ -1,116 +1,113 @@
-# Telegram iOS Source Code Compilation Guide
+# Elite for iOS
 
-We welcome all developers to use our API and source code to create applications on our platform.
-There are several things we require from **all developers** for the moment.
+Elite — неофициальный клиент Telegram API на основе **официального Telegram-iOS 13.1.1**. Исходный интерфейс, авторизация, чаты, группы, каналы, медиа, звонки и шесть iOS-расширений сохранены. Backend и заглушки не добавлены.
 
-# Creating your Telegram Application
+Это подготовленный исходный проект, **не проверенный на iPhone бинарник**. На Windows iOS/IPA не собирается. Результаты проверок: [elite/VERIFICATION.md](elite/VERIFICATION.md).
 
-1. [**Obtain your own api_id**](https://core.telegram.org/api/obtaining_api_id) for your application.
-2. Please **do not** use the name Telegram for your app — or make sure your users understand that it is unofficial.
-3. Kindly **do not** use our standard logo (white paper plane in a blue circle) as your app's logo.
-3. Please study our [**security guidelines**](https://core.telegram.org/mtproto/security_guidelines) and take good care of your users' data and privacy.
-4. Please remember to publish **your** code too in order to comply with the licences.
+## Изменения
 
-# Quick Compilation Guide
+- Название iOS-приложения и расширений: **Elite**. Внутренние имена Bazel-целей, модулей и `Telegram.app` сохранены для совместимости.
+- Bundle ID: `org.elite.messenger.a9f47c2e6b10`. Выбран уникальный ID, но он ещё не зарегистрирован в Apple. При необходимости измените его в [elite/project.json](elite/project.json) до регистрации.
+- Собственная иконка E, включая 12 вариантов выбора иконки и Watch. На первом intro-экране есть указание на Telegram API. Это необходимые отличия по [условиям Telegram](https://core.telegram.org/api/terms).
+- Сборка через официальный `build-system/Make/Make.py` → Bazel, безопасная подготовка credentials, проверка профилей и подписанного IPA.
+- Две относительные ссылки submodule заменены официальными абсолютными URL для работы в вашем GitHub-репозитории.
+- Унаследованные GitHub/GitLab workflow с автопубликацией сохранены в `elite/upstream-ci/*.disabled`, чтобы ваш push не запускал чужую схему выпуска.
 
-## Get the Code
+## Основа и инструменты
 
-```
-git clone --recursive -j8 https://github.com/TelegramMessenger/Telegram-iOS.git
-```
+| Параметр | Значение |
+|---|---|
+| Upstream | https://github.com/TelegramMessenger/Telegram-iOS |
+| Тег | `release-13.1.1` |
+| Commit | `fb0e62ba8a147f0821da6aa63c09da7d79a10111` |
+| Xcode / Bazel | `27.1` / `9.2.0`, SHA256 Bazel из `versions.json` |
+| Codemagic | Apple Silicon `mac_mini_m4`, macOS 27 |
+| Минимальная iOS | `15.0` |
+| Локальная ветка | `elite` |
 
-## Setup Xcode
+Все 13 Git-submodule скачаны на pinned commits, включая LFS wallet-engine. Остальные **macOS toolchains и Bazel archives** скачиваются в CI по upstream `MODULE.bazel` / `MODULE.bazel.lock`; они не выдаются за установленные на Windows. Проверки Xcode/Bazel не обходятся. [Образ Xcode 27.1](https://docs.codemagic.io/specs-macos/xcode-27-1/) проверен по документации Codemagic.
 
-Install Xcode (directly from https://developer.apple.com/download/applications or using the App Store).
+## 1. Ваши Telegram и Apple данные
 
-## Adjust Configuration
+1. Получите свои `api_id` и `api_hash` в [my.telegram.org → API development tools](https://my.telegram.org/apps). Значения из upstream `appstore-configuration.json` и sample profiles сохранены для истории, но **Elite CI их не читает**.
+2. Нужны Apple Developer Program и ваш Team ID.
+3. Зарегистрируйте App IDs, общий App Group и iCloud из [elite/SIGNING.md](elite/SIGNING.md). Создайте **семь App Store distribution provisioning profiles**, подписываемых одним вашим Apple Distribution сертификатом.
+4. Подготовьте `.p12` с сертификатом **и приватным ключом** и его пароль. Можно создать/скачать сертификат через интеграцию Codemagic с Apple Developer Portal. Один `.cer` без ключа не подходит.
+5. Создайте приложение **Elite** в App Store Connect с выбранным Bundle ID. Запишите его **числовой Apple ID** (не адрес Apple ID и не Team ID).
+6. Настройте APNs на стороне Telegram по [elite/SIGNING.md](elite/SIGNING.md). Это отдельно от подписи IPA.
 
-1. Generate a random identifier:
-```
-openssl rand -hex 8
-```
-2. Create a new Xcode project. Use `Telegram` as the Product Name. Use `org.{identifier from step 1}` as the Organization Identifier.
-3. Open `Keychain Access` and navigate to `Certificates`. Locate `Apple Development: your@email.address (XXXXXXXXXX)` and double tap the certificate. Under `Details`, locate `Organizational Unit`. This is the Team ID.
-4. Edit `build-system/template_minimal_development_configuration.json`. Use data from the previous steps.
+## 2. GitHub
 
-## Generate an Xcode project
+Git-история Telegram сохранена. Официальный remote переименован в `upstream`. Добавьте свой `origin` и отправьте ветку сами:
 
-```
-python3 build-system/Make/Make.py \
-    --cacheDir="$HOME/telegram-bazel-cache" \
-    generateProject \
-    --configurationPath=build-system/template_minimal_development_configuration.json \
-    --xcodeManagedCodesigning
-```
-
-# Advanced Compilation Guide
-
-## Xcode
-
-1. Copy and edit `build-system/appstore-configuration.json`.
-2. Copy `build-system/fake-codesigning`. Create and download provisioning profiles, using the `profiles` folder as a reference for the entitlements.
-3. Generate an Xcode project:
-```
-python3 build-system/Make/Make.py \
-    --cacheDir="$HOME/telegram-bazel-cache" \
-    generateProject \
-    --configurationPath=configuration_from_step_1.json \
-    --codesigningInformationPath=directory_from_step_2
+```powershell
+git remote add origin https://github.com/YOUR_ACCOUNT/Elite-iOS.git
+git push -u origin elite
 ```
 
-## IPA
+Эти команды здесь не выполнялись. В Codemagic выберите ветку `elite`. Для GPL-распространения предоставьте получателям соответствующий исходный код с изменениями; удобно использовать публичный GitHub-репозиторий. Секреты исключены из Git.
 
-1. Repeat the steps from the previous section. Use distribution provisioning profiles.
-2. Run:
-```
-python3 build-system/Make/Make.py \
-    --cacheDir="$HOME/telegram-bazel-cache" \
-    build \
-    --configurationPath=...see previous section... \
-    --codesigningInformationPath=...see previous section... \
-    --buildNumber=100001 \
-    --configuration=release_arm64
-```
+Для нового checkout: `git -c core.longpaths=true clone --recursive -j4 YOUR_REPO_URL`. Если старый Git for Windows остановит clone из-за автоматически созданного Git LFS `post-checkout` hook, проверьте его содержимое и повторите `git submodule update --init --recursive -j4` в уже созданном checkout. Не отключайте глобально защиту hooks.
 
-# FAQ
+## 3. Codemagic
 
-## Xcode is stuck at "build-request.json not updated yet"
+Подключите репозиторий как native iOS / YAML application. Создайте environment group **`elite_credentials`**, доступную приложению. Секреты отметьте **Secure**.
 
-Occasionally, you might observe the following message in your build log:
-```
-"/Users/xxx/Library/Developer/Xcode/DerivedData/Telegram-xxx/Build/Intermediates.noindex/XCBuildData/xxx.xcbuilddata/build-request.json" not updated yet, waiting...
-```
+| Переменная | Значение |
+|---|---|
+| `TELEGRAM_API_ID` | Ваш Telegram API ID |
+| `TELEGRAM_API_HASH` | Ваш API Hash, Secure |
+| `APPLE_TEAM_ID` | Ваш Team ID, 10 символов |
+| `APP_STORE_APPLE_ID` | Числовой ID приложения Elite в App Store Connect |
+| `ELITE_P12_BASE64` | Base64 вашего Distribution P12, Secure |
+| `ELITE_P12_PASSWORD` | Пароль P12, Secure; пустой только для реально незашифрованного P12 |
+| `ELITE_PROFILES_ZIP_BASE64` | Base64 ZIP с семью `.mobileprovision` в корне, Secure |
+| `ELITE_BUILD_NUMBER` | Необязательно: явный новый номер сборки |
+| `ELITE_PREMIUM_PRODUCT_ID` | Необязательно: ваш реальный согласованный StoreKit product ID; по умолчанию пусто |
 
-Should this occur, simply cancel the ongoing build and initiate a new one.
+Подготовка Base64 на Windows без печати секретов:
 
-## Telegram_xcodeproj: no such package 
-
-Following a system restart, the auto-generated Xcode project might encounter a build failure accompanied by this error:
-```
-ERROR: Skipping '@rules_xcodeproj_generated//generator/Telegram/Telegram_xcodeproj:Telegram_xcodeproj': no such package '@rules_xcodeproj_generated//generator/Telegram/Telegram_xcodeproj': BUILD file not found in directory 'generator/Telegram/Telegram_xcodeproj' of external repository @rules_xcodeproj_generated. Add a BUILD file to a directory to mark it as a package.
+```powershell
+.\ci\prepare-secrets.ps1 -Certificate C:\Signing\Elite.p12 -ProfilesDirectory C:\Signing\Profiles
 ```
 
-If you encounter this issue, re-run the project generation steps in the README.
+Скопируйте содержимое созданных `elite-private/upload/ELITE_P12_BASE64.txt` и `ELITE_PROFILES_ZIP_BASE64.txt` в Secure variables. Пароль вводится отдельно. После переноса удалите временные файлы; папка исключена из Git.
 
+Вручную запустите **`elite-ios`**. Workflow проверит инструменты и исходники, выполнит переносимые тесты и `PostboxImportCheck`, проверит семь профилей, импортирует сертификат, вызовет официальный `Make.py build --configuration=release_arm64` и проверит полученный подписанный IPA. Основное приложение не собирается Flutter/CocoaPods/обычным Xcode archive. Bazel сразу создаёт IPA; повторный export через Xcode не нужен.
 
-# Tips
+Артефакты: `Elite.ipa`, `Elite.DSYMs.zip`, `build-metadata.json`, `verification.json`, фильтрованный `build.log`. EXIT trap удаляет временные API/signing файлы также при обычной ошибке. Принудительное завершение VM не гарантирует trap. Compiled outputs не кэшируются между CI-запусками: они содержат embedded API Hash. API Hash необходим клиенту и может быть извлечён из IPA; secure variables защищают Git и логи, а не скрывают его от владельца бинарника.
 
-## Codesigning is not required for simulator-only builds
+Номер сборки: `100000 + PROJECT_BUILD_NUMBER`, либо явный `ELITE_BUILD_NUMBER`. При повторном подключении CI или существующих загрузках задайте номер больше последнего в App Store Connect. Workflow рассчитан на 120 минут и jobs=4; холодная сборка может потребовать большего лимита/машины на вашем тарифе.
 
-Add `--disableProvisioningProfiles`:
+## 4. Загрузка в TestFlight через Codemagic — включаете сами
+
+В рабочем YAML **нет publishing и автоматических triggers**. После проверки IPA подключите свою App Store Connect API integration: Key ID, Issuer ID, ваш `.p8`, роль с правом загрузки (например App Manager).
+
+Когда решите включить загрузку, добавьте к `workflows.elite-ios`:
+
+```yaml
+integrations:
+  app_store_connect: Elite App Store Connect
+publishing:
+  app_store_connect:
+    auth: integration
+    submit_to_testflight: true
+    submit_to_app_store: false
 ```
-python3 build-system/Make/Make.py \
-    --cacheDir="$HOME/telegram-bazel-cache" \
-    generateProject \
-    --configurationPath=path-to-configuration.json \
-    --codesigningInformationPath=path-to-provisioning-data \
-    --disableProvisioningProfiles
-```
 
-## Versions
+Имя integration должно совпасть с вашим. Изменение YAML и следующий ручной запуск выполняете вы. Build-only workflow не требует `.p8`, Key ID и Issuer ID. После обработки Apple заполните export compliance, beta information, privacy policy и metadata; внешние тестеры могут потребовать Beta App Review. Установите приложение через TestFlight. Сборка IPA сама по себе не означает принятия Apple.
 
-Each release is built using a specific Xcode version (see `versions.json`). The helper script checks the versions of the installed software and reports an error if they don't match the ones specified in `versions.json`. It is possible to bypass these checks:
+## Ограничения стороннего клиента
 
-```
-python3 build-system/Make/Make.py --overrideXcodeVersion build ... # Don't check the version of Xcode
-```
+- Реальную авторизацию, звонки, медиа и push нужно проверить на iPhone. Способ выдачи кода входа выбирает Telegram; код авторизации сохранён.
+- Push/звонки в фоне требуют регистрации ваших APNs/VoIP credentials у Telegram, а не только production entitlement. Без этого уведомления как в официальном приложении не гарантированы.
+- Upstream ограничивает права на `t.me`/`telegram.me`, специальные PushKit/CarPlay/filtering/background GPU entitlements, Apple Sign-In и Apple Pay merchant IDs своими Bundle IDs. Elite не присваивает чужие права. Нужны разрешения Apple/Telegram; для Universal Links — участие владельца домена. Исходные схемы `tg://`/`telegram://` сохранены, но при двух клиентах выбор обработчика зависит от iOS. Для собственных переходов добавлена уникальная схема из `elite/project.json`.
+- Код Premium, Stars и платежей сохранён. Официальные StoreKit products и merchant credentials не принадлежат вашему приложению. Произвольный собственный product ID не даёт интеграции с Telegram billing; покупки требуют отдельного согласования и проверки. Заглушки не используются.
+- Watch исходники сохранены; как в upstream, отдельный Watch app по умолчанию не встроен. Для него задайте `embed_watch_app: true` в `elite/project.json` и добавьте восьмой профиль `.watchkitapp`. Официальный wrapper использует ваши API credentials. Watch-сборка не проверена на Windows.
+- Визуальная работа Icon Composer/intro после изменения брендинга и анимации на устройстве ещё не проверены. Полное равенство возможностей официальной сборке нельзя обещать только по исходному коду.
+
+## Лицензии и источники
+
+[LICENSE](LICENSE), [NOTICE.md](NOTICE.md), [README.upstream.md](README.upstream.md). Сохранены лицензии библиотек и история авторства. Изменения Elite датированы 2026-10-26. При распространении укажите неофициальный характер клиента и Telegram API, предоставьте соответствующий исходный код без секретов.
+
+[Официальная сборка](https://github.com/TelegramMessenger/Telegram-iOS/tree/release-13.1.1), [API Terms](https://core.telegram.org/api/terms), [API ID](https://core.telegram.org/api/obtaining_api_id), [push](https://core.telegram.org/api/push-updates), [Codemagic signing](https://docs.codemagic.io/yaml-code-signing/alternative-code-signing-methods/), [Codemagic TestFlight](https://docs.codemagic.io/yaml-publishing/app-store-connect/).

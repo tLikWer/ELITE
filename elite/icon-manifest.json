@@ -1,0 +1,962 @@
+[
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@120x120-1.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "e079db0cc1b77447329f9595e53767b3577d28d1476fae5ca0657878374c8bae"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@120x120.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "e079db0cc1b77447329f9595e53767b3577d28d1476fae5ca0657878374c8bae"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@152x152.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "5f582e6f042f5499398c9e10b4eaa6a2d57e0b62b6dd40ca242cd4c47b695d31"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@167x167.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "2af5e302c7d7f22ef30ee98d9a40ef6a251beb3dd647d581cee8af662a9a3d9a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@180x180.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "0f5e6395aed639e00b335f67020cce66b7272bf33294a0ff560ff29e4f044a8c"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@20x20.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "026993284958535f244b5e19564ef9b52f053b18feaaf80ad55330496821eed2"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@29x29.png",
+    "width": 29,
+    "height": 29,
+    "sha256": "fc07cf937ca83cf320b401f446ba356c2f5902349ba1bafcd3a2d4c0d00cc1f1"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@40x40-1.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "905f62f4e77066471667ef36725e3ef40053e01518d86a08b160457dcd841817"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@40x40-2.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "905f62f4e77066471667ef36725e3ef40053e01518d86a08b160457dcd841817"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@40x40.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "905f62f4e77066471667ef36725e3ef40053e01518d86a08b160457dcd841817"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@58x58-2.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "a59b63753ab6f981b4d1c5b1f88089338bb6cea64cade4601fb8154710719019"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@58x58.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "a59b63753ab6f981b4d1c5b1f88089338bb6cea64cade4601fb8154710719019"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@60x60.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "be1c4c1d83ab053cbcb1bd1eb59421f94f34c0b94ae3c71aad193a74e2f51299"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@76x76.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "58cf2a3e0a94df8f2d7eb692fc97b64a72238ef822d3c79d8b06f021bc38e3c5"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@80x80-1.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "a1172cedf55a60b82a89c90d2a558e79b8999bd271f120616ebd6be8af57598b"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@80x80.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "a1172cedf55a60b82a89c90d2a558e79b8999bd271f120616ebd6be8af57598b"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackFilledIcon.appiconset/Icon4@87x87.png",
+    "width": 87,
+    "height": 87,
+    "sha256": "ba5f671230b823245fa772561d783d115d3a2041cb6e8f18b1e339854c2d81c0"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@120x120-1.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "de64e4d04af7379831efb3f1cb978dadf48ed0fe1b8a664aa55e15b221adfa24"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@120x120.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "de64e4d04af7379831efb3f1cb978dadf48ed0fe1b8a664aa55e15b221adfa24"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@152x152.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "4160c3e08205e3d76fe4d3fa8cff568462df5bbaefdaf491e9257cc68014713c"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@167x167.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "4ab99f2e4a2e0f9520ce248806894cc028d2445d9bef37832307ba20a8bcb4d1"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@180x180.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "5f791ce169f6fdff1b5deb0aba8948344450ca276a45e27a39f3e1f090bcff33"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@20x20.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "c58441b2c7fed9a297c6b0acb1cabcc842ee9738e8e438f6737b8edceb104c2a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@29x29.png",
+    "width": 29,
+    "height": 29,
+    "sha256": "797b58e4aff3ffd3182a7555a247d9f9e434f6c7f29c608128c736b836ec578d"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@40x40-1.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "8211e6f8c5f13dd3b6837c7a3c8ec8a33387fe1d90e9e80c59056fce63746d0a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@40x40-2.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "8211e6f8c5f13dd3b6837c7a3c8ec8a33387fe1d90e9e80c59056fce63746d0a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@40x40.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "8211e6f8c5f13dd3b6837c7a3c8ec8a33387fe1d90e9e80c59056fce63746d0a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@58x58-1.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "8584e2954006a1348fc5958d3ecbe7986ed0db756fe7613ff2b622374d1481f8"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@58x58.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "8584e2954006a1348fc5958d3ecbe7986ed0db756fe7613ff2b622374d1481f8"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@60x60.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "ec131c2bcc48e4f500c638f97c4e3d79119dac0aeb6c6907450a6bfb3f83f0eb"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@76x76.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "80f056e65ec7ebcc4859bac3f31564568d8ba30faa377a199b366e3abb376a23"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@80x80-1.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "2b15f7c4febb91b84406d7189ba8cd8126be05d3c957ee10a18557c82c6429fa"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@80x80.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "2b15f7c4febb91b84406d7189ba8cd8126be05d3c957ee10a18557c82c6429fa"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlackIcon.appiconset/Icon2@87x87.png",
+    "width": 87,
+    "height": 87,
+    "sha256": "207e2456fff9b06175db13956f58f7f89c2593c2107f79f66446e8ba835bbc8c"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@120x120-1.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "fbe66e6d576e729b41c963b121e1804438378c23e88fb09ec0a7b1ce8c50d810"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@120x120.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "fbe66e6d576e729b41c963b121e1804438378c23e88fb09ec0a7b1ce8c50d810"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@152x152.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "eb4311991666ff31d0e18f3c49007a1ae966cc4fde7b439619d251e2e6db293a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@167x167.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "41736cbe382fa70fe9792a964e88ce73a70ddf2246a0c428ae959d77c809d692"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@180x180.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "76666ab5be9c957d4a4bb4dab7de64bc1badb57aa43f1b5162d01839ff2c1204"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@20x20.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "f9af8b1844d8bb80d52dd7d95a289622075e919533a69bf575548b0781960d8e"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@29x29.png",
+    "width": 29,
+    "height": 29,
+    "sha256": "7a362b9a9f46a396e0f61419873aecfce6e6bee198790f0d03e4dc2f703de7ca"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@40x40-1.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "3e44b507b3cdb79b4002c493ce4e89f4e89d57fa5d39fd3b23673440455cdc73"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@40x40-2.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "3e44b507b3cdb79b4002c493ce4e89f4e89d57fa5d39fd3b23673440455cdc73"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@40x40.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "3e44b507b3cdb79b4002c493ce4e89f4e89d57fa5d39fd3b23673440455cdc73"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@58x58-1.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "545d2c011db76e3140db89032bbc1caee4f31c3a0e97be21c47d5f62bcc22b2f"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@58x58.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "545d2c011db76e3140db89032bbc1caee4f31c3a0e97be21c47d5f62bcc22b2f"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@60x60.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "b4d6833b4631a90d65a4e156e0613cf685427c4c5bb72144a766adf958abbe41"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@76x76.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "124fbc3a5f33aa388a62ee1c184af9b5532073171cb02b2f0fac1bbf6ba67775"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@80x80-1.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "e191c0e7388dbde75290a5b4808579d72d1f192424543a7f0ae087d5b471247e"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@80x80.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "e191c0e7388dbde75290a5b4808579d72d1f192424543a7f0ae087d5b471247e"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueFilledIcon.appiconset/Icon3@87x87.png",
+    "width": 87,
+    "height": 87,
+    "sha256": "277c430b1033647c30afd9a855a38270fc27fe8c0114939217ab1124c2c35e5f"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@120x120-1.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "fe4590a339d3a0df39db7d9bb56acdb7192c224fc8b558198e8c8e8c2ce7b3e2"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@120x120.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "fe4590a339d3a0df39db7d9bb56acdb7192c224fc8b558198e8c8e8c2ce7b3e2"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@152x152.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "36b608e696e8e61810b28b37af910b440378b87853ab297bc084e03f403c9e7f"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@167x167.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "2dcb26086234d2e9119c79ca7975b8e8bcf9fea42b356be712474dd6f354e864"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@180x180.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "58e72ad273acb600a5b9ea22497e34808423ec934dfadf92ed4ce6c68353a45d"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@20x20.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "7e7bdf2fd6b9865691ba58c576a7c72dc8b5c3b39c3a99064ff5a8c8f59f8344"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@29x29.png",
+    "width": 29,
+    "height": 29,
+    "sha256": "67ef0a90ab8054ccf935f78e6432ce5fbeae3cf73e61c5d4f1dc3937422ffcba"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@40x40-1.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "a8477a1822b68473e47604064bc022e697cb8207e4befe9f6a107d1a17e578f7"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@40x40-2.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "a8477a1822b68473e47604064bc022e697cb8207e4befe9f6a107d1a17e578f7"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@40x40.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "a8477a1822b68473e47604064bc022e697cb8207e4befe9f6a107d1a17e578f7"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@58x58-1.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "ecdd3fe63e7fee38f3407d079d7cb3e20c406b77903ecb0f13af6c4fc6f0fbfc"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@58x58.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "ecdd3fe63e7fee38f3407d079d7cb3e20c406b77903ecb0f13af6c4fc6f0fbfc"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@60x60.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "78e990f2c4621607908423fb1b07a5229214db7cf347f9dedd72bb4e50afe0c6"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@76x76.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "ff3fcd3418c92d6535830a3350056c631e976c2ab9219fb4a4fbe3140ebabf07"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@80x80-1.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "445d30e0a76c60c081ca7fb50750a4736168fe7e8931ceb5d355b6ee9da8ef42"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@80x80.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "445d30e0a76c60c081ca7fb50750a4736168fe7e8931ceb5d355b6ee9da8ef42"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/AppIcons.xcassets/BlueIcon.appiconset/Icon1@87x87.png",
+    "width": 87,
+    "height": 87,
+    "sha256": "e1eeae81f54712aeb4e87ec83cc24b1120596b69f4e49ac0bb59ad20d2debc88"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackClassicIcon.alticon/BlackClassicIcon@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "9e58053024c99dfdcab083c987d0bac6c672f814bae5ae5fbf62388ad71f31f2"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackClassicIcon.alticon/BlackClassicIcon@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "b0edcc296af79f9f45258350f309a01938677c2b9aee1e15d68aeaf7b8c4575d"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackClassicIcon.alticon/BlackClassicIconIpad.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "fec4480fa97d69648c78ad4170b44ccfb15562865f39301adbbc679908ab95c5"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackClassicIcon.alticon/BlackClassicIconIpad@2x.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "17afdd858545dec1382cffbc9073e43f125ced73c6c1dda7ba9b8c0d583bdf82"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackClassicIcon.alticon/BlackClassicIconLargeIpad@2x.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "9faf76a8894cee0a367590b06d7ee4c2c9f888843d7cde13acdb9d3ac31a2755"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackClassicIcon.alticon/BlackClassicNotificationIcon.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "59534f35ee4002273b75359853411b1781102873ee03b743cb329b3e4efc322a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackClassicIcon.alticon/BlackClassicNotificationIcon@2x.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "b8c5204b10f51ca9de579391bf83f17f4ac705ef638f248401e17376f2d3380c"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackClassicIcon.alticon/BlackClassicNotificationIcon@3x.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "dcf3383a60b188d6529c70c1a27349d3696f24ebcef37d7fcf0f9a49fc0db7b3"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackFilledIcon.alticon/BlackFilledIcon@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "e079db0cc1b77447329f9595e53767b3577d28d1476fae5ca0657878374c8bae"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackFilledIcon.alticon/BlackFilledIcon@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "0f5e6395aed639e00b335f67020cce66b7272bf33294a0ff560ff29e4f044a8c"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackFilledIcon.alticon/BlackFilledIconIpad.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "58cf2a3e0a94df8f2d7eb692fc97b64a72238ef822d3c79d8b06f021bc38e3c5"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackFilledIcon.alticon/BlackFilledIconIpad@2x.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "5f582e6f042f5499398c9e10b4eaa6a2d57e0b62b6dd40ca242cd4c47b695d31"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackFilledIcon.alticon/BlackFilledIconLargeIpad@2x.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "2af5e302c7d7f22ef30ee98d9a40ef6a251beb3dd647d581cee8af662a9a3d9a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackIcon.alticon/BlackIcon@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "de64e4d04af7379831efb3f1cb978dadf48ed0fe1b8a664aa55e15b221adfa24"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackIcon.alticon/BlackIcon@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "5f791ce169f6fdff1b5deb0aba8948344450ca276a45e27a39f3e1f090bcff33"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackIcon.alticon/BlackIconIpad.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "80f056e65ec7ebcc4859bac3f31564568d8ba30faa377a199b366e3abb376a23"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackIcon.alticon/BlackIconIpad@2x.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "4160c3e08205e3d76fe4d3fa8cff568462df5bbaefdaf491e9257cc68014713c"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackIcon.alticon/BlackIconLargeIpad@2x.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "4ab99f2e4a2e0f9520ce248806894cc028d2445d9bef37832307ba20a8bcb4d1"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackIcon.alticon/BlackNotificationIcon.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "c58441b2c7fed9a297c6b0acb1cabcc842ee9738e8e438f6737b8edceb104c2a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackIcon.alticon/BlackNotificationIcon@2x.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "8211e6f8c5f13dd3b6837c7a3c8ec8a33387fe1d90e9e80c59056fce63746d0a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlackIcon.alticon/BlackNotificationIcon@3x.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "ec131c2bcc48e4f500c638f97c4e3d79119dac0aeb6c6907450a6bfb3f83f0eb"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueClassicIcon.alticon/BlueClassicIcon@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "f995dc72eadc657efc87feb32bd5c86017b8630be0edb5e8c05003f06ef97b02"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueClassicIcon.alticon/BlueClassicIcon@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "9934eaaffe146dd00c178f9df9900b31fa360e7f3066cddc0054723446d4dae5"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueClassicIcon.alticon/BlueClassicIconIpad.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "72dad87b916241d1bc001a906f8fe03091f2f02664568d4e11a674c34b5bf9fd"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueClassicIcon.alticon/BlueClassicIconIpad@2x.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "e58b1ff58c1bbfa87b7012e5cd6f08c1870616fa4d68bdaf9bfcae4b36e2484b"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueClassicIcon.alticon/BlueClassicIconLargeIpad@2x.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "a656b234eaf8d7f25dd472acb70bffe55320b6c629ed999da744d2c90a964ab3"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueClassicIcon.alticon/BlueClassicNotificationIcon.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "cf6db4a22c1f3f11d3333bd4deffec48de9202d6472c56a9f7bffb3e0a49efca"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueClassicIcon.alticon/BlueClassicNotificationIcon@2x.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "10a7c026d323b353f90b6f20abe3f9204eddcc67615a3a103c108485cf2f9704"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueClassicIcon.alticon/BlueClassicNotificationIcon@3x.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "741436e95ba22fe12667286da6e92c7351de1423a473b2fd84422442b5625c5e"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueFilledIcon.alticon/BlueFilledIcon@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "fbe66e6d576e729b41c963b121e1804438378c23e88fb09ec0a7b1ce8c50d810"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueFilledIcon.alticon/BlueFilledIcon@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "76666ab5be9c957d4a4bb4dab7de64bc1badb57aa43f1b5162d01839ff2c1204"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueFilledIcon.alticon/BlueFilledIconIpad.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "124fbc3a5f33aa388a62ee1c184af9b5532073171cb02b2f0fac1bbf6ba67775"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueFilledIcon.alticon/BlueFilledIconIpad@2x.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "eb4311991666ff31d0e18f3c49007a1ae966cc4fde7b439619d251e2e6db293a"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueFilledIcon.alticon/BlueFilledIconLargeIpad@2x.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "41736cbe382fa70fe9792a964e88ce73a70ddf2246a0c428ae959d77c809d692"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueIcon.alticon/BlueIcon@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "fe4590a339d3a0df39db7d9bb56acdb7192c224fc8b558198e8c8e8c2ce7b3e2"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueIcon.alticon/BlueIcon@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "58e72ad273acb600a5b9ea22497e34808423ec934dfadf92ed4ce6c68353a45d"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueIcon.alticon/BlueIconIpad.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "ff3fcd3418c92d6535830a3350056c631e976c2ab9219fb4a4fbe3140ebabf07"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueIcon.alticon/BlueIconIpad@2x.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "36b608e696e8e61810b28b37af910b440378b87853ab297bc084e03f403c9e7f"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueIcon.alticon/BlueIconLargeIpad@2x.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "2dcb26086234d2e9119c79ca7975b8e8bcf9fea42b356be712474dd6f354e864"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueIcon.alticon/BlueNotificationIcon.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "7e7bdf2fd6b9865691ba58c576a7c72dc8b5c3b39c3a99064ff5a8c8f59f8344"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueIcon.alticon/BlueNotificationIcon@2x.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "a8477a1822b68473e47604064bc022e697cb8207e4befe9f6a107d1a17e578f7"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/BlueIcon.alticon/BlueNotificationIcon@3x.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "78e990f2c4621607908423fb1b07a5229214db7cf347f9dedd72bb4e50afe0c6"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/BlueIcon@2x-1.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "fe4590a339d3a0df39db7d9bb56acdb7192c224fc8b558198e8c8e8c2ce7b3e2"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/BlueIcon@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "fe4590a339d3a0df39db7d9bb56acdb7192c224fc8b558198e8c8e8c2ce7b3e2"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/BlueIcon@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "58e72ad273acb600a5b9ea22497e34808423ec934dfadf92ed4ce6c68353a45d"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/BlueIconIpad@2x.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "36b608e696e8e61810b28b37af910b440378b87853ab297bc084e03f403c9e7f"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/BlueIconLargeIpad@2x.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "2dcb26086234d2e9119c79ca7975b8e8bcf9fea42b356be712474dd6f354e864"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/BlueNotificationIcon.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "7e7bdf2fd6b9865691ba58c576a7c72dc8b5c3b39c3a99064ff5a8c8f59f8344"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/BlueNotificationIcon@2x-1.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "a8477a1822b68473e47604064bc022e697cb8207e4befe9f6a107d1a17e578f7"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/BlueNotificationIcon@2x.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "a8477a1822b68473e47604064bc022e697cb8207e4befe9f6a107d1a17e578f7"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/BlueNotificationIcon@3x.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "78e990f2c4621607908423fb1b07a5229214db7cf347f9dedd72bb4e50afe0c6"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/Simple-iTunesArtwork.png",
+    "width": 1024,
+    "height": 1024,
+    "sha256": "fd11d5d647447ade3de5dfe0e4fa2c03509cb5d315ddbefce60aecf788ae579c"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/Simple@29x29.png",
+    "width": 29,
+    "height": 29,
+    "sha256": "67ef0a90ab8054ccf935f78e6432ce5fbeae3cf73e61c5d4f1dc3937422ffcba"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/Simple@40x40-1.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "a8477a1822b68473e47604064bc022e697cb8207e4befe9f6a107d1a17e578f7"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/Simple@58x58-1.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "ecdd3fe63e7fee38f3407d079d7cb3e20c406b77903ecb0f13af6c4fc6f0fbfc"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/Simple@58x58.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "ecdd3fe63e7fee38f3407d079d7cb3e20c406b77903ecb0f13af6c4fc6f0fbfc"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/Simple@80x80-1.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "445d30e0a76c60c081ca7fb50750a4736168fe7e8931ceb5d355b6ee9da8ef42"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/Simple@80x80.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "445d30e0a76c60c081ca7fb50750a4736168fe7e8931ceb5d355b6ee9da8ef42"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/DefaultAppIcon.xcassets/AppIconLLC.appiconset/Simple@87x87.png",
+    "width": 87,
+    "height": 87,
+    "sha256": "e1eeae81f54712aeb4e87ec83cc24b1120596b69f4e49ac0bb59ad20d2debc88"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1-76.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "d30cd86a58e0e654fc9e2d2ccf4fc0f3554ec7e402175d43d5f852ddb335a607"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1-76@2x.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "74f4daa6b3d83a4ac917a4cebf81d3f250b58ba072de5238d237c12ca5332012"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1-83.5@2x.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "0571672534c4fb1b7ad4f6c6fe9e9da94375078ca9419a58d6030174801186fc"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "e4fb869f064e23979f3e0f406e35c3c1be4b5d8d6cde74266a7bd60a53fbbd0f"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "ea6b00492ef1e7e94b12c27fdeed26cc2ff296053e366d5ad634cce9be45415e"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1_29x29.png",
+    "width": 29,
+    "height": 29,
+    "sha256": "30f41d4a06c417f030e0c2aa1e98d2548fe68c9fb6ffc1b0d6600698ae9f0abb"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1_58x58.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "176f4583d9025f72b2c0b2bbc276fb8377a8aeac18d6f196d989b4d354452760"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1_80x80.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "1e13e4b4e3cadbaa9408ec51fb230cf60bd44c3f3b43a77d606557880e404ddf"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1_87x87.png",
+    "width": 87,
+    "height": 87,
+    "sha256": "a0d8abdab507090bc3e89f5e42ceb607a4a9b248d0bfe931d8d437bb6dba82e8"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1_notification.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "1669330f03e8998acc952eb6b58d6ace380dc41d4c824011694dd20ba2ded62b"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1_notification@2x.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "45ab3f22a99c561306f68cb8bf998b8705a8f63866d8f953b06801612cf12ea8"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New1.alticon/New1_notification@3x.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "866f04560a49c94241700946550deca5d0d45982f57da841b7ba846e58b03ffe"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2-76.png",
+    "width": 76,
+    "height": 76,
+    "sha256": "0606d63cec0e4fc37542e43ba6918a5ae041a18fd7799f9c2bc30dab4ec1e8ab"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2-76@2x.png",
+    "width": 152,
+    "height": 152,
+    "sha256": "28251354df6dc6df90c89dbb0a2a6f60ed5f3308c6de6bdf255265a5af025511"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2-83.5@2x.png",
+    "width": 167,
+    "height": 167,
+    "sha256": "31aa3cf137f87a13136d84c9cfe77a006013fc186bc2506c4450ae0905f40706"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2-Small-40.png",
+    "width": 40,
+    "height": 40,
+    "sha256": "2e2a0a0c076a0f664beab62377562216f7739d5369c4903e41292c987137a3b7"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2-Small-40@2x.png",
+    "width": 80,
+    "height": 80,
+    "sha256": "6e01fe22ee9be2dd2545b83df049087c9e68dace1aace5f36e96e5af43ab8d17"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2-Small.png",
+    "width": 29,
+    "height": 29,
+    "sha256": "e064b743c7937804323d7178b8b54df1aa13e5f406d6e45628082395950ea569"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2-Small@2x.png",
+    "width": 58,
+    "height": 58,
+    "sha256": "358c9f7a4c3fa4b7f76a1210d82df2129fcd61c5e63df0eb9a6146b4f94925b9"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2-Small@3x.png",
+    "width": 87,
+    "height": 87,
+    "sha256": "47cba48be8ef47b96609c1737ad20d85618714256c422833f90925e9cde31e31"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "0f46eb426cb4735b2ab9d7788eae058da55ad6c00ede28f05e0fde8f7142ade4"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "6e0f3580c7c784bec8282bcc26ae004f2a333ab6822ce1b7a5eb0063a83538a2"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2_notification.png",
+    "width": 20,
+    "height": 20,
+    "sha256": "44e8ecfebe3ac1ef60f7d764ec8835721deba73bcb69b00058b0d4bf67aafb99"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/New2.alticon/New2_notification@3x.png",
+    "width": 60,
+    "height": 60,
+    "sha256": "cb8d0370c9836237ec6e2ff2849505666a78159050c8a71cccdbce3bf1e54aa5"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/Premium.alticon/Premium@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "bd22eed07bfff166bd090d48f04c33765c470b64c343101bfa587b518052f4fc"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/Premium.alticon/Premium@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "a0901ffce810f10ddbfb1732aed196d4404ad6bc4f08eb2b69b5fac39d238173"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/PremiumBlack.alticon/PremiumBlack@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "128f7fbb3738f952f48ca48acd86cfa43ded321b98dff8052acbb0ba5147409d"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/PremiumBlack.alticon/PremiumBlack@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "5fb5a16add3efd90b6bd4583c4a14f7dc2a8137f0940bd9576635981323445d4"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/PremiumTurbo.alticon/PremiumTurbo@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "e51cffff787f7eb9120ee6813fe3fbb8d760d82f861f8ef97b9f41ce863aa05d"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/PremiumTurbo.alticon/PremiumTurbo@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "f0aff116bcb20a6ac7384db6dfe6fa8ae47bc91f9f43417cba4870ca9c8404d6"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/WhiteFilledIcon.alticon/WhiteFilledIcon@2x.png",
+    "width": 120,
+    "height": 120,
+    "sha256": "e758f9c4bcb39e1dd5a6d73cf526ae4ed5dac3f8abdb5973a0b5e0012d182074"
+  },
+  {
+    "path": "Telegram/Telegram-iOS/WhiteFilledIcon.alticon/WhiteFilledIcon@3x.png",
+    "width": 180,
+    "height": 180,
+    "sha256": "15318de6f2d5ce8cdbeca6171dd6b67ad8908c404e9a31dd52b56ee2306a6169"
+  },
+  {
+    "path": "Telegram/WatchApp/tgwatch Watch App/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+    "width": 1024,
+    "height": 1024,
+    "sha256": "fd11d5d647447ade3de5dfe0e4fa2c03509cb5d315ddbefce60aecf788ae579c"
+  }
+]

@@ -8,3 +8,9 @@ submodules/rlottie/rlottie/* linguist-vendored
 submodules/sqlcipher/* linguist-vendored
 submodules/Stripe/* linguist-vendored
 third-party/* linguist-vendored
+
+# Scripts edited on Windows must remain executable by macOS shells.
+/ci/** text eol=lf
+/elite/** text eol=lf
+/elite/*.png binary
+/codemagic.yaml text eol=lf

@@ -10,3 +10,6 @@
 "NSMicrophoneUsageDescription" = "نحتاج ذلك لتتمكن من تسجيل رسائل صوتية وفيديوهات بالصوت لترسلها..";
 "NSSiriUsageDescription" = "يمكنك استخدام سيري لإرسال رسائلك.";
 "NSFaceIDUsageDescription" = "يمكنك استخدام Face ID لفتح قفل التطبيق.";
+
+"CFBundleDisplayName" = "Elite";
+"CFBundleName" = "Elite";

@@ -10,3 +10,6 @@
 "NSMicrophoneUsageDescription" = "ما به این دسترسی نیاز داریم تا شما بتوانید پیام‌های صوتی و ویدیوهای صدادار را ضبط کرده و به اشتراک بگذارید.";
 "NSSiriUsageDescription" = "شما می‌توانید با استفاده از Siri پیام ارسال کنید.";
 "NSFaceIDUsageDescription" = "شما می‌توانید با استفاده‌ از Face ID قفل برنامه را باز کنید.";
+
+"CFBundleDisplayName" = "Elite";
+"CFBundleName" = "Elite";

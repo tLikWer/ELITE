@@ -1,0 +1,32 @@
+workflows:
+  elite-ios:
+    name: Elite - signed iOS IPA (Bazel)
+    instance_type: mac_mini_m4
+    max_build_duration: 120
+    environment:
+      xcode: "27.1"
+      groups:
+        - elite_credentials
+      vars:
+        ELITE_BUILD_NUMBER_OFFSET: "100000"
+        PYTHONUNBUFFERED: "1"
+    scripts:
+      - name: Check Xcode and fetch pinned source dependencies
+        script: bash ci/bootstrap.sh
+      - name: Validate Elite configuration and run portable tests
+        script: |
+          set -euo pipefail
+          python3 ci/elite.py validate
+          python3 -m unittest discover -s ci/tests -v
+          python3 -m unittest discover -s build-system/Make/tests -v
+          python3 build-system/Make/PostboxImportCheck.py
+      - name: Validate signing, build full Bazel target, verify IPA and clean secrets
+        script: bash ci/release.sh
+    artifacts:
+      - artifacts/Elite.ipa
+      - artifacts/Elite.DSYMs.zip
+      - artifacts/build-metadata.json
+      - artifacts/verification.json
+      - artifacts/build.log
+    # Deliberately no triggers or publishing block. Run/upload manually.
+    # No compiled-output cache: it can contain embedded API credentials.
