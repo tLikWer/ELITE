@@ -185,7 +185,10 @@ def validate():
     versions = read_json(ROOT / "versions.json")
     yaml = (ROOT / "codemagic.yaml").read_text(encoding="utf-8")
     require('xcode: "' + versions["xcode"] + '"' in yaml, "Codemagic Xcode does not match versions.json")
-    require(not re.search(r"^\s*(publishing|triggering):", yaml, re.M), "Publishing/triggers must remain opt-in")
+    require(not re.search(r"^\s*triggering:", yaml, re.M), "Automatic triggers must remain opt-in")
+    if re.search(r"^\s*publishing:", yaml, re.M):
+        require("submit_to_testflight: true" in yaml and "submit_to_app_store: false" in yaml,
+                "Only the owner-authorized TestFlight upload is enabled; public submission is forbidden")
     require(not (ROOT / ".gitlab-ci.yml").exists(), "Upstream deployment CI must remain archived")
     workflows = ROOT / ".github/workflows"
     require(not list(workflows.glob("*.yml")) and not list(workflows.glob("*.yaml")), "Review any GitHub workflow before enabling automatic runs or publishing")
@@ -207,7 +210,9 @@ def validate():
 def prepare():
     check_host()
     config = make_configuration(os.environ, project())
-    require("ELITE_P12_PASSWORD" in os.environ, "Set ELITE_P12_PASSWORD (empty is allowed only for an unencrypted P12)")
+    managed_signing = os.environ.get("ELITE_SIGNING_SOURCE") == "codemagic"
+    if not managed_signing:
+        require("ELITE_P12_PASSWORD" in os.environ, "Set ELITE_P12_PASSWORD (empty is allowed only for an unencrypted P12)")
     require(not PRIVATE.exists(), "elite-private already exists; run cleanup before preparing again")
     PRIVATE.mkdir(mode=0o700)
     try:
@@ -216,10 +221,18 @@ def prepare():
         certs = PRIVATE / "signing/certs"
         for path in [raw, profiles, certs]:
             path.mkdir(parents=True, mode=0o700)
-        p12 = certs / "distribution.p12"
-        p12.write_bytes(decode_secret(os.environ, "ELITE_P12_BASE64"))
-        p12.chmod(0o600)
-        unpack_profiles(decode_secret(os.environ, "ELITE_PROFILES_ZIP_BASE64"), raw)
+        if managed_signing:
+            # Codemagic ios_signing imports the selected certificate into its keychain.
+            # The workflow fetches only the seven explicitly referenced Elite profiles.
+            source = Path.home() / "Library/MobileDevice/Provisioning Profiles"
+            require(source.is_dir(), "Codemagic provisioning profile directory is missing")
+            for path in source.glob("*.mobileprovision"):
+                shutil.copyfile(path, raw / path.name)
+        else:
+            p12 = certs / "distribution.p12"
+            p12.write_bytes(decode_secret(os.environ, "ELITE_P12_BASE64"))
+            p12.chmod(0o600)
+            unpack_profiles(decode_secret(os.environ, "ELITE_PROFILES_ZIP_BASE64"), raw)
         expected = expected_profiles(project())
         found = set()
         for path in raw.iterdir():
