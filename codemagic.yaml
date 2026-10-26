@@ -3,11 +3,25 @@ workflows:
     name: Elite - signed iOS IPA (Bazel)
     instance_type: mac_mini_m4
     max_build_duration: 120
+    integrations:
+      app_store_connect: SavdoGO
     environment:
       xcode: "27.1"
       groups:
         - elite_credentials
+      ios_signing:
+        certificates:
+          - savdogo_distribution
+        provisioning_profiles:
+          - elite_appstore
+          - elite_share_appstore
+          - elite_notification_content_appstore
+          - elite_notification_service_appstore
+          - elite_intents_appstore
+          - elite_widget_appstore
+          - elite_broadcast_appstore
       vars:
+        ELITE_SIGNING_SOURCE: codemagic
         ELITE_BUILD_NUMBER_OFFSET: "100000"
         PYTHONUNBUFFERED: "1"
     scripts:
@@ -28,5 +42,10 @@ workflows:
       - artifacts/build-metadata.json
       - artifacts/verification.json
       - artifacts/build.log
-    # Deliberately no triggers or publishing block. Run/upload manually.
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+        submit_to_app_store: false
+    # Manual runs only; upload follows successful IPA signature verification.
     # No compiled-output cache: it can contain embedded API credentials.
