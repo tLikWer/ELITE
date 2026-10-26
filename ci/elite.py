@@ -99,6 +99,18 @@ def expected_profiles(settings):
     return result
 
 
+def validate_icloud_services(value, *, provisioning_profile=False):
+    # Apple TN2415: profiles may authorize iCloud services with a wildcard.
+    # The signed app must instead declare concrete services, never "*".
+    # https://developer.apple.com/library/archive/technotes/tn2415/_index.html
+    services = [value] if isinstance(value, str) else value
+    require(isinstance(services, list) and all(isinstance(item, str) for item in services),
+            "iCloud services must be a string or list of strings")
+    expected = {"CloudKit", "CloudDocuments"}
+    permitted = ("*" in services or expected.issubset(services)) if provisioning_profile else set(services) == expected
+    require(permitted, f"Enable both CloudKit and iCloud Documents (services: {services!r})")
+
+
 def validate_profile(profile, config, suffix, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     expires = profile.get("ExpirationDate")
@@ -123,7 +135,7 @@ def validate_profile(profile, config, suffix, now=None):
             require(ent.get("com.apple.developer.siri") is True, "Enable Siri on the main App ID")
         if config["enable_icloud"]:
             require("iCloud." + config["bundle_id"] in ent.get("com.apple.developer.icloud-container-identifiers", []), "Add the matching iCloud container to the main App ID")
-            require({"CloudKit", "CloudDocuments"}.issubset(ent.get("com.apple.developer.icloud-services", [])), "Enable both CloudKit and iCloud Documents")
+            validate_icloud_services(ent.get("com.apple.developer.icloud-services", []), provisioning_profile=True)
             require(ent.get("com.apple.developer.ubiquity-kvstore-identifier") in (config["team_id"] + ".*", config["team_id"] + "." + config["bundle_id"]), "Enable iCloud key-value storage")
     return ent
 
@@ -357,6 +369,8 @@ def verify_ipa():
             if suffix != ".watchkitapp":
                 require("group." + config["bundle_id"] in ent.get("com.apple.security.application-groups", []), f"{bid}: shared App Group missing from actual signature")
             if bundle == app:
+                if config["enable_icloud"]:
+                    validate_icloud_services(ent.get("com.apple.developer.icloud-services", []))
                 require(ent.get("aps-environment") == "production", "IPA is not signed for production APNs")
                 require(info.get("MinimumOSVersion") == "15.0", "Unexpected iOS deployment target")
                 schemes = [scheme for item in info.get("CFBundleURLTypes", []) for scheme in item.get("CFBundleURLSchemes", [])]
