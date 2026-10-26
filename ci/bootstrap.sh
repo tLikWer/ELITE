@@ -18,8 +18,13 @@ python3 ci/elite.py validate
 
 # Make.py downloads the exact SHA256-checked Bazel in versions.json.
 # MODULE.bazel pins/fetches Rust, CMake, Meson, Ninja and the remaining archives.
-# Apple SDKs, clang, Swift, actool and Metal come from the selected Xcode image.
+# Apple SDKs, clang, Swift and actool come from the selected Xcode image.
 xcrun --find clang
 xcrun --find swiftc
 xcrun --find actool
-xcrun --find metal
+# Metal is an optional Xcode component and may be absent on fresh CI machines.
+# Download the component for the selected Xcode using Apple's installer.
+xcodebuild -downloadComponent MetalToolchain
+# Finding the launcher succeeds even when the actual toolchain is missing.
+# Execute the compiler so bootstrap fails before the expensive Bazel build.
+xcrun metal -v
