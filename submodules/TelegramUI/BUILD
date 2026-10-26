@@ -11,7 +11,12 @@ filegroup(
     srcs = glob([
         "Sounds/**/*",
         "Resources/**/*",
-    ], exclude = ["Sounds/**/.*", "Resources/**/.*"]),
+    ], exclude = [
+        "Sounds/**/.*", "Resources/**/.*",
+        # Apple fonts must be obtained through UIKit, never redistributed.
+        "Resources/Fonts/AremacFS-Regular.otf",
+        "Resources/Fonts/AremacFS-Semibold.otf",
+    ]),
     visibility = ["//visibility:public"],
 )
 

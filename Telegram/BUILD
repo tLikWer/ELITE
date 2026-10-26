@@ -1766,6 +1766,8 @@ plist_fragment(
     <string>You can use Face ID to unlock the app.</string>
     <key>NSLocationAlwaysUsageDescription</key>
     <string>When you send your location to your friends, Telegram needs access to show them a map. You also need this to send locations from an Apple Watch.</string>
+    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+    <string>When you choose to share your Live Location in a chat, Elite uses your location in the background to keep recipients updated until sharing ends or you stop it.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>When you send your location to your friends, Telegram needs access to show them a map.</string>
     <key>NSMicrophoneUsageDescription</key>
@@ -1784,11 +1786,6 @@ plist_fragment(
     <array>
         <string>INSendMessageIntent</string>
         <string>RemindAboutChatIntent</string>
-    </array>
-    <key>UIAppFonts</key>
-    <array>
-        <string>AremacFS-Regular.otf</string>
-        <string>AremacFS-Semibold.otf</string>
     </array>
     <key>UIApplicationSceneManifest</key>
     <dict>

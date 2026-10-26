@@ -1,12 +1,9 @@
 """Portable evaluation of plist templates and rule arguments, NOT a Bazel compile."""
-import ast
 import hashlib
-import json
 from pathlib import Path
 import plistlib
 import struct
 import sys
-from types import SimpleNamespace
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -14,32 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import elite
 
 
-def evaluate_rule_arguments():
-    rules = {}
-    source = (elite.ROOT / "Telegram/BUILD").read_text(encoding="utf-8")
-    tree = ast.parse(source)
-
-    def record(*args, **kwargs):
-        if "name" in kwargs:
-            rules[kwargs["name"]] = kwargs
-        return kwargs
-
-    namespace = {"load": lambda *a, **k: None, "glob": lambda *a, **k: [],
-                 "select": lambda d: d["//conditions:default"],
-                 "selects": SimpleNamespace(config_setting_group=record), "genrule": record,
-                 "config_setting": record, "filegroup": record}
-    for node in tree.body:
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == "load":
-            for arg in node.value.args[1:]:
-                namespace[arg.value] = record
-    namespace["selects"] = SimpleNamespace(config_setting_group=record)
-    namespace.update(telegram_bundle_id=elite.project()["bundle_id"],
-                     telegram_app_specific_url_scheme=elite.project()["url_scheme"],
-                     telegram_team_id="TESTTEAM01", telegram_aps_environment="production",
-                     telegram_enable_icloud=True, telegram_enable_siri=True,
-                     telegram_use_xcode_managed_codesigning=False, telegram_bazel_path="/test/bazel")
-    exec(compile(tree, "Telegram/BUILD (portable template check)", "exec"), namespace)
-    return rules
+from build_contract import evaluate_rule_arguments
 
 
 class BuildContractTests(unittest.TestCase):

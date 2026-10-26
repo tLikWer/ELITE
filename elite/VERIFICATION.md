@@ -79,3 +79,22 @@ Additional pipeline review and fixes:
 Local checks after these changes: 31 Elite Python tests passed, including actual shell-driver execution with test-only tool substitutes for device/simulator/macOS architecture branches and simulated IPA/signature failure cases; 44 upstream Python tests passed; real Postbox import check passed; configuration validation, Bash syntax checks and `git diff --check` passed. The upstream one-second performance assertion failed once (1.276 s) while another source scan was running concurrently, then the whole upstream suite passed when run alone; its threshold was not relaxed. The Codemagic workflow already runs these checks sequentially.
 
 These portable tests do not compile C++/Swift or validate real Apple signatures. The modified full iOS build still requires the owner's next Codemagic run. No push, build trigger, upload or deployment was performed during this fix.
+
+## Follow-up: Apple delivery 100006 (2026-10-27)
+
+The owner supplied Apple's successful-delivery email for version 13.1.1, build 100006, with ITMS-90892, ITMS-90683 and ITMS-91198 warnings. This confirms delivery, not device testing or App Review approval.
+
+Corrections:
+
+- Four alternate icons (`WhiteFilledIcon`, `Premium`, `PremiumBlack`, `PremiumTurbo`) had no iPad images. Added 76, 152 and 167 pixel opaque RGB PNGs for each, preserving all existing images and the icon-picker identifiers. There are now 172 icon assets. The pinned upstream `alticonstool.py` includes these loose files in both icon dictionaries; local tests run that actual tool and check that every alternate icon references the required iPhone/iPad sizes.
+- Added `NSLocationAlwaysAndWhenInUseUsageDescription` to the actual Bazel main Info.plist template. A localized value already existed, but did not supply the required base-plist entry. The purpose explains user-initiated Live Location and background updates until sharing ends.
+- Excluded both `AremacFS` files from `TelegramUIResources` and removed their `UIAppFonts` registration. Replaced both Swift and legacy Objective-C camera font-name lookups with public UIKit system-font calls. The original font files remain in the upstream source tree, excluded from the app. The independently licensed Latin Modern math font remains bundled.
+- `ci/app_store_checks.py` checks source resources before compilation and the actual extracted IPA before artifact export. It checks purpose strings, loose icon files and references, and allows only the current math-font content hash among embedded font files; renamed Apple font files are rejected. Adding another custom font requires an explicit license/content review of this allowlist.
+
+Sources: [Apple CFBundleIcons](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons), [Apple TN3214 font validation](https://developer.apple.com/documentation/technotes/tn3214-validating-the-fonts-you-ship-in-your-app). TN3214's new FontValidator switches require macOS 27.2; the current CI image observed in build 5 was 27.0.1, so this change does not blindly invoke unavailable validator options or claim Apple's full validation ran locally.
+
+Validation: all 40 Elite tests passed, including regressions for missing iPad pixels, unreferenced pixels, the missing base-plist key, renamed Apple font binaries and withholding the IPA after resource validation fails. Source/configuration validation, actual Postbox import checking and diff checks passed. The upstream suite passed 43/44 tests; its unchanged one-second performance assertion took 1.482 s and 1.420 s on two local runs. No thresholds were relaxed and no runtime code was changed for that timing test.
+
+Limits: no corrected iOS compilation/upload was run here, and no camera UI recording or device comparison is available on Windows. Camera font size and requested weight are preserved, but glyph metrics can differ from the removed camera font. An iPhone check must confirm camera labels, mode selectors, zoom labels and timer readability, with no clipping, before visual parity can be claimed. Source/IPA preflight targets the reported warnings and does not guarantee absence of every possible Apple server-side finding.
+
+The next owner-triggered upload must use a build number greater than 100006; the workflow's automatic project counter normally supplies that. All new PNGs, validation modules and the previously untracked native-driver/release tests are included in the local fix commit. No Git push, Codemagic build trigger or publishing action was performed by the agent.

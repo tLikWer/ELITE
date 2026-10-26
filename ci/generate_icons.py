@@ -51,6 +51,14 @@ def png(width, height, variant):
 
 def main():
     resources = ROOT / "Telegram/Telegram-iOS"
+    # Every alternate icon must also support iPad, including premium variants.
+    # Loose PNGs are consumed by rules_apple's alticonstool and bundled directly.
+    for variant in PALETTES:
+        folder = resources / (variant + ".alticon")
+        sizes = {struct.unpack(">II", path.read_bytes()[16:24]) for path in folder.glob("*.png")}
+        for size, suffix in ((76, "Ipad"), (152, "Ipad@2x"), (167, "LargeIpad@2x")):
+            if (size, size) not in sizes:
+                (folder / (variant + suffix + ".png")).write_bytes(png(size, size, variant))
     paths = set(resources.glob("*.alticon/*.png"))
     for folder in ("AppIcons.xcassets", "DefaultAppIcon.xcassets"):
         paths.update((resources / folder).rglob("*.png"))

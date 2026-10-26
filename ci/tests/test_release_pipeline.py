@@ -1,0 +1,162 @@
+"""Exercise release failure paths without real credentials or an Apple toolchain."""
+import datetime as dt
+from pathlib import Path
+import plistlib
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import elite
+from app_store_checks import PURPOSE_KEYS, source_contract
+
+
+class HostTests(unittest.TestCase):
+    def test_disk_reserve_is_only_required_before_compilation(self):
+        with patch.object(elite.platform, "system", return_value="Darwin"), \
+             patch.object(elite.platform, "machine", return_value="arm64"), \
+             patch.object(elite.platform, "mac_ver", return_value=("27.0.1", (), "")), \
+             patch.object(elite, "capture", return_value="Xcode 27.1\nBuild version test"), \
+             patch.object(elite.shutil, "disk_usage", return_value=shutil._ntuple_diskusage(100, 90, 10)):
+            with self.assertRaisesRegex(elite.ConfigError, "45 GiB"):
+                elite.check_host()
+            elite.check_host(require_build_space=False)
+
+
+class IpaGateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.private = root / "private"
+        self.artifacts = root / "artifacts"
+        self.artifacts.mkdir()
+        self.config = elite.make_configuration({
+            "TELEGRAM_API_ID": "123456789", "TELEGRAM_API_HASH": "a" * 32,
+            "APPLE_TEAM_ID": "TESTTEAM01", "APP_STORE_APPLE_ID": "1234567890",
+        }, elite.project())
+        elite.write_json(self.private / "configuration.json", self.config)
+        elite.write_json(self.artifacts / "build-metadata.json", {
+            "build_number": "100006", "versions": {"app": "13.1.1"},
+        })
+        (self.private / "output").mkdir()
+        (self.private / "output/Telegram.ipa").write_bytes(b"TEST IPA")
+        (self.private / "output/Telegram.DSYMs.zip").write_bytes(b"TEST SYMBOLS")
+        self.fail_signature = False
+        self.missing_extension = False
+        self.bad_cloud_services = False
+        self.missing_store_icon = False
+        self.embedded_apple_font = False
+        self.store_info, self.icon_folders = source_contract()
+        for name, value in (("PRIVATE", self.private), ("ARTIFACTS", self.artifacts)):
+            p = patch.object(elite, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = patch.object(elite, "check_host")
+        self.host = p.start()
+        self.addCleanup(p.stop)
+        p = patch.object(elite, "capture", side_effect=self.capture)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def entitlements(self, suffix):
+        config = self.config
+        bundle = config["bundle_id"]
+        return {
+            "application-identifier": config["team_id"] + "." + bundle + suffix,
+            "get-task-allow": False, "beta-reports-active": True,
+            "aps-environment": "production", "com.apple.developer.siri": True,
+            "com.apple.security.application-groups": ["group." + bundle],
+            "com.apple.developer.icloud-container-identifiers": ["iCloud." + bundle],
+            "com.apple.developer.icloud-services": ["CloudKit", "CloudDocuments"],
+            "com.apple.developer.ubiquity-kvstore-identifier": config["team_id"] + "." + bundle,
+        }
+
+    def capture(self, args, binary=False):
+        if args[0] == "ditto":
+            self.assertEqual(Path(args[3]), self.private / "output/Telegram.ipa")
+            app = Path(args[4]) / "Payload/Telegram.app"
+            for name, suffix in elite.PROFILE_SUFFIXES.items():
+                if self.missing_extension and name == "Share":
+                    continue
+                bundle = app if not suffix else app / "PlugIns" / (name + ".appex")
+                bundle.mkdir(parents=True, exist_ok=True)
+                info = {
+                    "CFBundleIdentifier": self.config["bundle_id"] + suffix,
+                    "CFBundleDisplayName": "Elite", "CFBundleVersion": "100006",
+                    "CFBundleShortVersionString": "13.1.1", "CFBundleExecutable": name,
+                    "MinimumOSVersion": "15.0",
+                    "CFBundleURLTypes": [{"CFBundleURLSchemes": [elite.project()["url_scheme"]]}],
+                }
+                if not suffix:
+                    for key in (*PURPOSE_KEYS, "CFBundleIcons", "CFBundleIcons~ipad"):
+                        info[key] = self.store_info[key]
+                (bundle / "Info.plist").write_bytes(plistlib.dumps(info))
+            for folder in self.icon_folders:
+                for icon in folder.glob("*.png"):
+                    if self.missing_store_icon and icon.name == "WhiteFilledIconLargeIpad@2x.png":
+                        continue
+                    (app / icon.name).write_bytes(icon.read_bytes())
+            if self.embedded_apple_font:
+                source = elite.ROOT / "submodules/TelegramUI/Resources/Fonts/AremacFS-Regular.otf"
+                (app / "RenamedFont.otf").write_bytes(source.read_bytes())
+            return ""
+        if args[0] == "lipo":
+            return "arm64"
+        if args[0] == "codesign" and "--verify" in args:
+            if self.fail_signature:
+                raise elite.ConfigError("test signature failure")
+            return ""
+        bundle = Path(args[-1]).parent if args[0] == "security" else Path(args[-1])
+        info = plistlib.loads((bundle / "Info.plist").read_bytes())
+        suffix = info["CFBundleIdentifier"][len(self.config["bundle_id"]):]
+        ent = self.entitlements(suffix)
+        if args[0] == "codesign":
+            if self.bad_cloud_services and not suffix:
+                ent["com.apple.developer.icloud-services"] = ["*"]
+            return plistlib.dumps(ent)
+        if args[0] == "security":
+            return plistlib.dumps({
+                "ExpirationDate": dt.datetime(2099, 1, 1),
+                "TeamIdentifier": [self.config["team_id"]],
+                "ApplicationIdentifierPrefix": [self.config["team_id"]],
+                "DeveloperCertificates": [b"TEST ONLY"], "Entitlements": ent,
+            })
+        self.fail(f"Unexpected command: {args[0]}")
+
+    def test_valid_seven_bundle_ipa_is_exported_only_after_verification(self):
+        elite.verify_ipa()
+        self.assertEqual((self.artifacts / "Elite.ipa").read_bytes(), b"TEST IPA")
+        self.assertFalse((self.artifacts / "Elite.ipa.pending").exists())
+        self.assertEqual(len(elite.read_json(self.artifacts / "verification.json")["signed_bundles"]), 7)
+        self.host.assert_called_once_with(require_build_space=False)
+
+    def test_verification_failures_never_expose_an_ipa_to_publishing(self):
+        for flag in ("fail_signature", "missing_extension", "bad_cloud_services", "missing_store_icon", "embedded_apple_font"):
+            with self.subTest(flag=flag):
+                setattr(self, flag, True)
+                with self.assertRaises(elite.ConfigError):
+                    elite.verify_ipa()
+                setattr(self, flag, False)
+                self.assertFalse((self.artifacts / "Elite.ipa").exists())
+                self.assertFalse((self.artifacts / "verification.json").exists())
+
+    def test_failed_artifact_copy_does_not_expose_partial_ipa(self):
+        real_copy = shutil.copyfile
+
+        def failing_copy(source, destination):
+            if Path(destination).name == "Elite.ipa.pending":
+                Path(destination).write_bytes(b"PARTIAL")
+                raise OSError("test disk full")
+            return real_copy(source, destination)
+
+        with patch.object(elite.shutil, "copyfile", side_effect=failing_copy):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                elite.verify_ipa()
+        self.assertFalse((self.artifacts / "Elite.ipa").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

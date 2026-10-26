@@ -179,6 +179,11 @@ def check_host(*, require_build_space=True):
 
 
 def validate():
+    from app_store_checks import validate_source
+    try:
+        validate_source()
+    except ValueError as exc:
+        raise ConfigError(str(exc)) from None
     settings = project()
     require(settings["display_name"] == "Elite", "Unexpected display name")
     upstream = capture(["git", "rev-parse", settings["upstream_commit"] + "^{commit}"])
@@ -351,6 +356,11 @@ def verify_ipa():
         apps = list((Path(tmp) / "Payload").glob("*.app"))
         require(len(apps) == 1, "IPA must contain exactly one app")
         app = apps[0]
+        from app_store_checks import validate_bundle
+        try:
+            validate_bundle(app, plistlib.loads((app / "Info.plist").read_bytes()))
+        except ValueError as exc:
+            raise ConfigError(str(exc)) from None
         bundles = [app] + list((app / "PlugIns").glob("*.appex")) + list((app / "Watch").glob("*.app"))
         expected = {config["bundle_id"] + suffix: name for name, suffix in expected_profiles(project()).items()}
         checked = []
@@ -380,7 +390,7 @@ def verify_ipa():
                 require(project()["url_scheme"] in schemes, "Elite URL scheme missing")
             checked.append(bid)
         require(set(checked) == set(expected) and len(checked) == len(expected), "Required extension or Watch app missing/duplicated in IPA")
-    write_json(ARTIFACTS / "verification.json", {"signed_bundles": checked, "production_apns": True, "codesign_verified": True, "runtime_tested": False, "apple_upload_validated": False})
+    write_json(ARTIFACTS / "verification.json", {"signed_bundles": checked, "production_apns": True, "codesign_verified": True, "app_store_resource_checks": True, "runtime_tested": False, "apple_upload_validated": False})
     shutil.copyfile(PRIVATE / "output/Telegram.DSYMs.zip", ARTIFACTS / "Elite.DSYMs.zip")
     # Expose the IPA last, only after signature/entitlement verification succeeds.
     pending = ARTIFACTS / "Elite.ipa.pending"
