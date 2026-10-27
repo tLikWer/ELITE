@@ -208,8 +208,9 @@ def validate():
     require('xcode: "' + versions["xcode"] + '"' in yaml, "Codemagic Xcode does not match versions.json")
     require(not re.search(r"^\s*triggering:", yaml, re.M), "Automatic triggers must remain opt-in")
     if re.search(r"^\s*publishing:", yaml, re.M):
-        require("submit_to_testflight: true" in yaml and "submit_to_app_store: false" in yaml,
-                "Only the owner-authorized TestFlight upload is enabled; public submission is forbidden")
+        require(re.search(r"^\s*submit_to_testflight:\s*false\s*$", yaml, re.M)
+                and re.search(r"^\s*submit_to_app_store:\s*false\s*$", yaml, re.M),
+                "Personal TestFlight uploads must not submit to external beta review or App Store review")
     require(not (ROOT / ".gitlab-ci.yml").exists(), "Upstream deployment CI must remain archived")
     workflows = ROOT / ".github/workflows"
     require(not list(workflows.glob("*.yml")) and not list(workflows.glob("*.yaml")), "Review any GitHub workflow before enabling automatic runs or publishing")

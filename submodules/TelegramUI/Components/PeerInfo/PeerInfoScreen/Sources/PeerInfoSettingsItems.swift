@@ -51,14 +51,6 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
             interaction.requestLayout(false)
         }
     ))
-    items[.elite]!.append(PeerInfoScreenInfoItem(
-        id: "eliteReadReceiptsInfo",
-        title: "Elite",
-        text: .markdown(isRussian
-            ? "Для всех аккаунтов Elite на этом устройстве, включая ответы из уведомлений. Внутри приложения чат может выглядеть прочитанным. Другие клиенты могут отправлять прочтение. Выключение возвращает обычное поведение и может отметить открытый чат прочитанным."
-            : "For all Elite accounts on this device, including notification replies. Chats may appear read locally. Other clients can still send receipts. Turning this off restores normal behavior and may mark an open chat as read."),
-        linkAction: nil
-    ))
     items[.elite]!.append(PeerInfoScreenActionItem(id: "eliteAddAccount", text: presentationData.strings.Settings_AddAccount, icon: PresentationResourcesItemList.plusIconImage(presentationData.theme), action: {
         interaction.openSettings(.addAccount)
     }))

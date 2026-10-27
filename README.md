@@ -81,23 +81,27 @@ git push -u origin elite
 
 Номер сборки: `100000 + PROJECT_BUILD_NUMBER`, либо явный `ELITE_BUILD_NUMBER`. При повторном подключении CI или существующих загрузках задайте номер больше последнего в App Store Connect. Workflow рассчитан на 120 минут и jobs=4; холодная сборка может потребовать большего лимита/машины на вашем тарифе.
 
-## 4. Загрузка в TestFlight через Codemagic — включаете сами
+## 4. Личный TestFlight через Codemagic
 
-В рабочем YAML **нет publishing и автоматических triggers**. После проверки IPA подключите свою App Store Connect API integration: Key ID, Issuer ID, ваш `.p8`, роль с правом загрузки (например App Manager).
+В рабочем YAML уже настроены загрузка в App Store Connect и ваша integration `SavdoGO`. Автоматических triggers нет: сборки запускаете вручную. Загрузка выполняется после успешной проверки IPA.
 
-Когда решите включить загрузку, добавьте к `workflows.elite-ios`:
+Текущая конфигурация:
 
 ```yaml
 integrations:
-  app_store_connect: Elite App Store Connect
+  app_store_connect: SavdoGO
 publishing:
   app_store_connect:
     auth: integration
-    submit_to_testflight: true
+    submit_to_testflight: false
     submit_to_app_store: false
 ```
 
-Имя integration должно совпасть с вашим. Изменение YAML и следующий ручной запуск выполняете вы. Build-only workflow не требует `.p8`, Key ID и Issuer ID. После обработки Apple заполните export compliance, beta information, privacy policy и metadata; внешние тестеры могут потребовать Beta App Review. Установите приложение через TestFlight. Сборка IPA сама по себе не означает принятия Apple.
+`submit_to_testflight` в Codemagic означает отправку на **Beta App Review для внешнего тестирования**, а не саму загрузку IPA. Значение `false` сохраняет загрузку, но не отправляет личный клиент на эту проверку. Для установки себе откройте App Store Connect → Elite → TestFlight → Internal Testing, добавьте свой аккаунт в группу и выберите обработанную сборку; при необходимости ответьте на вопросы export compliance. Для новых сборок можно включить автоматическое распределение внутри этой группы.
+
+Если IPA уже обработан, а post-processing остановился из-за отсутствующих First Name / Last Name / Phone / Email для Beta App Review, повторно собирать или загружать этот IPA ради внутреннего тестирования не требуется. При переходе к внешним тестерам заполните реальные Beta App Review Information и остальную запрошенную Apple информацию, затем отдельно включите отправку на review.
+
+Описание параметра: [Codemagic](https://docs.codemagic.io/yaml-publishing/app-store-connect/). Работа с внутренними группами: [Apple](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/).
 
 ## Ограничения стороннего клиента
 
