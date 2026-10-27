@@ -6,14 +6,6 @@ public enum SecretChatRole: Int32 {
     case participant
 }
 
-public enum SecretChatLayer: Int32 {
-    case layer8 = 8
-    case layer46 = 46
-    case layer73 = 73
-    case layer101 = 101
-    case layer144 = 144
-}
-
 public struct SecretChatKeySha1Fingerprint: PostboxCoding, Equatable {
     public let k0: Int64
     public let k1: Int64

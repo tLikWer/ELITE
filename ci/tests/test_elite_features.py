@@ -77,3 +77,28 @@ class EliteFeatureAuditTests(unittest.TestCase):
         self.mutate(root, Path("submodules/AccountUtils/Sources/AccountUtils.swift"), "maximumNumberOfAccounts = Int.max", "maximumNumberOfAccounts = 3")
         with self.assertRaisesRegex(ValueError, "Account cap restored"):
             validate(root)
+
+    def test_build_8_secret_layer_type_mismatch_is_detected(self):
+        root = self.fixture()
+        self.mutate(root, CORE / "State/ManagedSecretChatOutgoingOperations.swift", ".noop(layer: sequenceLayer,", ".noop(layer: layer,")
+        with self.assertRaisesRegex(ValueError, "cannot be passed directly"):
+            validate(root)
+
+    def test_missing_legacy_receipt_cleanup_is_detected(self):
+        root = self.fixture()
+        self.mutate(root, CORE / "State/ManagedSecretChatOutgoingOperations.swift", "if removeLegacyReceipt", "if false")
+        with self.assertRaisesRegex(ValueError, "layer-8 receipts must be removed"):
+            validate(root)
+
+    def test_native_preflight_includes_the_real_layer_types_and_policy(self):
+        import test_elite_swift
+        from unittest.mock import patch
+        calls = []
+        with patch.object(test_elite_swift.platform, "system", return_value="Darwin"), \
+             patch.object(test_elite_swift.subprocess, "run", side_effect=lambda args, **kwargs: calls.append(args)), \
+             patch("builtins.print"):
+            test_elite_swift.main()
+        compile_command = next(args for args in calls if "-warnings-as-errors" in args)
+        for path in ["SyncCore/SyncCore_SecretChatLayer.swift", "State/EliteSecretChatReceiptPolicy.swift"]:
+            self.assertIn(str(ROOT / CORE / path), compile_command)
+            self.assertTrue((ROOT / CORE / path).is_file())

@@ -25,6 +25,8 @@ def main():
             "-I", str(out), "-L", str(out), "-lSwiftSignalKit", "-Xlinker", "-rpath", "-Xlinker", str(out),
             str(CORE / "Network/EliteReadReceiptSettings.swift"),
             str(CORE / "Network/EliteReadReceiptGate.swift"),
+            str(CORE / "SyncCore/SyncCore_SecretChatLayer.swift"),
+            str(CORE / "State/EliteSecretChatReceiptPolicy.swift"),
             str(ROOT / "ci/tests/EliteReadReceiptTests.swift"), "-o", str(out / "EliteReadReceiptTests"),
         ], check=True)
         subprocess.run([str(out / "EliteReadReceiptTests")], check=True, timeout=30)
@@ -32,6 +34,7 @@ def main():
         integration = [
             CORE / "Network/Network.swift", CORE / "Network/MultiplexedRequestManager.swift",
             CORE / "State/ManagedSecretChatOutgoingOperations.swift", CORE / "State/SynchronizePeerReadState.swift",
+            CORE / "SyncCore/SyncCore_SecretChatState.swift", CORE / "SyncCore/SyncCore_SecretChatOutgoingOperation.swift",
             ROOT / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift",
             ROOT / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift",
             ROOT / "submodules/SettingsUI/Sources/LogoutOptionsController.swift",

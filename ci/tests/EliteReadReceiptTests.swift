@@ -8,6 +8,19 @@ private func expect(_ value: @autoclosure () -> Bool, _ message: String) {
 @main
 struct EliteReadReceiptTests {
     static func main() {
+        let layerCases: [(SecretChatLayer, SecretChatSequenceBasedLayer?)] = [
+            (.layer8, nil), (.layer46, .layer46), (.layer73, .layer73),
+            (.layer101, .layer101), (.layer144, .layer144)
+        ]
+        for (receiptLayer, expectedNoopLayer) in layerCases {
+            let actual: SecretChatSequenceBasedLayer? = eliteSecretChatNoopLayer(receiptLayer)
+            expect(actual == expectedNoopLayer, "Receipt must use its own layer, or no noop for layer 8")
+            if let actual {
+                expect(actual.secretChatLayer == receiptLayer, "Sequence layer must round-trip without a protocol upgrade")
+            }
+        }
+        print("PASS all 5 real secret-chat layers, typed noop conversion and legacy removal decision")
+
         let suite = "elite.receipt.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

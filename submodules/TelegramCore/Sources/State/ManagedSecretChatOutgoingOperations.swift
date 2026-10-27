@@ -92,14 +92,21 @@ private final class ManagedSecretChatOutgoingOperationsHelper {
 private func takenImmutableOperation(postbox: Postbox, peerId: PeerId, tagLocalIndex: Int32) -> Signal<PeerMergedOperationLogEntry?, NoError> {
     return postbox.transaction { transaction -> PeerMergedOperationLogEntry? in
         var result: PeerMergedOperationLogEntry?
+        var removeLegacyReceipt = false
         transaction.operationLogUpdateEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex, { entry in
             if let entry = entry, let _ = entry.mergedIndex, let operation = entry.contents as? SecretChatOutgoingOperation {
                 var contents = operation.contents
                 var suppressedReceipt = false
                 if case let .readMessagesContent(layer, actionGloballyUniqueId, _) = contents, EliteReadReceiptSettings.isEnabled {
+                    guard let sequenceLayer = eliteSecretChatNoopLayer(layer) else {
+                        // Remove after the update callback, without nesting a log
+                        // mutation. Layer 8 has no sequence slot to preserve.
+                        removeLegacyReceipt = true
+                        return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .none)
+                    }
                     // Existing entries already own a sequence number. Persist a
                     // protocol noop so retries/resends cannot resurrect the receipt.
-                    contents = .noop(layer: layer, actionGloballyUniqueId: actionGloballyUniqueId)
+                    contents = .noop(layer: sequenceLayer, actionGloballyUniqueId: actionGloballyUniqueId)
                     suppressedReceipt = true
                 }
                 if operation.mutable || suppressedReceipt {
@@ -114,6 +121,9 @@ private func takenImmutableOperation(postbox: Postbox, peerId: PeerId, tagLocalI
                 return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .none)
             }
         })
+        if removeLegacyReceipt {
+            let _ = transaction.operationLogRemoveEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex)
+        }
         return result
     }
 }
@@ -2053,14 +2063,18 @@ private func sendServiceActionMessage(postbox: Postbox, network: Network, peerId
     return postbox.transaction { transaction -> Signal<Void, NoError> in
         var action = action
         if case let .readMessageContents(layer, actionGloballyUniqueId, _) = action, EliteReadReceiptSettings.isEnabled {
+            guard let sequenceLayer = eliteSecretChatNoopLayer(layer) else {
+                let _ = transaction.operationLogRemoveEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex)
+                return .complete()
+            }
             // Recheck at serialization in case the user enabled the setting after
             // this operation was taken. Preserve the encrypted sequence slot.
-            action = .noop(layer: layer, actionGloballyUniqueId: actionGloballyUniqueId)
+            action = .noop(layer: sequenceLayer, actionGloballyUniqueId: actionGloballyUniqueId)
             transaction.operationLogUpdateEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex, { entry in
                 guard let operation = entry?.contents as? SecretChatOutgoingOperation else {
                     return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .none)
                 }
-                return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .update(SecretChatOutgoingOperation(contents: .noop(layer: layer, actionGloballyUniqueId: actionGloballyUniqueId), mutable: false, delivered: operation.delivered)))
+                return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .update(SecretChatOutgoingOperation(contents: .noop(layer: sequenceLayer, actionGloballyUniqueId: actionGloballyUniqueId), mutable: false, delivered: operation.delivered)))
             })
         }
         if let state = transaction.getPeerChatState(peerId) as? SecretChatState, let peer = transaction.getPeer(peerId) as? TelegramSecretChat {
@@ -2074,16 +2088,20 @@ private func sendServiceActionMessage(postbox: Postbox, network: Network, peerId
                 sending = eliteReadReceiptGatedSignal(method: "messages.readEncryptedHistory", suppressedError: true, signal: sending |> castError(Bool.self))
                 |> `catch` { _ -> Signal<SendBoxedDecryptedMessageResult, NoError> in
                     return postbox.transaction { transaction -> Signal<SendBoxedDecryptedMessageResult, NoError> in
+                        guard let sequenceLayer = eliteSecretChatNoopLayer(layer) else {
+                            let _ = transaction.operationLogRemoveEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex)
+                            return .complete()
+                        }
                         transaction.operationLogUpdateEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex, { entry in
                             guard let operation = entry?.contents as? SecretChatOutgoingOperation else {
                                 return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .none)
                             }
-                            return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .update(SecretChatOutgoingOperation(contents: .noop(layer: layer, actionGloballyUniqueId: actionGloballyUniqueId), mutable: false, delivered: operation.delivered)))
+                            return PeerOperationLogEntryUpdate(mergedIndex: .none, contents: .update(SecretChatOutgoingOperation(contents: .noop(layer: sequenceLayer, actionGloballyUniqueId: actionGloballyUniqueId), mutable: false, delivered: operation.delivered)))
                         })
                         guard let currentState = transaction.getPeerChatState(peerId) as? SecretChatState else {
                             return .complete()
                         }
-                        let noop = boxedDecryptedSecretMessageAction(action: .noop(layer: layer, actionGloballyUniqueId: actionGloballyUniqueId))
+                        let noop = boxedDecryptedSecretMessageAction(action: .noop(layer: sequenceLayer, actionGloballyUniqueId: actionGloballyUniqueId))
                         return sendBoxedDecryptedMessage(postbox: postbox, network: network, peer: peer, state: currentState, operationIndex: tagLocalIndex, decryptedMessage: noop, globallyUniqueId: actionGloballyUniqueId, file: nil, silent: false, asService: true, wasDelivered: wasDelivered)
                     }
                     |> switchToLatest

@@ -62,6 +62,20 @@ def validate(root=ROOT):
     require("if case .readMessagesContent = operation, EliteReadReceiptSettings.isEnabled" in secret, "Secret receipt must be suppressed before sequence allocation")
     require("operation.mutable || suppressedReceipt" in secret, "Old queued secret receipts must be rewritten durably")
     require('eliteReadReceiptGatedSignal(method: "messages.readEncryptedHistory"' in secret, "Pending encrypted receipts must also support cancellation")
+    # The integration-only compiler failure from build 8 must be caught even on
+    # Windows. Native preflight additionally compiles the conversion against the
+    # actual production layer enums, not look-alike test definitions.
+    secret_regions = (
+        secret.split("private func takenImmutableOperation(", 1)[1].split("enum ManagedSecretChatOutgoingOperationsMode", 1)[0]
+        + secret.split("private func sendServiceActionMessage(", 1)[1].split("private enum SendBoxedDecryptedMessageError", 1)[0]
+    )
+    require(".noop(layer: layer," not in secret_regions, "SecretChatLayer cannot be passed directly to a sequence-based noop")
+    require(secret_regions.count("guard let sequenceLayer = eliteSecretChatNoopLayer(layer) else") == 3,
+            "All three persisted/serializing/pending secret receipt paths need a checked layer conversion")
+    require(secret_regions.count(".noop(layer: sequenceLayer,") == 5,
+            "All five secret receipt noop constructors must use the converted sequence layer")
+    require("if removeLegacyReceipt" in secret_regions,
+            "Queued layer-8 receipts must be removed without allocating or replaying a noop")
     accounts = read("submodules/AccountUtils/Sources/AccountUtils.swift")
     require("maximumNumberOfAccounts = Int.max" in accounts and "maximumPremiumNumberOfAccounts = Int.max" in accounts, "Account cap restored")
     for file in [
