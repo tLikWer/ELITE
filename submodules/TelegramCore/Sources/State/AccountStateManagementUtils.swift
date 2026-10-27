@@ -4118,6 +4118,7 @@ func replayFinalState(
         }
     }
     
+    var eliteArchive = EliteMessageArchiveCaptureState()
     var peerIdsWithAddedSecretMessages = Set<PeerId>()
     
     var updatedTypingActivities: [PeerActivitySpace: [PeerId: PeerInputActivity?]] = [:]
@@ -4622,6 +4623,9 @@ func replayFinalState(
             case let .DeleteEphemeralMessages(peerId, ids):
                 deleteEphemeralMessages(transaction: transaction, peerId: peerId, ids: ids)
             case let .DeleteMessagesWithGlobalIds(ids):
+                for id in transaction.messageIdsForGlobalIds(ids) {
+                    eliteCaptureMessage(transaction.getMessage(id), kind: .deleted, transaction: transaction, archive: &eliteArchive)
+                }
                 var resourceIds: [MediaResourceId] = []
                 transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
                     addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
@@ -4631,6 +4635,9 @@ func replayFinalState(
                 }
                 deletedMessageIds.append(contentsOf: ids.map { .global($0) })
             case let .DeleteMessages(ids):
+                for id in ids {
+                    eliteCaptureMessage(transaction.getMessage(id), kind: .deleted, transaction: transaction, archive: &eliteArchive)
+                }
                 _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
                     addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
                 })
@@ -4668,6 +4675,9 @@ func replayFinalState(
                     invalidateGroupStats.insert(Namespaces.PeerGroup.archive)
                 }
             case let .EditMessage(id, message):
+                if let previous = transaction.getMessage(id), previous.text != message.text {
+                    eliteCaptureMessage(previous, kind: .edited, transaction: transaction, archive: &eliteArchive)
+                }
                 var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
                 transaction.updateMessage(id, update: { previousMessage in
                     let peers: [PeerId:Peer] = previousMessage.peers.reduce([:], { current, value in
@@ -6410,6 +6420,9 @@ func replayFinalState(
         })
     }
     
+    if eliteArchive.changed, let value = eliteArchive.value {
+        transaction.updatePreferencesEntry(key: PreferencesKeys.eliteMessageArchive, { _ in PreferencesEntry(value) })
+    }
     return AccountReplayedFinalState(
         state: finalState,
         addedIncomingMessageIds: addedIncomingMessageIds,

@@ -162,6 +162,7 @@ enum PeerInfoContextSubject {
 
 enum PeerInfoSettingsSection {
     case eliteActivity
+    case eliteTools
     case avatar
     case edit
     case proxy

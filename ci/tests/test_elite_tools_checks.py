@@ -1,0 +1,59 @@
+import importlib.util
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("elite_tools_checks", ROOT / "ci/elite_tools_checks.py")
+checks = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(checks)
+
+
+class OverlayPath:
+    """Read production files except a single deliberately broken source."""
+    def __init__(self, replacement, text, path=Path()):
+        self.replacement, self.text, self.path = replacement, text, path
+
+    def __truediv__(self, path):
+        return OverlayPath(self.replacement, self.text, self.path / path)
+
+    def read_text(self, **kwargs):
+        return self.text if self.path.as_posix() == self.replacement else (ROOT / self.path).read_text(**kwargs)
+
+
+class ToolsBoundaryTests(unittest.TestCase):
+    def test_production_wiring(self):
+        checks.validate(ROOT)
+
+    def test_rejects_removed_protection(self):
+        for engine in ["EliteMessageArchiveEngine.swift", "EliteMessageExportEngine.swift"]:
+            path = f"submodules/TelegramCore/Sources/TelegramEngine/Messages/{engine}"
+            source = (ROOT / path).read_text(encoding="utf-8")
+            for guard in ["Namespaces.Peer.SecretChat", "AutoclearTimeoutMessageAttribute", "isCopyProtected()", "myCopyProtectionEnabled"]:
+                with self.subTest(engine=engine, guard=guard), self.assertRaises(ValueError):
+                    checks.validate(OverlayPath(path, source.replace(guard, "REMOVED")))
+
+    def test_rejects_capture_after_delete(self):
+        path = "submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        # A deletion before the first snapshot destroys the only locally available text.
+        original = source
+        source = source.replace("case let .DeleteMessages(ids):\n                for id in ids", "case let .DeleteMessages(ids):\n                _internal_deleteMessages()\n                for id in ids")
+        self.assertNotEqual(original, source)
+        with self.assertRaises(ValueError):
+            checks.validate(OverlayPath(path, source))
+
+    def test_rejects_music_stop_regression(self):
+        path = "submodules/TelegramUI/Sources/SharedMediaPlayer.swift"
+        source = (ROOT / path).read_text(encoding="utf-8").replace("strongSelf.type == .voice", "strongSelf.type == .music")
+        with self.assertRaises(ValueError):
+            checks.validate(OverlayPath(path, source))
+
+    def test_rejects_missing_native_input(self):
+        path = "ci/test_elite_swift.py"
+        source = (ROOT / path).read_text(encoding="utf-8").replace("EliteContentTools.swift", "REMOVED.swift")
+        with self.assertRaises(ValueError):
+            checks.validate(OverlayPath(path, source))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -2054,8 +2054,19 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
         let startTime = CFAbsoluteTimeGetCurrent()
         var measure_isFirstTime = true
         let messageViewQueue = Queue.mainQueue()
+        var previousEliteFilter: String?
+        let eliteHistoryViewUpdate = combineLatest(queue: messageViewQueue, historyViewUpdate, context.account.network.eliteSettings.filterSignal)
+        |> map { update, filter in
+            var update = update
+            if let previous = previousEliteFilter, previous != filter,
+                case let .HistoryView(view, _, _, _, _, data, id) = update.0 {
+                update.0 = .HistoryView(view: view, type: .Generic(type: .Generic), scrollPosition: nil, flashIndicators: false, originalScrollPosition: nil, initialData: data, id: id)
+            }
+            previousEliteFilter = filter
+            return update
+        }
         let historyViewTransitionDisposable = (combineLatest(queue: messageViewQueue,
-            historyViewUpdate |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_historyViewUpdate"),
+            eliteHistoryViewUpdate |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_historyViewUpdate"),
             self.chatPresentationDataPromise.get() |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_chatPresentationData"),
             selectedMessages |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_selectedMessages"),
             updatingMedia |> debug_measureTimeToFirstEvent(label: "chatHistoryNode_updatingMedia"),

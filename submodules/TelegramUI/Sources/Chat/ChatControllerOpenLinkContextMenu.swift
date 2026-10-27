@@ -1,4 +1,5 @@
 import Foundation
+import EliteTools
 import UIKit
 import SwiftSignalKit
 import TelegramCore
@@ -397,6 +398,20 @@ extension ChatControllerImpl {
             )
 
             if canAddToReadingList {
+                let cleaned = EliteContentTools.cleanURL(url)
+                if cleaned != url {
+                    items.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Копировать без меток", "Copy without trackers"), icon: { _ in nil }, action: { _, finish in
+                        finish(.default)
+                        UIPasteboard.general.string = cleaned
+                    })))
+                }
+                items.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Проверить ссылку", "Inspect link"), icon: { _ in nil }, action: { [weak self] _, finish in
+                    finish(.default)
+                    Queue.mainQueue().after(0.3) {
+                        guard let self else { return }
+                        self.push(eliteLinkToolsController(context: self.context, text: url))
+                    }
+                })))
                 items.append(
                     .action(ContextMenuActionItem(text: self.presentationData.strings.Conversation_AddToReadingList, icon: { theme in return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/ReadingList"), color: theme.contextMenu.primaryColor) }, action: { _, f in
                         f(.default)

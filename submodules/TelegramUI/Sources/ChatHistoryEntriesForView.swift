@@ -140,9 +140,15 @@ func chatHistoryEntriesForView(
         }
     }
     
+    let eliteSettings = context.account.network.eliteSettings
+    let elitePhrases = eliteSettings.filterEnabled ? EliteContentTools.filterPhrases(eliteSettings.filterWords) : []
     var count = 0
     loop: for entry in view.entries {
         var message = entry.message.withAppliedEphemeralReplacementMessage()
+        if message.flags.contains(.Incoming), !message.media.contains(where: { $0 is TelegramMediaAction }),
+            EliteContentTools.matches(message.text, phrases: elitePhrases) {
+            continue
+        }
         var isRead = entry.isRead
         
         var pinToTop = false

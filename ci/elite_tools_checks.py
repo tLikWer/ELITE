@@ -1,0 +1,53 @@
+"""Fast wiring/retention-boundary audit, not a substitute for Swift/device tests."""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CORE = Path("submodules/TelegramCore/Sources")
+
+
+def validate(root=ROOT):
+    def read(path):
+        return (root / path).read_text(encoding="utf-8")
+
+    def require(value, message):
+        if not value:
+            raise ValueError(message)
+
+    for filename in ["EliteMessageArchiveEngine.swift", "EliteMessageExportEngine.swift"]:
+        source = read(CORE / "TelegramEngine/Messages" / filename)
+        for guard in ["Namespaces.Peer.SecretChat", "isCopyProtected()", "AutoremoveTimeoutMessageAttribute",
+                      "AutoclearTimeoutMessageAttribute", "TelegramMediaExpiredContent",
+                      "isCopyProtectionEnabled", "cached.flags.contains(.copyProtectionEnabled)",
+                      "cached.flags.contains(.myCopyProtectionEnabled)"]:
+            require(guard in source, f"Retention/export boundary missing in {filename}: {guard}")
+        require("self.account.postbox.transaction" in source, f"Archive/export must use the owning account: {filename}")
+
+    replay = read(CORE / "State/AccountStateManagementUtils.swift")
+    start = replay.index("var eliteArchive = EliteMessageArchiveCaptureState()")
+    end = replay.index("if eliteArchive.changed", start)
+    replay = replay[start:end]
+    for branch in ["case let .DeleteMessagesWithGlobalIds(ids):", "case let .DeleteMessages(ids):", "case let .EditMessage(id, message):"]:
+        block = replay.split(branch, 1)[1].split("\n            case ", 1)[0]
+        capture = block.find("eliteCaptureMessage(")
+        mutations = [block.find(token) for token in ["_internal_deleteMessages(", "transaction.deleteMessagesWithGlobalIds(", "transaction.updateMessage("] if token in block]
+        require(capture >= 0 and mutations and capture < min(mutations), f"Snapshot must precede mutation: {branch}")
+
+    for path in ["submodules/TelegramUI/BUILD", "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD"]:
+        require('"//submodules/EliteTools"' in read(path), f"Missing tools Bazel dependency in {path}")
+    media = read(CORE / "TelegramEngine/Messages/EliteMediaEngine.swift")
+    require("return enqueueMessages(account: self.account" in media, "Converted media must use the real account send pipeline")
+    require("synchronous: true" in media and "completedResourcePath(resource)" in media, "Verify local media before enqueue")
+    ui = read("submodules/EliteTools/Sources/EliteMediaTool.swift")
+    require("try Task.checkCancellation()" in ui and "func cancel()" in ui, "Media conversion must be cancellable")
+    voice = read("submodules/TelegramUI/Sources/SharedMediaPlayer.swift")
+    require("if strongSelf.type == .voice, strongSelf.engine.account.network.eliteSettings.stopAfterVoice" in voice, "Stop-next must be account-bound and voice-only")
+    history = read("submodules/TelegramUI/Sources/ChatHistoryListNode.swift")
+    require("eliteSettings.filterSignal" in history, "Open chats must update when rules change")
+    native = read("ci/test_elite_swift.py")
+    for name in ["EliteContentTools.swift", "EliteMessageArchive.swift", "EliteContentToolsTests.swift"]:
+        require(name in native, f"Native preflight misses {name}")
+    return "archive/export protection, capture order, account-bound behavior and Bazel/native wiring"
+
+
+if __name__ == "__main__":
+    print("PASS source tools audit: " + validate())

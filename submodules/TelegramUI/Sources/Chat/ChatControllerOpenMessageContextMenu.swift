@@ -1,4 +1,5 @@
 import Foundation
+import EliteTools
 import UIKit
 import SwiftSignalKit
 import TelegramCore
@@ -68,6 +69,24 @@ extension ChatControllerImpl {
                     if itemList.isEmpty {
                         return
                     }
+                    var eliteItems = itemList
+                    eliteItems.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Инструменты Elite", "Elite tools"), icon: { _ in nil }, action: { [weak self] _, finish in
+                        finish(.default)
+                        Queue.mainQueue().after(0.3) {
+                            guard let self else { return }
+                            self.push(eliteToolsController(context: self.context, peerId: self.chatLocation.peerId, threadId: self.chatLocation.threadId))
+                        }
+                    })))
+                    if !self.presentationInterfaceState.copyProtectionEnabled && !self.presentationInterfaceState.myCopyProtectionEnabled {
+                        eliteItems.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Экспорт сообщений", "Export messages"), icon: { _ in nil }, action: { [weak self] _, finish in
+                            finish(.default)
+                            Queue.mainQueue().after(0.3) {
+                                guard let self else { return }
+                                self.push(eliteMessageExportController(context: self.context, ids: updatedMessages.map { $0.id }))
+                            }
+                        })))
+                    }
+                    actions.content = .list(eliteItems)
                 case .custom, .twoLists:
                     break
                 }

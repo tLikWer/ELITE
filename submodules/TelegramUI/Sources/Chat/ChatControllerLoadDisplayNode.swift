@@ -1,4 +1,5 @@
 import Foundation
+import EliteTools
 import UIKit
 import SwiftSignalKit
 import Display
@@ -2036,7 +2037,18 @@ extension ChatControllerImpl {
                             return lhs.index < rhs.index
                         }).map { $0._asMessage() }), externalShare: true, immediateExternalShare: true, updatedPresentationData: strongSelf.updatedPresentationData))
                         strongSelf.chatDisplayNode.dismissInput()
-                        strongSelf.present(shareController, in: .window(.root))
+                        let choices = UIAlertController(title: eliteText(strongSelf.context, "Поделиться сообщениями", "Share messages"), message: nil, preferredStyle: .alert)
+                        choices.addAction(UIAlertAction(title: eliteText(strongSelf.context, "Обычная отправка", "Standard sharing"), style: .default, handler: { [weak strongSelf] _ in
+                            strongSelf?.present(shareController, in: .window(.root))
+                        }))
+                        if !strongSelf.presentationInterfaceState.copyProtectionEnabled && !strongSelf.presentationInterfaceState.myCopyProtectionEnabled {
+                            choices.addAction(UIAlertAction(title: "PNG / JPEG / PDF / TXT", style: .default, handler: { [weak strongSelf] _ in
+                                guard let strongSelf else { return }
+                                strongSelf.push(eliteMessageExportController(context: strongSelf.context, ids: messages.map { $0.id }))
+                            }))
+                        }
+                        choices.addAction(UIAlertAction(title: eliteText(strongSelf.context, "Отмена", "Cancel"), style: .cancel))
+                        strongSelf.present(choices, animated: true)
                     }
                 })
             }

@@ -85,6 +85,26 @@ public final class EliteReadReceiptSettings {
         set { self.set(newValue, key: "confirmCalls") }
     }
 
+    public var filterWords: String {
+        get { self.defaults?.synchronize(); return self.defaults?.string(forKey: self.prefix + "filterWords") ?? "" }
+        set { self.set(EliteContentTools.filterPhrases(newValue).joined(separator: "\n"), key: "filterWords") }
+    }
+
+    public var filterEnabled: Bool {
+        get { self.defaults?.synchronize(); return self.defaults?.object(forKey: self.prefix + "filterEnabled") as? Bool ?? false }
+        set { self.set(newValue, key: "filterEnabled") }
+    }
+
+    public var cleanLinks: Bool {
+        get { self.defaults?.synchronize(); return self.defaults?.object(forKey: self.prefix + "cleanLinks") as? Bool ?? true }
+        set { self.set(newValue, key: "cleanLinks") }
+    }
+
+    public var stopAfterVoice: Bool {
+        get { self.defaults?.synchronize(); return self.defaults?.object(forKey: self.prefix + "stopAfterVoice") as? Bool ?? true }
+        set { self.set(newValue, key: "stopAfterVoice") }
+    }
+
     private func set(_ value: Any, key: String) {
         self.defaults?.set(value, forKey: self.prefix + key)
         self.defaults?.synchronize()

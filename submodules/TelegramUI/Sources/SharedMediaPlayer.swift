@@ -253,6 +253,12 @@ final class SharedMediaPlayer {
                         playbackItem.setActionAtEnd({
                             Queue.mainQueue().async {
                                 if let strongSelf = self {
+                                    if strongSelf.type == .voice, strongSelf.engine.account.network.eliteSettings.stopAfterVoice {
+                                        strongSelf.scheduledPlaybackAction = nil
+                                        strongSelf.playbackItem?.pause()
+                                        strongSelf.playbackItem?.seek(0.0)
+                                        return
+                                    }
                                     switch strongSelf.playlist.looping {
                                         case .item:
                                             strongSelf.playbackItem?.seek(0.0)

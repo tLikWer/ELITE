@@ -1,4 +1,5 @@
 import Foundation
+import EliteTools
 import UIKit
 import Display
 import AccountContext
@@ -51,6 +52,8 @@ extension PeerInfoScreenNode {
             }
         }
         switch section {
+        case .eliteTools:
+            push(eliteToolsController(context: self.context))
         case .eliteActivity:
             let isRussian = self.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
             let settings = self.context.account.network.eliteSettings

@@ -45,6 +45,20 @@ struct EliteReadReceiptTests {
         let accountA = EliteReadReceiptSettings(accountId: 101, defaults: defaults)
         let accountB = EliteReadReceiptSettings(accountId: -202, defaults: defaults)
         let extensionA = EliteReadReceiptSettings(accountId: 101, defaults: UserDefaults(suiteName: suite))
+        expect(!accountA.filterEnabled && accountA.filterWords.isEmpty && accountA.cleanLinks && accountA.stopAfterVoice, "Tools defaults")
+        accountA.filterWords = "  SALE  \n\n lottery \n"
+        accountA.filterEnabled = true
+        accountA.cleanLinks = false
+        accountA.stopAfterVoice = false
+        expect(extensionA.filterWords == "SALE\nlottery" && extensionA.filterEnabled, "Filter rules persist in this account's shared domain")
+        expect(!extensionA.cleanLinks && !extensionA.stopAfterVoice, "Behavior persists in this account")
+        expect(!accountB.filterEnabled && accountB.filterWords.isEmpty && accountB.cleanLinks && accountB.stopAfterVoice, "Other accounts remain independent")
+        var filterEmissions: [String] = []
+        let filterSubscription = accountA.filterSignal.start(next: { filterEmissions.append($0) })
+        accountA.filterEnabled = false
+        expect(filterEmissions == ["SALE\nlottery", ""], "Open histories receive on/off changes")
+        filterSubscription.dispose()
+        print("PASS per-account tools settings and live filter updates")
         expect(accountA.isEnabled && accountB.isEnabled, "Accounts inherit the old on preference")
         accountA.isEnabled = false
         expect(!extensionA.isEnabled && accountB.isEnabled, "A's extension sees A's setting; B stays on")

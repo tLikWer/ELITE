@@ -42,6 +42,13 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
 
     let isRussian = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
     let eliteSettings = context.account.network.eliteSettings
+    items[.elite]!.append(PeerInfoScreenDisclosureItem(
+        id: "eliteTools",
+        label: .text(""),
+        text: isRussian ? "Инструменты Elite" : "Elite tools",
+        icon: PresentationResourcesSettings.security,
+        action: { interaction.openSettings(.eliteTools) }
+    ))
     items[.elite]!.append(PeerInfoScreenSwitchItem(
         id: "eliteReadReceipts",
         text: isRussian ? "Не отправлять прочтение" : "Don't send read receipts",

@@ -1,5 +1,17 @@
 # Verification record — 2026-10-26
 
+## Latest follow-up: tools 1, 2, 6, 7, 8, 10, 14 (2026-10-27)
+
+Implemented per-account received-text edit/deletion archive and phrase filters, five local video transformations, text/caption export in PNG/JPEG/PDF/TXT, URL tracking cleanup/inspection/extraction, and stopping voice/round-message playlists after the current item. UI is in a new `EliteTools` Bazel module consumed by both TelegramUI and PeerInfoScreen, avoiding an import cycle. Storage/send operations stay in TelegramCore engine facades; no UI Postbox dependency was introduced. No backend, credentials or release settings were added. Full feature scope, limits, defaults and visual expectations are in `elite/TOOLS.md`.
+
+Locally passed: **59 Elite Python tests and 44 upstream build-system tests**, `ci/elite.py validate`, the actual Postbox import/access audit and `git diff --check`. The new source mutation checks reject missing retention protection, capture after deletion, music-playlist interception and missing native test inputs. Existing signing/IPA test output uses synthetic fixtures, not a new signed IPA.
+
+Ten new/updated Swift source/test files passed an additional tree-sitter syntax scan (parser 0.7.4); this is not Apple's compiler or typechecking. Temporary parser packages were removed. The native test runner was invoked and correctly returned `NOT RUN: native Elite tests require macOS and Xcode`. It now compiles the real production URL/filter/archive sources and tests account isolation, URL preservation, Unicode batches, archive persistence/deduplication/retention; it also parses all changed Swift integrations. These native tests execute in Codemagic before the full Bazel build. They have **not** passed locally on Windows.
+
+Not verified for this revision: full iOS/Bazel compilation, actual conversion/receiving of each media type, text pagination pixels, device/server behavior, animations or simulator frames. Follow `elite/TOOLS.md` acceptance cases after the owner-triggered build. No Git push, Codemagic run, upload, publication or deployment was performed.
+
+Media export uses Apple's AVFoundation APIs, with the async export API on iOS 18+ and the compatible legacy path on iOS 15–17. Preview embeds AVPlayerViewController as a child without subclassing it. API references: [AVAssetExportSession](https://developer.apple.com/documentation/avfoundation/avassetexportsession), [AVPlayerViewController](https://developer.apple.com/documentation/avkit/avplayerviewcontroller).
+
 Environment: Windows / PowerShell, Python 3.13.9, Git for Windows 2.45.1, Git LFS 3.5.1. No macOS executor or Apple/Telegram account credentials were used.
 
 ## Passed locally
