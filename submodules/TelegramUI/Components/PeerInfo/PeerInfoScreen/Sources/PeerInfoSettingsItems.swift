@@ -41,13 +41,31 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     }
 
     let isRussian = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+    let eliteSettings = context.account.network.eliteSettings
     items[.elite]!.append(PeerInfoScreenSwitchItem(
         id: "eliteReadReceipts",
         text: isRussian ? "Не отправлять прочтение" : "Don't send read receipts",
-        value: EliteReadReceiptSettings.isEnabled,
+        value: eliteSettings.isEnabled,
         icon: PresentationResourcesSettings.security,
         toggled: { value in
-            EliteReadReceiptSettings.isEnabled = value
+            eliteSettings.isEnabled = value
+            interaction.requestLayout(false)
+        }
+    ))
+    items[.elite]!.append(PeerInfoScreenDisclosureItem(
+        id: "eliteActivity",
+        label: .text(eliteActivityModeTitle(eliteSettings.activityMode, isRussian: isRussian)),
+        text: isRussian ? "Моя активность" : "My activity",
+        icon: PresentationResourcesSettings.security,
+        action: { interaction.openSettings(.eliteActivity) }
+    ))
+    items[.elite]!.append(PeerInfoScreenSwitchItem(
+        id: "eliteConfirmCalls",
+        text: isRussian ? "Подтверждать звонки" : "Confirm calls",
+        value: eliteSettings.confirmCalls,
+        icon: PresentationResourcesSettings.security,
+        toggled: { value in
+            eliteSettings.confirmCalls = value
             interaction.requestLayout(false)
         }
     ))
@@ -375,6 +393,22 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         }
     }
     return result
+}
+
+func eliteActivityModeTitle(_ mode: EliteActivityMode, isRussian: Bool) -> String {
+    switch mode {
+    case .normal: return isRussian ? "Обычная" : "Normal"
+    case .hidden: return isRussian ? "Скрывать активность" : "Hide activity"
+    case .typing: return isRussian ? "Печатает" : "Typing"
+    case .recordingVoice: return isRussian ? "Записывает голосовое" : "Recording voice"
+    case .uploadingPhoto: return isRussian ? "Отправляет фото" : "Sending photo"
+    case .uploadingVideo: return isRussian ? "Отправляет видео" : "Sending video"
+    case .uploadingFile: return isRussian ? "Отправляет файл" : "Sending file"
+    case .playingGame: return isRussian ? "Играет" : "Playing game"
+    case .recordingVideoMessage: return isRussian ? "Записывает видеосообщение" : "Recording video message"
+    case .uploadingVideoMessage: return isRussian ? "Отправляет видеосообщение" : "Sending video message"
+    case .choosingSticker: return isRussian ? "Выбирает стикер" : "Choosing sticker"
+    }
 }
 
 func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, context: AccountContext, presentationData: PresentationData, interaction: PeerInfoInteraction, isMyProfile: Bool) -> [(AnyHashable, [PeerInfoScreenItem])] {

@@ -104,6 +104,8 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
     }
     
     private let startCallDisposable = MetaDisposable()
+    private let eliteCallConfirmationDisposable = MetaDisposable()
+    private weak var eliteCallConfirmationController: ViewController?
     
     private var proxyServer: ProxyServerSettings?
     private var proxyServerDisposable: Disposable?
@@ -310,6 +312,7 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
         self.removeCurrentCallDisposable.dispose()
         self.removeCurrentGroupCallDisposable.dispose()
         self.startCallDisposable.dispose()
+        self.eliteCallConfirmationDisposable.dispose()
         self.proxyServerDisposable?.dispose()
         self.callSettingsDisposable?.dispose()
         self.callToConferenceDisposable?.dispose()
@@ -428,6 +431,10 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
     }
     
     public func requestCall(context: AccountContext, peerId: EnginePeer.Id, isVideo: Bool, endCurrentIfAny: Bool) -> RequestCallResult {
+        return self.requestCall(context: context, peerId: peerId, isVideo: isVideo, endCurrentIfAny: endCurrentIfAny, eliteConfirmed: false)
+    }
+
+    private func requestCall(context: AccountContext, peerId: EnginePeer.Id, isVideo: Bool, endCurrentIfAny: Bool, eliteConfirmed: Bool) -> RequestCallResult {
         var alreadyInCallType: CallAlreadyInProgressType?
         
         if let call = self.currentCall {
@@ -447,6 +454,33 @@ public final class PresentationCallManagerImpl: PresentationCallManager {
         
         if let alreadyInCallType, !endCurrentIfAny {
             return .alreadyInProgress(alreadyInCallType)
+        }
+        // endCurrentIfAny is reached after Telegram's existing explicit
+        // "end current call and call this person" confirmation.
+        if context.account.network.eliteSettings.confirmCalls && !eliteConfirmed && !endCurrentIfAny {
+            self.eliteCallConfirmationController?.dismiss()
+            self.eliteCallConfirmationDisposable.set((context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
+            |> deliverOnMainQueue).start(next: { [weak self] peer in
+                guard let self, let peer else { return }
+                let (presentationData, present, _) = self.getDeviceAccessData()
+                let isRussian = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+                let title = isVideo ? (isRussian ? "Начать видеозвонок?" : "Start video call?") : (isRussian ? "Позвонить?" : "Start voice call?")
+                let controller = textAlertController(sharedContext: context.sharedContext, title: title, text: peer.debugDisplayTitle, actions: [
+                    TextAlertAction(type: .genericAction, title: presentationData.strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .defaultAction, title: isRussian ? "Позвонить" : "Call", action: { [weak self] in
+                        guard let self else { return }
+                        // Re-evaluate ongoing calls after the asynchronous prompt;
+                        // never end a new call that started while this was open.
+                        let result = self.requestCall(context: context, peerId: peerId, isVideo: isVideo, endCurrentIfAny: false, eliteConfirmed: true)
+                        if case .alreadyInProgress = result {
+                            present(textAlertController(sharedContext: context.sharedContext, title: nil, text: isRussian ? "Сначала завершите текущий звонок." : "End the current call first.", actions: [TextAlertAction(type: .defaultAction, title: presentationData.strings.Common_OK, action: {})]), nil)
+                        }
+                    })
+                ])
+                self.eliteCallConfirmationController = controller
+                present(controller, nil)
+            }))
+            return .requested
         }
         if let _ = callKitIntegrationIfEnabled(self.callKitIntegration, settings: self.callSettings) {
             let begin: () -> Void = { [weak self] in

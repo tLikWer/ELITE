@@ -78,8 +78,16 @@ private final class ManagedLocalTypingActivitiesContext {
 func managedLocalTypingActivities(activities: Signal<[PeerActivitySpace: [(PeerId, PeerInputActivityRecord)]], NoError>, postbox: Postbox, network: Network, accountPeerId: PeerId) -> Signal<Void, NoError> {
     return Signal { subscriber in
         let context = Atomic(value: ManagedLocalTypingActivitiesContext())
-        let disposable = activities.start(next: { activities in
+        var previousMode: EliteActivityMode?
+        let disposable = combineLatest(activities, network.eliteSettings.activityModeSignal).start(next: { activities, mode in
+            // A mode change disposes pending activity requests immediately. The
+            // transport guard also covers extensions and queued requests.
+            let activities = mode == .hidden ? [:] : activities
             let (start, dispose) = context.with { context in
+                if previousMode != mode {
+                    context.dispose()
+                    previousMode = mode
+                }
                 return context.update(activities: activities)
             }
             
@@ -108,8 +116,18 @@ func managedLocalTypingActivities(activities: Signal<[PeerActivitySpace: [(PeerI
     }
 }
 
-private func actionFromActivity(_ activity: PeerInputActivity?) -> Api.SendMessageAction {
+private func actionFromActivity(_ activity: PeerInputActivity?, mode: EliteActivityMode) -> Api.SendMessageAction {
     if let activity = activity {
+        // Speaking and emoji animation packets carry real event data; do not
+        // invent or corrupt those events when substituting a chat activity.
+        switch activity {
+        case .speakingInGroupCall, .interactingWithEmoji, .seeingEmojiInteraction:
+            break
+        default:
+            if let action = eliteActivityAction(mode) {
+                return action
+            }
+        }
         switch activity {
             case .typingText:
                 return .sendMessageTypingAction
@@ -157,7 +175,7 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
                     }
                 }
             }
-            if let _ = peer as? TelegramUser {
+            if network.eliteSettings.activityMode == .normal, let _ = peer as? TelegramUser {
                 if let presence = transaction.getPeerPresence(peerId: peerId) as? TelegramUserPresence {
                     switch presence.status {
                     case .none, .lastWeek, .lastMonth:
@@ -181,14 +199,15 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
                 if topMessageId != nil {
                     flags |= 1 << 0
                 }
-                return network.request(Api.functions.messages.setTyping(flags: flags, peer: inputPeer, topMsgId: topMessageId, action: actionFromActivity(activity)))
+                return network.request(Api.functions.messages.setTyping(flags: flags, peer: inputPeer, topMsgId: topMessageId, action: actionFromActivity(activity, mode: network.eliteSettings.activityMode)))
                 |> `catch` { _ -> Signal<Api.Bool, NoError> in
                     return .single(.boolFalse)
                 }
                 |> mapToSignal { _ -> Signal<Void, NoError> in
                     return .complete()
                 }
-            } else if let peer = peer as? TelegramSecretChat, activity == .typingText {
+            } else if let peer = peer as? TelegramSecretChat, activity == .typingText,
+                network.eliteSettings.activityMode == .normal || network.eliteSettings.activityMode == .typing {
                 let _ = PeerId(peer.id.toInt64())
                 return network.request(Api.functions.messages.setEncryptedTyping(peer: .inputEncryptedChat(.init(chatId: Int32(peer.id.id._internalGetInt64Value()), accessHash: peer.accessHash)), typing: .boolTrue))
                 |> `catch` { _ -> Signal<Api.Bool, NoError> in
@@ -204,4 +223,19 @@ private func requestActivity(postbox: Postbox, network: Network, accountPeerId: 
             return .complete()
         }
     } |> switchToLatest
+}
+
+private func eliteActivityAction(_ mode: EliteActivityMode) -> Api.SendMessageAction? {
+    switch mode {
+    case .normal, .hidden: return nil
+    case .typing: return .sendMessageTypingAction
+    case .recordingVoice: return .sendMessageRecordAudioAction
+    case .uploadingPhoto: return .sendMessageUploadPhotoAction(.init(progress: 0))
+    case .uploadingVideo: return .sendMessageUploadVideoAction(.init(progress: 0))
+    case .uploadingFile: return .sendMessageUploadDocumentAction(.init(progress: 0))
+    case .playingGame: return .sendMessageGamePlayAction
+    case .recordingVideoMessage: return .sendMessageRecordRoundAction
+    case .uploadingVideoMessage: return .sendMessageUploadRoundAction(.init(progress: 0))
+    case .choosingSticker: return .sendMessageChooseStickerAction
+    }
 }

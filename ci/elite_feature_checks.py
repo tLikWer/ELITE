@@ -9,6 +9,15 @@ import re
 ROOT = Path(__file__).resolve().parents[1]
 CORE = Path("submodules/TelegramCore/Sources")
 POLICY = CORE / "Network/EliteReadReceiptSettings.swift"
+ACCOUNT_INTEGRATION = [
+    CORE / "TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift",
+    CORE / "TelegramEngine/Messages/TelegramEngineMessages.swift",
+    CORE / "State/ManagedAccountPresence.swift",
+    CORE / "State/ManagedLocalInputActivities.swift",
+    Path("submodules/TelegramUI/Sources/ChatController.swift"),
+    Path("submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift"),
+    Path("submodules/TelegramCallsUI/Sources/PresentationCallManager.swift"),
+]
 REVIEWED_CALLS = {
     "State/AccountViewTracker.swift": 2,
     "State/ManagedConsumePersonalMessagesActions.swift": 4,
@@ -56,12 +65,48 @@ def validate(root=ROOT):
     for file in ["Network/Network.swift", "Network/MultiplexedRequestManager.swift"]:
         source = read(CORE / file)
         require(source.count("return eliteReadReceiptGatedSignal(method: data.0.name,") == 2, f"Missing transport gate: {file}")
+        require(source.count("protectedMethods: EliteReadReceiptSettings.protectedMethods") == 2,
+                f"Activity suppression missing in transport: {file}")
+        require("EliteReadReceiptSettings.shouldSuppress" not in source and
+                source.count("eliteSettings.shouldSuppress(method: data.0.name)") >= 4,
+                f"Transport must use its own account policy: {file}")
+    network = read(CORE / "Network/Network.swift")
+    require("EliteReadReceiptSettings(accountId: accountId.int64)" in network and
+            "MultiplexedRequestManager(eliteSettings: self.eliteSettings," in network,
+            "Network and workers must share the stable account record identity")
     sync = read(CORE / "State/SynchronizePeerReadState.swift")
-    require("if !keepsReadState || EliteReadReceiptSettings.isEnabled" in sync, "Suppressed read pushes must retire without server validation loops")
+    require("if !keepsReadState || network.eliteSettings.isEnabled" in sync, "Suppressed read pushes must retire using their own account without server validation loops")
     secret = read(CORE / "State/ManagedSecretChatOutgoingOperations.swift")
-    require("if case .readMessagesContent = operation, EliteReadReceiptSettings.isEnabled" in secret, "Secret receipt must be suppressed before sequence allocation")
+    require("if case .readMessagesContent = operation, readReceiptSettings?.isEnabled ?? true" in secret, "Secret receipt must be suppressed for its account before sequence allocation")
     require("operation.mutable || suppressedReceipt" in secret, "Old queued secret receipts must be rewritten durably")
     require('eliteReadReceiptGatedSignal(method: "messages.readEncryptedHistory"' in secret, "Pending encrypted receipts must also support cancellation")
+    require(secret.count("network.eliteSettings.isEnabled") == 3,
+            "All queued secret receipt paths must consult their own network account")
+    consumption = read(ACCOUNT_INTEGRATION[0])
+    require(consumption.count("readReceiptSettings: eliteSettings") == 3,
+            "All secret content receipt producers must pass the account policy")
+    require("eliteSettings: self.account.network.eliteSettings" in read(ACCOUNT_INTEGRATION[1]),
+            "Content receipts must originate from the owning account")
+    presence = read(ACCOUNT_INTEGRATION[2])
+    require("network.eliteSettings.activityModeSignal" in presence and
+            "isOnline && self.network.eliteSettings.activityMode != .hidden" in presence,
+            "Presence must react to hidden mode and check it again before refreshing online")
+    activity = read(ACCOUNT_INTEGRATION[3])
+    require("mode == .hidden ? [:] : activities" in activity and
+            "actionFromActivity(activity, mode: network.eliteSettings.activityMode)" in activity,
+            "Chat activity must respect the owning account mode")
+    chat = read(ACCOUNT_INTEGRATION[4])
+    require("self.eliteChatVisible.set(false)" in chat and
+            "self.eliteActivityDisposable?.dispose()" in chat and
+            "self.computedCanReadHistoryPromise.get()," in chat,
+            "Persistent activity must stop outside the visible foreground chat")
+    ui = read(ACCOUNT_INTEGRATION[5])
+    require("let eliteSettings = context.account.network.eliteSettings" in ui and
+            "EliteReadReceiptSettings.isEnabled" not in ui,
+            "Settings UI must edit only its account")
+    calls_source = read(ACCOUNT_INTEGRATION[6])
+    require("context.account.network.eliteSettings.confirmCalls && !eliteConfirmed" in calls_source,
+            "Call confirmation must use the caller's account preference")
     # The integration-only compiler failure from build 8 must be caught even on
     # Windows. Native preflight additionally compiles the conversion against the
     # actual production layer enums, not look-alike test definitions.

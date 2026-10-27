@@ -5,8 +5,8 @@ import SwiftSignalKit
 import MtProtoKit
 
 
-func addSecretChatOutgoingOperation(transaction: Transaction, peerId: PeerId, operation: SecretChatOutgoingOperationContents, state: SecretChatState) -> SecretChatState {
-    if case .readMessagesContent = operation, EliteReadReceiptSettings.isEnabled {
+func addSecretChatOutgoingOperation(transaction: Transaction, peerId: PeerId, operation: SecretChatOutgoingOperationContents, state: SecretChatState, readReceiptSettings: EliteReadReceiptSettings? = nil) -> SecretChatState {
+    if case .readMessagesContent = operation, readReceiptSettings?.isEnabled ?? true {
         // Nothing was allocated yet: do not create a receipt or consume a sequence
         // number. Local media consumption and its expiry timer still run normally.
         return state
@@ -89,7 +89,7 @@ private final class ManagedSecretChatOutgoingOperationsHelper {
     }
 }
 
-private func takenImmutableOperation(postbox: Postbox, peerId: PeerId, tagLocalIndex: Int32) -> Signal<PeerMergedOperationLogEntry?, NoError> {
+private func takenImmutableOperation(postbox: Postbox, network: Network, peerId: PeerId, tagLocalIndex: Int32) -> Signal<PeerMergedOperationLogEntry?, NoError> {
     return postbox.transaction { transaction -> PeerMergedOperationLogEntry? in
         var result: PeerMergedOperationLogEntry?
         var removeLegacyReceipt = false
@@ -97,7 +97,7 @@ private func takenImmutableOperation(postbox: Postbox, peerId: PeerId, tagLocalI
             if let entry = entry, let _ = entry.mergedIndex, let operation = entry.contents as? SecretChatOutgoingOperation {
                 var contents = operation.contents
                 var suppressedReceipt = false
-                if case let .readMessagesContent(layer, actionGloballyUniqueId, _) = contents, EliteReadReceiptSettings.isEnabled {
+                if case let .readMessagesContent(layer, actionGloballyUniqueId, _) = contents, network.eliteSettings.isEnabled {
                     guard let sequenceLayer = eliteSecretChatNoopLayer(layer) else {
                         // Remove after the update callback, without nesting a log
                         // mutation. Layer 8 has no sequence slot to preserve.
@@ -155,7 +155,7 @@ func managedSecretChatOutgoingOperations(auxiliaryMethods: AccountAuxiliaryMetho
             }
             
             for (entry, disposable) in beginOperations {
-                let signal = takenImmutableOperation(postbox: postbox, peerId: entry.peerId, tagLocalIndex: entry.tagLocalIndex)
+                let signal = takenImmutableOperation(postbox: postbox, network: network, peerId: entry.peerId, tagLocalIndex: entry.tagLocalIndex)
                 |> mapToSignal { entry -> Signal<Void, NoError> in
                     if let entry = entry {
                         if let operation = entry.contents as? SecretChatOutgoingOperation {
@@ -2062,7 +2062,7 @@ private func sendStandaloneMessage(auxiliaryMethods: AccountAuxiliaryMethods, po
 private func sendServiceActionMessage(postbox: Postbox, network: Network, peerId: PeerId, action: SecretMessageAction, tagLocalIndex: Int32, wasDelivered: Bool) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Signal<Void, NoError> in
         var action = action
-        if case let .readMessageContents(layer, actionGloballyUniqueId, _) = action, EliteReadReceiptSettings.isEnabled {
+        if case let .readMessageContents(layer, actionGloballyUniqueId, _) = action, network.eliteSettings.isEnabled {
             guard let sequenceLayer = eliteSecretChatNoopLayer(layer) else {
                 let _ = transaction.operationLogRemoveEntry(peerId: peerId, tag: OperationLogTags.SecretOutgoing, tagLocalIndex: tagLocalIndex)
                 return .complete()
@@ -2085,7 +2085,7 @@ private func sendServiceActionMessage(postbox: Postbox, network: Network, peerId
                 // method name. Guard the known receipt before it enters that path,
                 // including cancellation while it waits offline. Replace its slot
                 // permanently with a noop, even if the setting changes again.
-                sending = eliteReadReceiptGatedSignal(method: "messages.readEncryptedHistory", suppressedError: true, signal: sending |> castError(Bool.self))
+                sending = eliteReadReceiptGatedSignal(method: "messages.readEncryptedHistory", suppressedError: true, signal: sending |> castError(Bool.self), isEnabled: { network.eliteSettings.isEnabled })
                 |> `catch` { _ -> Signal<SendBoxedDecryptedMessageResult, NoError> in
                     return postbox.transaction { transaction -> Signal<SendBoxedDecryptedMessageResult, NoError> in
                         guard let sequenceLayer = eliteSecretChatNoopLayer(layer) else {

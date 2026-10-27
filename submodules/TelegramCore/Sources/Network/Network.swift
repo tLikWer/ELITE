@@ -749,7 +749,7 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
                 useExperimentalFeatures = false
             }
             
-            let network = Network(queue: queue, datacenterId: datacenterId, context: context, engine: engine, switchingEngine: switchingEngine, engineFactory: arguments.networkEngineFactory, rustEngineDisabled: rustEngineDisabled, rustEngineWaitsForWebProxy: rustEngineWaitsForWebProxy, mainSession: mainSession, mainSessionDelegate: mainSessionDelegate, telemetry: telemetry, _connectionStatus: connectionStatus, basePath: basePath, appDataDisposable: appDataDisposable, encryptionProvider: arguments.encryptionProvider, useRequestTimeoutTimers: useRequestTimeoutTimers, useBetaFeatures: arguments.useBetaFeatures, useExperimentalFeatures: useExperimentalFeatures, baseTcpConnectionInterfaceFactory: baseTcpConnectionInterfaceFactory, isAppExtension: isAppExtension, initialWebProxyActive: initialActiveServer?.isWebProxy == true)
+            let network = Network(accountId: accountId, queue: queue, datacenterId: datacenterId, context: context, engine: engine, switchingEngine: switchingEngine, engineFactory: arguments.networkEngineFactory, rustEngineDisabled: rustEngineDisabled, rustEngineWaitsForWebProxy: rustEngineWaitsForWebProxy, mainSession: mainSession, mainSessionDelegate: mainSessionDelegate, telemetry: telemetry, _connectionStatus: connectionStatus, basePath: basePath, appDataDisposable: appDataDisposable, encryptionProvider: arguments.encryptionProvider, useRequestTimeoutTimers: useRequestTimeoutTimers, useBetaFeatures: arguments.useBetaFeatures, useExperimentalFeatures: useExperimentalFeatures, baseTcpConnectionInterfaceFactory: baseTcpConnectionInterfaceFactory, isAppExtension: isAppExtension, initialWebProxyActive: initialActiveServer?.isWebProxy == true)
             
             if let data = appConfiguration.data, let notifyInterval = data["upload_premium_speedup_notify_period"] as? Double {
                 network.updateNetworkSpeedLimitedEventNotifyInterval(value: notifyInterval)
@@ -918,6 +918,7 @@ public final class Network: NSObject {
     let mainSession: NetworkEngineSession
     let requestService: NetworkEngineRequestService
     let basePath: String
+    public let eliteSettings: EliteReadReceiptSettings
     private let mainSessionDelegate: NetworkMainSessionDelegate
     /// Records requests and failures of every session, whichever engine runs them. Nil unless
     /// `network_telemetry_enabled` was set when the network started (always set in Debug builds).
@@ -995,7 +996,7 @@ public final class Network: NSObject {
         return self.engine.kind
     }
     
-    fileprivate init(queue: Queue, datacenterId: Int, context: MTContext, engine: NetworkEngine, switchingEngine: SwitchingNetworkEngine?, engineFactory: NetworkEngineFactory?, rustEngineDisabled: Bool, rustEngineWaitsForWebProxy: Bool, mainSession: NetworkEngineSession, mainSessionDelegate: NetworkMainSessionDelegate, telemetry: NetworkTelemetry?, _connectionStatus: Promise<ConnectionStatus>, basePath: String, appDataDisposable: Disposable, encryptionProvider: EncryptionProvider, useRequestTimeoutTimers: Bool, useBetaFeatures: Bool, useExperimentalFeatures: Bool, baseTcpConnectionInterfaceFactory: ((MTTcpConnectionInterfaceDelegate, DispatchQueue) -> MTTcpConnectionInterface)?, isAppExtension: Bool, initialWebProxyActive: Bool) {
+    fileprivate init(accountId: AccountRecordId, queue: Queue, datacenterId: Int, context: MTContext, engine: NetworkEngine, switchingEngine: SwitchingNetworkEngine?, engineFactory: NetworkEngineFactory?, rustEngineDisabled: Bool, rustEngineWaitsForWebProxy: Bool, mainSession: NetworkEngineSession, mainSessionDelegate: NetworkMainSessionDelegate, telemetry: NetworkTelemetry?, _connectionStatus: Promise<ConnectionStatus>, basePath: String, appDataDisposable: Disposable, encryptionProvider: EncryptionProvider, useRequestTimeoutTimers: Bool, useBetaFeatures: Bool, useExperimentalFeatures: Bool, baseTcpConnectionInterfaceFactory: ((MTTcpConnectionInterfaceDelegate, DispatchQueue) -> MTTcpConnectionInterface)?, isAppExtension: Bool, initialWebProxyActive: Bool) {
         self.encryptionProvider = encryptionProvider
         
         self.queue = queue
@@ -1014,6 +1015,7 @@ public final class Network: NSObject {
         self._connectionStatus = _connectionStatus
         self.appDataDisposable = appDataDisposable
         self.basePath = basePath
+        self.eliteSettings = EliteReadReceiptSettings(accountId: accountId.int64)
         self.useRequestTimeoutTimers = useRequestTimeoutTimers
         self.baseTcpConnectionInterfaceFactory = baseTcpConnectionInterfaceFactory
         self.isAppExtension = isAppExtension
@@ -1076,7 +1078,7 @@ public final class Network: NSObject {
         context.add(networkHelper)
         
         let fastDownloads = engine.kind == .rust
-        self._multiplexedRequestManager = MultiplexedRequestManager(cdnMaxRequestsPerWorker: fastDownloads ? 4 : 3, cdnMaxWorkersPerTarget: fastDownloads ? 8 : 4, takeWorker: { [weak self] target, tag, continueInBackground in
+        self._multiplexedRequestManager = MultiplexedRequestManager(eliteSettings: self.eliteSettings, cdnMaxRequestsPerWorker: fastDownloads ? 4 : 3, cdnMaxWorkersPerTarget: fastDownloads ? 8 : 4, takeWorker: { [weak self] target, tag, continueInBackground in
             if let strongSelf = self {
                 let datacenterId: Int
                 let isCdn: Bool
@@ -1373,8 +1375,9 @@ public final class Network: NSObject {
     
     func requestWithAdditionalInfo<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), info: NetworkRequestAdditionalInfo, tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<NetworkRequestResult<T>, MTRpcError> {
         let requestService = self.requestService
+        let eliteSettings = self.eliteSettings
         return eliteReadReceiptGatedSignal(method: data.0.name, suppressedError: MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), signal: Signal { [requestService] subscriber in
-            if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+            if eliteSettings.shouldSuppress(method: data.0.name) {
                 subscriber.putError(MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"))
                 return EmptyDisposable
             }
@@ -1418,16 +1421,17 @@ public final class Network: NSObject {
             )
             
             return requestService.add(request)
-        })
+        }, isEnabled: { eliteSettings.shouldSuppress(method: data.0.name) }, protectedMethods: EliteReadReceiptSettings.protectedMethods)
     }
     
     func request<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<T, MTRpcError> {
         let requestService = self.requestService
+        let eliteSettings = self.eliteSettings
         return eliteReadReceiptGatedSignal(method: data.0.name, suppressedError: MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), signal: Signal { [requestService] subscriber in
             // Reject locally before either network engine sees the request. A local
             // error lets operation managers retire their pending work without a
             // fabricated Telegram response or a queue that replays on toggle-off.
-            if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+            if eliteSettings.shouldSuppress(method: data.0.name) {
                 subscriber.putError(MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"))
                 return EmptyDisposable
             }
@@ -1463,7 +1467,7 @@ public final class Network: NSObject {
             )
             
             return requestService.add(request)
-        })
+        }, isEnabled: { eliteSettings.shouldSuppress(method: data.0.name) }, protectedMethods: EliteReadReceiptSettings.protectedMethods)
     }
     
     func updateNetworkSpeedLimitedEventNotifyInterval(value: Double) {

@@ -437,7 +437,7 @@ func synchronizePeerReadState(network: Network, postbox: Postbox, stateManager: 
 
     return keepsReadState
     |> mapToSignal { keepsReadState -> Signal<Never, PeerReadStateValidationError> in
-        if !keepsReadState || EliteReadReceiptSettings.isEnabled {
+        if !keepsReadState || network.eliteSettings.isEnabled {
             // Consume the pending push without advancing the server's read marker.
             // Validating our deliberately local read state against the server here
             // would otherwise repeatedly schedule the same push.

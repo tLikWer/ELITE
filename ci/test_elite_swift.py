@@ -25,6 +25,7 @@ def main():
             "-I", str(out), "-L", str(out), "-lSwiftSignalKit", "-Xlinker", "-rpath", "-Xlinker", str(out),
             str(CORE / "Network/EliteReadReceiptSettings.swift"),
             str(CORE / "Network/EliteReadReceiptGate.swift"),
+            str(CORE / "Network/EliteSettingsUpdates.swift"),
             str(CORE / "SyncCore/SyncCore_SecretChatLayer.swift"),
             str(CORE / "State/EliteSecretChatReceiptPolicy.swift"),
             str(ROOT / "ci/tests/EliteReadReceiptTests.swift"), "-o", str(out / "EliteReadReceiptTests"),
@@ -32,6 +33,12 @@ def main():
         subprocess.run([str(out / "EliteReadReceiptTests")], check=True, timeout=30)
         # Parse the integration files too. This is syntax validation, not UIKit typechecking.
         integration = [
+            CORE / "State/ManagedAccountPresence.swift", CORE / "State/ManagedLocalInputActivities.swift",
+            CORE / "TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift",
+            CORE / "TelegramEngine/Messages/TelegramEngineMessages.swift",
+            ROOT / "submodules/TelegramUI/Sources/ChatController.swift",
+            ROOT / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift",
+            ROOT / "submodules/TelegramCallsUI/Sources/PresentationCallManager.swift",
             CORE / "Network/Network.swift", CORE / "Network/MultiplexedRequestManager.swift",
             CORE / "State/ManagedSecretChatOutgoingOperations.swift", CORE / "State/SynchronizePeerReadState.swift",
             CORE / "SyncCore/SyncCore_SecretChatState.swift", CORE / "SyncCore/SyncCore_SecretChatOutgoingOperation.swift",

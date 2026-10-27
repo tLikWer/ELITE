@@ -1,9 +1,9 @@
 import Foundation
 import CoreFoundation
 
-/// Shared by every account and every extension. Never use the extension's own defaults
-/// domain here: replying from a notification must obey the same choice as the app.
-public enum EliteReadReceiptSettings {
+/// Account record identity is stable across the app and its extensions. Never use
+/// the currently selected UI account to decide another account's network policy.
+public final class EliteReadReceiptSettings {
     static let key = "elite.suppressReadReceipts.v1"
     private static let changed = Notification.Name("EliteReadReceiptSettingsChanged")
     private static let broadcast = "org.elite.read-receipts-changed"
@@ -42,18 +42,56 @@ public enum EliteReadReceiptSettings {
         return defaults?.object(forKey: key) as? Bool ?? true
     }
 
-    public static var isEnabled: Bool {
+    private let defaults: UserDefaults?
+    private let prefix: String
+
+    public convenience init(accountId: Int64) {
+        self.init(accountId: accountId, defaults: Self.sharedDefaults)
+    }
+
+    init(accountId: Int64, defaults: UserDefaults?) {
+        self.defaults = defaults
+        self.prefix = "elite.account.\(accountId)."
+    }
+
+    public var isEnabled: Bool {
         get {
-            return isEnabled(in: sharedDefaults)
+            self.defaults?.synchronize()
+            // The old global value is a migration fallback only. Account writes
+            // never mutate it, so changing A cannot change B (including extensions).
+            if let value = self.defaults?.object(forKey: self.prefix + "suppressReadReceipts") {
+                return value as? Bool ?? true
+            }
+            return Self.isEnabled(in: self.defaults)
         }
         set {
-            sharedDefaults?.set(newValue, forKey: key)
-            sharedDefaults?.synchronize()
-            NotificationCenter.default.post(name: changed, object: nil)
-            // Extensions are separate processes. Wake their pending request guards
-            // after the shared defaults have been flushed, without sending any data.
-            CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(rawValue: broadcast as CFString), nil, nil, true)
+            self.set(newValue, key: "suppressReadReceipts")
         }
+    }
+
+    public var activityMode: EliteActivityMode {
+        get {
+            self.defaults?.synchronize()
+            return (self.defaults?.string(forKey: self.prefix + "activityMode")).flatMap(EliteActivityMode.init(rawValue:)) ?? .normal
+        }
+        set { self.set(newValue.rawValue, key: "activityMode") }
+    }
+
+    public var confirmCalls: Bool {
+        get {
+            self.defaults?.synchronize()
+            return self.defaults?.object(forKey: self.prefix + "confirmCalls") as? Bool ?? false
+        }
+        set { self.set(newValue, key: "confirmCalls") }
+    }
+
+    private func set(_ value: Any, key: String) {
+        self.defaults?.set(value, forKey: self.prefix + key)
+        self.defaults?.synchronize()
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+        // Extensions are separate processes. Wake their pending request guards
+        // after the shared defaults have been flushed, without sending any data.
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(rawValue: Self.broadcast as CFString), nil, nil, true)
     }
 
     // Only message receipts, not transport acknowledgements, typing, presence,
@@ -71,7 +109,16 @@ public enum EliteReadReceiptSettings {
         "messages.readPollVotes"
     ]
 
-    static func shouldSuppress(method: String) -> Bool {
-        return receiptMethods.contains(method) && isEnabled
+    static let activityMethods: Set<String> = ["messages.setTyping", "messages.setEncryptedTyping"]
+    static let protectedMethods = receiptMethods.union(activityMethods)
+
+    func shouldSuppress(method: String) -> Bool {
+        return (Self.receiptMethods.contains(method) && self.isEnabled)
+            || (Self.activityMethods.contains(method) && self.activityMode == .hidden)
     }
+}
+
+public enum EliteActivityMode: String, CaseIterable {
+    case normal, hidden, typing, recordingVoice, uploadingPhoto, uploadingVideo
+    case uploadingFile, playingGame, recordingVideoMessage, uploadingVideoMessage, choosingSticker
 }

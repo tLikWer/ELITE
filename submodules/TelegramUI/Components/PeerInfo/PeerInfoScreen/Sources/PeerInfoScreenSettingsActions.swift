@@ -51,6 +51,23 @@ extension PeerInfoScreenNode {
             }
         }
         switch section {
+        case .eliteActivity:
+            let isRussian = self.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+            let settings = self.context.account.network.eliteSettings
+            let sheet = ActionSheetController(presentationData: self.presentationData)
+            let choices: [ActionSheetItem] = EliteActivityMode.allCases.map { mode in
+                let title = (settings.activityMode == mode ? "✓ " : "") + eliteActivityModeTitle(mode, isRussian: isRussian)
+                return ActionSheetButtonItem(title: title, action: { [weak self, weak sheet] in
+                    settings.activityMode = mode
+                    sheet?.dismissAnimated()
+                    self?.interaction.requestLayout(false)
+                })
+            }
+            sheet.setItemGroups([
+                ActionSheetItemGroup(items: choices),
+                ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, action: { [weak sheet] in sheet?.dismissAnimated() })])
+            ])
+            self.controller?.present(sheet, in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
         case .avatar:
             self.controller?.openAvatarForEditing()
         case .edit:

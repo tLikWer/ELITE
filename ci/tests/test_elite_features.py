@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from elite_feature_checks import CORE, POLICY, ROOT, REVIEWED_CALLS, validate
+from elite_feature_checks import ACCOUNT_INTEGRATION, CORE, POLICY, ROOT, REVIEWED_CALLS, validate
 
 
 class EliteFeatureAuditTests(unittest.TestCase):
@@ -19,6 +19,7 @@ class EliteFeatureAuditTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         paths = {CORE / name for name in REVIEWED_CALLS}
+        paths.update(ACCOUNT_INTEGRATION)
         paths.update({
             POLICY, CORE / "Network/Network.swift", CORE / "Network/MultiplexedRequestManager.swift",
             CORE / "State/ManagedSecretChatOutgoingOperations.swift",
@@ -102,3 +103,27 @@ class EliteFeatureAuditTests(unittest.TestCase):
         for path in ["SyncCore/SyncCore_SecretChatLayer.swift", "State/EliteSecretChatReceiptPolicy.swift"]:
             self.assertIn(str(ROOT / CORE / path), compile_command)
             self.assertTrue((ROOT / CORE / path).is_file())
+
+    def test_worker_account_binding_regression_is_detected(self):
+        root = self.fixture()
+        self.mutate(root, CORE / "Network/Network.swift", "MultiplexedRequestManager(eliteSettings: self.eliteSettings,", "MultiplexedRequestManager(eliteSettings: unrelatedSettings,")
+        with self.assertRaisesRegex(ValueError, "stable account record"):
+            validate(root)
+
+    def test_secret_producer_missing_account_policy_is_detected(self):
+        root = self.fixture()
+        self.mutate(root, ACCOUNT_INTEGRATION[0], "readReceiptSettings: eliteSettings", "readReceiptSettings: nil")
+        with self.assertRaisesRegex(ValueError, "producers must pass"):
+            validate(root)
+
+    def test_background_activity_regression_is_detected(self):
+        root = self.fixture()
+        self.mutate(root, ACCOUNT_INTEGRATION[4], "self.eliteChatVisible.set(false)", "self.eliteChatVisible.set(true)")
+        with self.assertRaisesRegex(ValueError, "visible foreground chat"):
+            validate(root)
+
+    def test_hidden_activity_transport_bypass_is_detected(self):
+        root = self.fixture()
+        self.mutate(root, CORE / "Network/MultiplexedRequestManager.swift", "protectedMethods: EliteReadReceiptSettings.protectedMethods", "protectedMethods: EliteReadReceiptSettings.receiptMethods")
+        with self.assertRaisesRegex(ValueError, "Activity suppression missing"):
+            validate(root)

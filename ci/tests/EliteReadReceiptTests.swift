@@ -42,6 +42,72 @@ struct EliteReadReceiptTests {
         }
         print("PASS defaults, persistence, and all 7 bundle domains")
 
+        let accountA = EliteReadReceiptSettings(accountId: 101, defaults: defaults)
+        let accountB = EliteReadReceiptSettings(accountId: -202, defaults: defaults)
+        let extensionA = EliteReadReceiptSettings(accountId: 101, defaults: UserDefaults(suiteName: suite))
+        expect(accountA.isEnabled && accountB.isEnabled, "Accounts inherit the old on preference")
+        accountA.isEnabled = false
+        expect(!extensionA.isEnabled && accountB.isEnabled, "A's extension sees A's setting; B stays on")
+        accountB.isEnabled = false
+        accountA.isEnabled = true
+        expect(extensionA.isEnabled && !accountB.isEnabled, "Changing A does not enable B")
+        expect(defaults.bool(forKey: EliteReadReceiptSettings.key), "Account writes cannot mutate the legacy preference")
+        defaults.set(false, forKey: EliteReadReceiptSettings.key)
+        let migrated = EliteReadReceiptSettings(accountId: 303, defaults: defaults)
+        expect(!migrated.isEnabled, "Preserve an existing global off preference until this account is changed")
+        migrated.isEnabled = true
+        expect(!accountB.isEnabled, "Migration stays independent")
+        defaults.set("invalid", forKey: "elite.account.303.suppressReadReceipts")
+        expect(migrated.isEnabled, "A corrupt account value fails closed even with legacy off")
+        expect(EliteReadReceiptSettings(accountId: 404, defaults: nil).isEnabled, "Missing per-account store fails closed")
+        expect(accountA.activityMode == .normal && !accountA.confirmCalls, "New features do not change existing behavior by default")
+        accountA.confirmCalls = true
+        for mode in EliteActivityMode.allCases {
+            accountA.activityMode = mode
+            expect(extensionA.activityMode == mode, "Every mode persists across app/extension stores")
+            expect(accountB.activityMode == .normal && !accountB.confirmCalls, "Other accounts keep their mode and calls preference")
+            for method in EliteReadReceiptSettings.activityMethods {
+                expect(accountA.shouldSuppress(method: method) == (mode == .hidden), "Only hidden mode blocks activity RPCs")
+            }
+            expect(accountA.shouldSuppress(method: "messages.readHistory"), "Changing mode cannot disable A's receipt choice")
+            expect(!accountB.shouldSuppress(method: "messages.readHistory"), "Changing A cannot suppress B's receipts")
+            expect(!accountA.shouldSuppress(method: "messages.sendMessage"), "Messages are always real, never blocked by activity mode")
+        }
+        expect(extensionA.confirmCalls, "Call confirmation survives a new instance")
+        accountA.activityMode = .hidden
+        var activityStarts = 0
+        let activityTransport = Signal<Int, String> { subscriber in
+            activityStarts += 1
+            subscriber.putNext(1)
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+        for method in EliteReadReceiptSettings.activityMethods {
+            let signal = eliteReadReceiptGatedSignal(method: method, suppressedError: "hidden", signal: activityTransport,
+                isEnabled: { accountA.shouldSuppress(method: method) }, protectedMethods: EliteReadReceiptSettings.protectedMethods)
+            let disposable = signal.start()
+            expect(activityStarts == 0, "Hidden mode blocks both cloud and encrypted typing before transport")
+            disposable.dispose()
+        }
+        var cancelledB = 0
+        let pendingB = eliteReadReceiptGatedSignal(method: "messages.readHistory", suppressedError: "hidden",
+            signal: Signal<Int, String> { _ in ActionDisposable { cancelledB += 1 } },
+            isEnabled: { accountB.isEnabled }).start()
+        accountA.isEnabled = false
+        accountA.isEnabled = true
+        expect(cancelledB == 0, "A's notifications must not cancel B's pending request")
+        accountB.isEnabled = true
+        expect(cancelledB == 1, "B's own change cancels its pending request")
+        pendingB.dispose()
+        var modes: [EliteActivityMode] = []
+        let modeSubscription = accountB.activityModeSignal.start(next: { modes.append($0) })
+        accountA.activityMode = .normal
+        expect(modes == [.normal], "Other account changes do not restart activity subscriptions")
+        accountB.activityMode = .hidden
+        expect(modes == [.normal, .hidden], "Own mode changes reach live subscribers")
+        modeSubscription.dispose()
+        print("PASS account isolation, legacy migration, extension persistence, activity gates and live changes")
+
         let changed = Notification.Name("EliteTestPolicyChanged.\(UUID().uuidString)")
         let observe: (@escaping () -> Void) -> NSObjectProtocol = { action in
             return NotificationCenter.default.addObserver(forName: changed, object: nil, queue: nil, using: { _ in action() })

@@ -418,6 +418,8 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         
     let typingActivityPromise = Promise<Bool>(false)
     var inputActivityDisposable: Disposable?
+    private let eliteChatVisible = ValuePromise<Bool>(false, ignoreRepeated: true)
+    private var eliteActivityDisposable: Disposable?
     var recordingActivityValue: ChatRecordingActivity = .none
     let recordingActivityPromise = ValuePromise<ChatRecordingActivity>(.none, ignoreRepeated: true)
     var recordingActivityDisposable: Disposable?
@@ -6670,6 +6672,30 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
         
         if let activitySpace = activitySpace {
+            // A persistent override is scoped to the visible, foreground chat.
+            // Reuse Telegram's own activity lease/timer and dispose it on leaving.
+            self.eliteActivityDisposable = (combineLatest(
+                self.eliteChatVisible.get(),
+                self.computedCanReadHistoryPromise.get(),
+                context.account.network.eliteSettings.activityModeSignal
+            ) |> deliverOnMainQueue
+            |> mapToSignal { [weak self] visible, foreground, mode -> Signal<Void, NoError> in
+                guard let self, visible, foreground, mode != .normal, mode != .hidden,
+                    self.presentationInterfaceState.subject != .scheduledMessages,
+                    self.presentationInterfaceState.currentSendAsPeerId == nil,
+                    self.presentationInterfaceState.interfaceState.editMessage == nil,
+                    case .standard(.default) = self.presentationInterfaceState.mode else {
+                    return .complete()
+                }
+                // Secret chats support only the typing boolean, not cloud actions.
+                if activitySpace.peerId.namespace == Namespaces.Peer.SecretChat && mode != .typing {
+                    return .complete()
+                }
+                let account = self.context.account
+                return Signal { _ in
+                    return account.acquireLocalInputActivity(peerId: activitySpace, activity: .typingText)
+                }
+            }).startStrict()
             self.inputActivityDisposable = (self.typingActivityPromise.get()
             |> deliverOnMainQueue).startStrict(next: { [weak self] value in
                 if let strongSelf = self, strongSelf.presentationInterfaceState.interfaceState.editMessage == nil && strongSelf.presentationInterfaceState.subject != .scheduledMessages && strongSelf.presentationInterfaceState.currentSendAsPeerId == nil {
@@ -7130,6 +7156,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.recentlyUsedInlineBotsDisposable?.dispose()
         self.unpinMessageDisposable?.dispose()
         self.inputActivityDisposable?.dispose()
+        self.eliteActivityDisposable?.dispose()
         self.recordingActivityDisposable?.dispose()
         self.acquiredRecordingActivityDisposable?.dispose()
         self.presentationDataDisposable?.dispose()
@@ -7869,6 +7896,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
 
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        self.eliteChatVisible.set(true)
         
         self.didAppear = true
         
@@ -8315,6 +8343,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        self.eliteChatVisible.set(false)
 
         self.walletTransferAnimationsVisible = false
         

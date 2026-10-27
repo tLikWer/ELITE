@@ -382,10 +382,12 @@ private final class MultiplexedRequestManagerContext {
 }
 
 final class MultiplexedRequestManager {
+    private let eliteSettings: EliteReadReceiptSettings
     private let queue = Queue()
     private let context: QueueLocalObject<MultiplexedRequestManagerContext>
     
-    init(cdnMaxRequestsPerWorker: Int = 3, cdnMaxWorkersPerTarget: Int = 4, takeWorker: @escaping (MultiplexedRequestTarget, MediaResourceFetchTag?, Bool) -> Download?) {
+    init(eliteSettings: EliteReadReceiptSettings, cdnMaxRequestsPerWorker: Int = 3, cdnMaxWorkersPerTarget: Int = 4, takeWorker: @escaping (MultiplexedRequestTarget, MediaResourceFetchTag?, Bool) -> Download?) {
+        self.eliteSettings = eliteSettings
         let queue = self.queue
         self.context = QueueLocalObject(queue: self.queue, generate: {
             return MultiplexedRequestManagerContext(queue: queue, cdnMaxRequestsPerWorker: cdnMaxRequestsPerWorker, cdnMaxWorkersPerTarget: cdnMaxWorkersPerTarget, takeWorker: takeWorker)
@@ -402,13 +404,13 @@ final class MultiplexedRequestManager {
     
     func request<T>(to target: MultiplexedRequestTarget, consumerId: Int64, resourceId: String?, data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: MediaResourceFetchTag?, continueInBackground: Bool, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil, expectedResponseSize: Int32?) -> Signal<T, MTRpcError> {
         return eliteReadReceiptGatedSignal(method: data.0.name, suppressedError: MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), signal: Signal { subscriber in
-            if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+            if self.eliteSettings.shouldSuppress(method: data.0.name) {
                 subscriber.putError(MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"))
                 return EmptyDisposable
             }
             let disposable = MetaDisposable()
             self.context.with { context in
-                if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+                if self.eliteSettings.shouldSuppress(method: data.0.name) {
                     subscriber.putError(MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"))
                     return
                 }
@@ -426,18 +428,18 @@ final class MultiplexedRequestManager {
                 }))
             }
             return disposable
-        })
+        }, isEnabled: { self.eliteSettings.shouldSuppress(method: data.0.name) }, protectedMethods: EliteReadReceiptSettings.protectedMethods)
     }
     
     func requestWithAdditionalInfo<T>(to target: MultiplexedRequestTarget, consumerId: Int64, resourceId: String?, data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: MediaResourceFetchTag?, continueInBackground: Bool, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil, expectedResponseSize: Int32?) -> Signal<(T, NetworkResponseInfo), (MTRpcError, Double)> {
         return eliteReadReceiptGatedSignal(method: data.0.name, suppressedError: (MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), CFAbsoluteTimeGetCurrent()), signal: Signal { subscriber in
-            if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+            if self.eliteSettings.shouldSuppress(method: data.0.name) {
                 subscriber.putError((MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), CFAbsoluteTimeGetCurrent()))
                 return EmptyDisposable
             }
             let disposable = MetaDisposable()
             self.context.with { context in
-                if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+                if self.eliteSettings.shouldSuppress(method: data.0.name) {
                     subscriber.putError((MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), CFAbsoluteTimeGetCurrent()))
                     return
                 }
@@ -455,6 +457,6 @@ final class MultiplexedRequestManager {
                 }))
             }
             return disposable
-        })
+        }, isEnabled: { self.eliteSettings.shouldSuppress(method: data.0.name) }, protectedMethods: EliteReadReceiptSettings.protectedMethods)
     }
 }
