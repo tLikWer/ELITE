@@ -4,8 +4,10 @@ import TelegramCore
 import TelegramUIPreferences
 import AccountContext
 
-public let maximumNumberOfAccounts = 3
-public let maximumPremiumNumberOfAccounts = 4
+// Elite has no subscription-based account cap. Keep these public constants for
+// shared UI consumers; available storage and Telegram login limits still apply.
+public let maximumNumberOfAccounts = Int.max
+public let maximumPremiumNumberOfAccounts = Int.max
 
 public func activeAccountsAndPeers(context: AccountContext, includePrimary: Bool = false) -> Signal<((AccountContext, EnginePeer)?, [(AccountContext, EnginePeer, Int32)]), NoError> {
     let sharedContext = context.sharedContext

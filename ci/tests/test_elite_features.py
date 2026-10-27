@@ -1,0 +1,79 @@
+"""Regression checks for source integration; not iOS or network acceptance tests."""
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from elite_feature_checks import CORE, POLICY, ROOT, REVIEWED_CALLS, validate
+
+
+class EliteFeatureAuditTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.result = validate()
+
+    def fixture(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        paths = {CORE / name for name in REVIEWED_CALLS}
+        paths.update({
+            POLICY, CORE / "Network/Network.swift", CORE / "Network/MultiplexedRequestManager.swift",
+            CORE / "State/ManagedSecretChatOutgoingOperations.swift",
+            Path("submodules/TelegramApi/swift_scheme.tl"), Path("submodules/AccountUtils/Sources/AccountUtils.swift"),
+            Path("submodules/SettingsUI/Sources/LogoutOptionsController.swift"),
+            Path("submodules/SettingsUI/Sources/DeleteAccountOptionsController.swift"),
+            Path("submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift"),
+        })
+        for path in paths:
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / path, root / path)
+        return root
+
+    def mutate(self, root, path, old, new):
+        file = root / path
+        source = file.read_text(encoding="utf-8")
+        self.assertIn(old, source)
+        file.write_text(source.replace(old, new), encoding="utf-8")
+
+    def test_current_schema_and_every_reviewed_call_are_covered(self):
+        self.assertEqual(self.result, {"receipt_methods": 10, "reviewed_receipt_calls": 25, "reviewed_files": 8})
+
+    def test_missing_monoforum_method_fails_before_build(self):
+        root = self.fixture()
+        self.mutate(root, POLICY, '"messages.readSavedHistory",', '')
+        with self.assertRaisesRegex(ValueError, "differs from TL schema"):
+            validate(root)
+
+    def test_new_tl_read_method_requires_review(self):
+        root = self.fixture()
+        with (root / "submodules/TelegramApi/swift_scheme.tl").open("a", encoding="utf-8") as file:
+            file.write("\nmessages.readNewMessageKind#123456 peer:InputPeer = Bool;\n")
+        with self.assertRaisesRegex(ValueError, "differs from TL schema"):
+            validate(root)
+
+    def test_alternate_request_transport_cannot_bypass_guard(self):
+        root = self.fixture()
+        self.mutate(root, CORE / "TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift", "network.request(Api.functions.messages.readDiscussion", "worker.request(Api.functions.messages.readDiscussion")
+        with self.assertRaisesRegex(ValueError, "bypasses guarded"):
+            validate(root)
+
+    def test_missing_network_gate_is_detected(self):
+        root = self.fixture()
+        self.mutate(root, CORE / "Network/Network.swift", "return eliteReadReceiptGatedSignal(method: data.0.name,", "return unguardedSignal(method: data.0.name,")
+        with self.assertRaisesRegex(ValueError, "Missing transport gate"):
+            validate(root)
+
+    def test_secret_pending_receipt_regression_is_detected(self):
+        root = self.fixture()
+        self.mutate(root, CORE / "State/ManagedSecretChatOutgoingOperations.swift", "operation.mutable || suppressedReceipt", "operation.mutable")
+        with self.assertRaisesRegex(ValueError, "rewritten durably"):
+            validate(root)
+
+    def test_account_cap_regression_is_detected(self):
+        root = self.fixture()
+        self.mutate(root, Path("submodules/AccountUtils/Sources/AccountUtils.swift"), "maximumNumberOfAccounts = Int.max", "maximumNumberOfAccounts = 3")
+        with self.assertRaisesRegex(ValueError, "Account cap restored"):
+            validate(root)

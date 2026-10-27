@@ -1373,7 +1373,11 @@ public final class Network: NSObject {
     
     func requestWithAdditionalInfo<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), info: NetworkRequestAdditionalInfo, tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<NetworkRequestResult<T>, MTRpcError> {
         let requestService = self.requestService
-        return Signal { [requestService] subscriber in
+        return eliteReadReceiptGatedSignal(method: data.0.name, suppressedError: MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), signal: Signal { [requestService] subscriber in
+            if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+                subscriber.putError(MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"))
+                return EmptyDisposable
+            }
             let request = NetworkEngineRequest(
                 payload: data.1.makeData(),
                 metadata: WrappedRequestMetadata(metadata: WrappedFunctionDescription(data.0), tag: tag),
@@ -1414,12 +1418,19 @@ public final class Network: NSObject {
             )
             
             return requestService.add(request)
-        }
+        })
     }
     
     func request<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<T, MTRpcError> {
         let requestService = self.requestService
-        return Signal { [requestService] subscriber in
+        return eliteReadReceiptGatedSignal(method: data.0.name, suppressedError: MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), signal: Signal { [requestService] subscriber in
+            // Reject locally before either network engine sees the request. A local
+            // error lets operation managers retire their pending work without a
+            // fabricated Telegram response or a queue that replays on toggle-off.
+            if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+                subscriber.putError(MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"))
+                return EmptyDisposable
+            }
             let request = NetworkEngineRequest(
                 payload: data.1.makeData(),
                 metadata: WrappedRequestMetadata(metadata: WrappedFunctionDescription(data.0), tag: tag),
@@ -1452,7 +1463,7 @@ public final class Network: NSObject {
             )
             
             return requestService.add(request)
-        }
+        })
     }
     
     func updateNetworkSpeedLimitedEventNotifyInterval(value: Double) {

@@ -17,6 +17,7 @@ import WalletContext
 enum SettingsSection: Int, CaseIterable {
     case edit
     case phone
+    case elite
     case accounts
     case myProfile
     case wallet
@@ -38,6 +39,29 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     for section in SettingsSection.allCases {
         items[section] = []
     }
+
+    let isRussian = presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+    items[.elite]!.append(PeerInfoScreenSwitchItem(
+        id: "eliteReadReceipts",
+        text: isRussian ? "Не отправлять прочтение" : "Don't send read receipts",
+        value: EliteReadReceiptSettings.isEnabled,
+        icon: PresentationResourcesSettings.security,
+        toggled: { value in
+            EliteReadReceiptSettings.isEnabled = value
+            interaction.requestLayout(false)
+        }
+    ))
+    items[.elite]!.append(PeerInfoScreenInfoItem(
+        id: "eliteReadReceiptsInfo",
+        title: "Elite",
+        text: .markdown(isRussian
+            ? "Для всех аккаунтов Elite на этом устройстве, включая ответы из уведомлений. Внутри приложения чат может выглядеть прочитанным. Другие клиенты могут отправлять прочтение. Выключение возвращает обычное поведение и может отметить открытый чат прочитанным."
+            : "For all Elite accounts on this device, including notification replies. Chats may appear read locally. Other clients can still send receipts. Turning this off restores normal behavior and may mark an open chat as read."),
+        linkAction: nil
+    ))
+    items[.elite]!.append(PeerInfoScreenActionItem(id: "eliteAddAccount", text: presentationData.strings.Settings_AddAccount, icon: PresentationResourcesItemList.plusIconImage(presentationData.theme), action: {
+        interaction.openSettings(.addAccount)
+    }))
     
     let setPhotoTitle: String
     if let peer = data.peer, !peer.profileImageRepresentations.isEmpty {
@@ -537,22 +561,9 @@ func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, conte
         interaction.openSettings(.addAccount)
     }))
     
-    var hasPremiumAccounts = false
-    if data.peer?.isPremium == true && !context.account.testingEnvironment {
-        hasPremiumAccounts = true
-    }
-    if let settings = data.globalSettings {
-        for (accountContext, peer, _) in settings.accountsAndPeers {
-            if !accountContext.account.testingEnvironment {
-                if peer.isPremium {
-                    hasPremiumAccounts = true
-                    break
-                }
-            }
-        }
-    }
-    
-    items[.account]!.append(PeerInfoScreenCommentItem(id: ItemAddAccountHelp, text: hasPremiumAccounts ? presentationData.strings.Settings_AddAnotherAccount_PremiumHelp : presentationData.strings.Settings_AddAnotherAccount_Help))
+    items[.account]!.append(PeerInfoScreenCommentItem(id: ItemAddAccountHelp, text: presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
+        ? "В Elite нет лимита на количество добавленных аккаунтов."
+        : "Elite does not limit the number of added accounts."))
     
     items[.logout]!.append(PeerInfoScreenActionItem(id: ItemLogout, text: presentationData.strings.Settings_Logout, color: .destructive, alignment: .center, action: {
         interaction.openSettings(.logout)

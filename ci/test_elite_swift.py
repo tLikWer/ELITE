@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Fast native policy tests using the real SwiftSignalKit, before the full Bazel build."""
+from pathlib import Path
+import platform
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+CORE = ROOT / "submodules/TelegramCore/Sources"
+
+
+def main():
+    if platform.system() != "Darwin":
+        raise SystemExit("NOT RUN: native Elite tests require macOS and Xcode (run in Codemagic).")
+    with tempfile.TemporaryDirectory(prefix="elite-swift-tests-") as directory:
+        out = Path(directory)
+        signal_sources = sorted((ROOT / "submodules/SSignalKit/SwiftSignalKit/Source").rglob("*.swift"))
+        subprocess.run([
+            "xcrun", "swiftc", "-swift-version", "5", "-emit-library", "-emit-module",
+            "-module-name", "SwiftSignalKit", "-emit-module-path", str(out / "SwiftSignalKit.swiftmodule"),
+            "-o", str(out / "libSwiftSignalKit.dylib"), *map(str, signal_sources),
+        ], check=True)
+        subprocess.run([
+            "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
+            "-I", str(out), "-L", str(out), "-lSwiftSignalKit", "-Xlinker", "-rpath", "-Xlinker", str(out),
+            str(CORE / "Network/EliteReadReceiptSettings.swift"),
+            str(CORE / "Network/EliteReadReceiptGate.swift"),
+            str(ROOT / "ci/tests/EliteReadReceiptTests.swift"), "-o", str(out / "EliteReadReceiptTests"),
+        ], check=True)
+        subprocess.run([str(out / "EliteReadReceiptTests")], check=True, timeout=30)
+        # Parse the integration files too. This is syntax validation, not UIKit typechecking.
+        integration = [
+            CORE / "Network/Network.swift", CORE / "Network/MultiplexedRequestManager.swift",
+            CORE / "State/ManagedSecretChatOutgoingOperations.swift", CORE / "State/SynchronizePeerReadState.swift",
+            ROOT / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift",
+            ROOT / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreenSettingsActions.swift",
+            ROOT / "submodules/SettingsUI/Sources/LogoutOptionsController.swift",
+            ROOT / "submodules/SettingsUI/Sources/DeleteAccountOptionsController.swift",
+            ROOT / "submodules/AccountUtils/Sources/AccountUtils.swift",
+        ]
+        subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", *map(str, integration)], check=True)
+        print("PASS native Elite receipt tests and integration syntax checks")
+
+
+if __name__ == "__main__":
+    main()

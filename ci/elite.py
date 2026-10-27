@@ -180,10 +180,13 @@ def check_host(*, require_build_space=True):
 
 def validate():
     from app_store_checks import validate_source
+    from elite_feature_checks import validate as validate_features
     try:
         validate_source()
+        feature_audit = validate_features()
     except ValueError as exc:
         raise ConfigError(str(exc)) from None
+    print(f"PASS: Elite source audit: {feature_audit['receipt_methods']} receipt methods, {feature_audit['reviewed_receipt_calls']} reviewed call sites (not runtime verification)")
     settings = project()
     require(settings["display_name"] == "Elite", "Unexpected display name")
     upstream = capture(["git", "rev-parse", settings["upstream_commit"] + "^{commit}"])

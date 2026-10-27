@@ -401,9 +401,17 @@ final class MultiplexedRequestManager {
     }
     
     func request<T>(to target: MultiplexedRequestTarget, consumerId: Int64, resourceId: String?, data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: MediaResourceFetchTag?, continueInBackground: Bool, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil, expectedResponseSize: Int32?) -> Signal<T, MTRpcError> {
-        return Signal { subscriber in
+        return eliteReadReceiptGatedSignal(method: data.0.name, suppressedError: MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), signal: Signal { subscriber in
+            if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+                subscriber.putError(MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"))
+                return EmptyDisposable
+            }
             let disposable = MetaDisposable()
             self.context.with { context in
+                if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+                    subscriber.putError(MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"))
+                    return
+                }
                 disposable.set(context.request(to: target, consumerId: consumerId, resourceId: resourceId, data: (data.0, data.1, { buffer in
                     return data.2.parse(buffer)
                 }), tag: tag, continueInBackground: continueInBackground, automaticFloodWait: automaticFloodWait, onFloodWaitError: onFloodWaitError, expectedResponseSize: expectedResponseSize, completed: { result, _ in
@@ -418,13 +426,21 @@ final class MultiplexedRequestManager {
                 }))
             }
             return disposable
-        }
+        })
     }
     
     func requestWithAdditionalInfo<T>(to target: MultiplexedRequestTarget, consumerId: Int64, resourceId: String?, data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: MediaResourceFetchTag?, continueInBackground: Bool, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil, expectedResponseSize: Int32?) -> Signal<(T, NetworkResponseInfo), (MTRpcError, Double)> {
-        return Signal { subscriber in
+        return eliteReadReceiptGatedSignal(method: data.0.name, suppressedError: (MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), CFAbsoluteTimeGetCurrent()), signal: Signal { subscriber in
+            if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+                subscriber.putError((MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), CFAbsoluteTimeGetCurrent()))
+                return EmptyDisposable
+            }
             let disposable = MetaDisposable()
             self.context.with { context in
+                if EliteReadReceiptSettings.shouldSuppress(method: data.0.name) {
+                    subscriber.putError((MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), CFAbsoluteTimeGetCurrent()))
+                    return
+                }
                 disposable.set(context.request(to: target, consumerId: consumerId, resourceId: resourceId, data: (data.0, data.1, { buffer in
                     return data.2.parse(buffer)
                 }), tag: tag, continueInBackground: continueInBackground, automaticFloodWait: automaticFloodWait, onFloodWaitError: onFloodWaitError, expectedResponseSize: expectedResponseSize, completed: { result, info in
@@ -439,6 +455,6 @@ final class MultiplexedRequestManager {
                 }))
             }
             return disposable
-        }
+        })
     }
 }

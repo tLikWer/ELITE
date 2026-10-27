@@ -51,7 +51,7 @@ class BuildContractTests(unittest.TestCase):
         for key in ("com.apple.developer.associated-domains", "com.apple.developer.pushkit.unrestricted-voip", "com.apple.developer.in-app-payments", "com.apple.developer.carplay-messaging"):
             self.assertNotIn(key, ent)
 
-    def test_branding_does_not_change_chat_or_auth_logic(self):
+    def test_intro_branding_retains_telegram_attribution_and_login_strings(self):
         text = (elite.ROOT / "Telegram/Telegram-iOS/en.lproj/Localizable.strings").read_text(encoding="utf-8")
         self.assertIn('"Tour.Title1" = "Elite";', text)
         self.assertIn("Unofficial client using the **Telegram API**", text)
