@@ -1,0 +1,118 @@
+version: 2.1
+
+# Manual pipeline runs only. The default checks the runner without using secrets.
+parameters:
+  release:
+    type: boolean
+    default: false
+  build_number:
+    type: string
+    default: ""
+  publish:
+    type: boolean
+    default: true
+
+jobs:
+  elite-ios:
+    macos:
+      xcode: "27.1.0"
+    resource_class: m4pro.medium
+    shell: /bin/bash -eo pipefail
+    environment:
+      PYTHONUNBUFFERED: "1"
+      ELITE_SIGNING_SOURCE: p12
+      ELITE_BUILD_NUMBER: << pipeline.parameters.build_number >>
+      ELITE_PUBLISH: "<< pipeline.parameters.publish >>"
+    steps:
+      - checkout:
+          method: full
+      - run:
+          name: Verify the pinned Apple Silicon, Xcode and macOS environment
+          command: |
+            mkdir -p artifacts
+            { sw_vers; xcodebuild -version; python3 ci/elite.py check-host; } 2>&1 | tee artifacts/circleci-host.txt
+      - when:
+          condition: << pipeline.parameters.release >>
+          steps:
+            - run:
+                name: Check required release inputs without printing secrets
+                command: |
+                  python3 - \<<'PY'
+                  import os, re, sys
+                  required = ["TELEGRAM_API_ID", "TELEGRAM_API_HASH", "APPLE_TEAM_ID",
+                              "APP_STORE_APPLE_ID", "ELITE_P12_BASE64", "ELITE_PROFILES_ZIP_BASE64"]
+                  if os.environ["ELITE_PUBLISH"].lower() == "true":
+                      required += ["APP_STORE_CONNECT_KEY_ID", "APP_STORE_CONNECT_ISSUER_ID",
+                                   "APP_STORE_CONNECT_PRIVATE_KEY"]
+                  missing = [name for name in required if not os.environ.get(name, "").strip()]
+                  if "ELITE_P12_PASSWORD" not in os.environ:
+                      missing.append("ELITE_P12_PASSWORD")
+                  if missing:
+                      sys.exit("Add CircleCI project environment variables: " + ", ".join(missing))
+                  number = os.environ.get("ELITE_BUILD_NUMBER", "")
+                  if not re.fullmatch(r"[1-9][0-9]{0,8}", number):
+                      sys.exit("Set build_number to a new number above the latest App Store Connect build (1..999999999).")
+                  print("Required release inputs are present; values are not printed.")
+                  PY
+            - run:
+                name: Check Xcode and fetch pinned source dependencies
+                no_output_timeout: 30m
+                command: bash ci/bootstrap.sh
+            - run:
+                name: Validate Elite configuration and run the Codemagic test suite
+                command: |
+                  python3 ci/elite.py validate
+                  python3 -m unittest discover -s ci/tests -v
+                  python3 ci/test_elite_swift.py
+                  python3 -m unittest discover -s build-system/Make/tests -v
+                  python3 build-system/Make/PostboxImportCheck.py
+            - run:
+                name: Install the existing release script's keychain helper
+                command: |
+                  python3 -m venv /tmp/elite-circleci-tools
+                  /tmp/elite-circleci-tools/bin/python -m pip install --disable-pip-version-check codemagic-cli-tools==0.70.1
+            - run:
+                name: Validate signing, build full Bazel target, verify IPA and clean secrets
+                no_output_timeout: 30m
+                command: PATH="/tmp/elite-circleci-tools/bin:$PATH" bash ci/release.sh
+            - when:
+                condition: << pipeline.parameters.publish >>
+                steps:
+                  - run:
+                      name: Upload verified IPA for internal TestFlight without submitting for review
+                      no_output_timeout: 30m
+                      command: |
+                        python3 - \<<'PY'
+                        import json, os, pathlib, re, subprocess, tempfile
+                        ipa = pathlib.Path("artifacts/Elite.ipa")
+                        assert ipa.is_file() and ipa.stat().st_size > 0, "Verified IPA is missing"
+                        report = json.loads(pathlib.Path("artifacts/verification.json").read_text())
+                        assert len(report["signed_bundles"]) == 7, "Expected seven verified signed bundles"
+                        key_id = os.environ["APP_STORE_CONNECT_KEY_ID"].strip()
+                        assert re.fullmatch(r"[A-Z0-9]{10}", key_id), "Invalid App Store Connect key ID"
+                        with tempfile.TemporaryDirectory(prefix="elite-asc-") as directory:
+                            key = pathlib.Path(directory) / ("AuthKey_" + key_id + ".p8")
+                            key.write_text(os.environ["APP_STORE_CONNECT_PRIVATE_KEY"], encoding="utf-8")
+                            key.chmod(0o600)
+                            env = dict(os.environ, API_PRIVATE_KEYS_DIR=directory)
+                            subprocess.run(["xcrun", "altool", "--upload-app", "-f", str(ipa), "-t", "ios",
+                                            "--apiKey", key_id, "--apiIssuer", os.environ["APP_STORE_CONNECT_ISSUER_ID"],
+                                            "--output-format", "json"], env=env, check=True)
+                        PY
+      - run:
+          name: Clean private build inputs even after a failure
+          when: always
+          command: |
+            if [ -f ci/elite.py ]; then python3 ci/elite.py cleanup; fi
+      # Only the explicitly reviewed artifact directory is uploaded. No caches or workspaces.
+      - store_artifacts:
+          path: artifacts
+          destination: elite-ios
+
+workflows:
+  elite-ios-manual:
+    jobs:
+      - elite-ios:
+          filters:
+            branches:
+              only: elite
