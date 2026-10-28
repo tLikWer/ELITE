@@ -550,7 +550,6 @@ public final class AvatarNode: ASDisplayNode {
         }
         
         public func updateSize(size: CGSize) {
-        self.layoutEliteAvatar(size: size)
             self.imageNode.frame = CGRect(origin: CGPoint(), size: size)
             self.editOverlayNode?.frame = self.imageNode.frame
             if let imageNodeMask = self.imageNodeMask {
@@ -1344,6 +1343,7 @@ public final class AvatarNode: ASDisplayNode {
     }
     
     public func updateSize(size: CGSize) {
+        self.layoutEliteAvatar(size: size)
         self.contentNode.position = CGRect(origin: CGPoint(), size: size).center
         self.contentNode.bounds = CGRect(origin: CGPoint(), size: size)
         

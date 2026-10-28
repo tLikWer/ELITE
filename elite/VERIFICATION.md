@@ -1,5 +1,17 @@
 # Verification record — 2026-10-26
 
+## 2026-10-28 — Codemagic build 15 AvatarNode ownership fix
+
+Read the full expanded build and preflight logs in the owner's Chrome for build `6ae204a5206ce93970c6e066` (index 15, commit `a60ab5645653cc2cbded21a5dc262acd1b8e9800`, duration 49m44s). The full build log contains one compiler diagnostic: AvatarNode.swift:553, `AvatarNode.ContentNode` has no member `layoutEliteAvatar`. The build ran with `--keep_going`; dependent modules could not compile after AvatarNode failed. The artifact download was blocked by Chrome; the full log was available through the build page and inspected there.
+
+Moved the overlay resize call from the nested ContentNode.updateSize to the owning AvatarNode.updateSize, retaining the original content resize and story-indicator update. This fixes both the invalid receiver and the missing outer overlay resize on frame changes. Added a lexical-scope regression check using the existing Swift comment/string scanner. It rejects both the actual build-15 mutation and simply deleting the call. These are source checks, not a replacement for Swift typechecking.
+
+Broader source review covered the new avatar picker/color panel, reply queue controller, engine message/presence types, chat-menu integration, profile observer, birthday picker/error callback, and all `.whenOnline` routing sites affected by `.whenReply`. Public methods/properties and Bazel imports were checked against this checkout; no additional concrete compiler defect was identified. No guarantee is made for modules that the failed dependency prevented Bazel from compiling.
+
+Build 15 provides actual macOS evidence: 70 portable tests, all native receipt/settings/content tests, real Postbox archive/queue persistence, avatar/reply predicate tests, integration syntax parsing, and 46 build-system tests passed. TelegramCore compiled and linked. Signing profiles passed validation. No final app/IPA was produced.
+
+For this fix, 72 portable tests, configuration/source validation, the production Postbox import/access audit, and diff whitespace checks passed locally. Full iOS compilation and visual frames are still unavailable on Windows. Expected device check: custom avatars fill their bounds when a cell/header is first sized and resized, and profile expansion/collapse preserves clipping and the story ring; record both directions in light/dark and compare frames per AGENTS.md. No CI run, push or publication was performed by the agent.
+
 ## 2026-10-28 — Codemagic build 14 native preflight dependency
 
 Read the owner's Chrome Codemagic build `6ae1d055206ce93970c6cdb9` (index 14, commit `5a7413a83c21cc566a0cb587779bbb26d4a512ca`). All 68 portable tests and the native receipt/settings/content/JSON-archive checks passed. Compilation of the real Postbox archive regression then failed at Coding.swift:142: `cannot find 'mdb_cmp_memn' in scope`. The full Bazel app build did not start.

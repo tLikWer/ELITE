@@ -1,5 +1,6 @@
 """Portable integration guards. Native behavior tests run separately on macOS."""
 from pathlib import Path
+import importlib.util
 import re
 import unittest
 
@@ -7,8 +8,49 @@ REPO = Path(__file__).resolve().parents[2]
 ROOT = REPO / "ci"
 CORE = REPO / "submodules/TelegramCore/Sources"
 
+_spec = importlib.util.spec_from_file_location("avatar_swift_scanner", REPO / "build-system/Make/PostboxImportCheck.py")
+_scanner = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_scanner)
+
+
+def avatar_resize_contract(source):
+    """Check lexical ownership, not just whether a method name occurs in the file."""
+    code = _scanner.strip_comments_and_strings(source)
+
+    def body(text, declaration):
+        start = text.index("{", text.index(declaration))
+        depth = 1
+        for index in range(start + 1, len(text)):
+            depth += (text[index] == "{") - (text[index] == "}")
+            if depth == 0:
+                return start, index + 1, text[start + 1:index]
+        raise AssertionError("Unclosed Swift declaration")
+
+    _, _, avatar = body(code, "class AvatarNode:")
+    start, end, content = body(avatar, "class ContentNode:")
+    outer = avatar[:start] + "{}" + avatar[end:]
+    _, _, resize = body(outer, "func updateSize(size: CGSize)")
+    if "layoutEliteAvatar" in content:
+        raise AssertionError("ContentNode cannot access AvatarNode's overlay layout")
+    if "self.layoutEliteAvatar(size: size)" not in resize:
+        raise AssertionError("AvatarNode must resize its own overlay")
+    if "self.contentNode.updateSize(size: size)" not in resize:
+        raise AssertionError("Original content must still resize")
+
 
 class EliteLocalOptionsWiringTests(unittest.TestCase):
+    def test_avatar_resize_belongs_to_overlay_owner(self):
+        source = (REPO / "submodules/AvatarNode/Sources/AvatarNode.swift").read_text(encoding="utf-8")
+        avatar_resize_contract(source)
+
+    def test_avatar_resize_rejects_build_15_regression_and_missing_layout(self):
+        source = (REPO / "submodules/AvatarNode/Sources/AvatarNode.swift").read_text(encoding="utf-8")
+        missing = source.replace("        self.layoutEliteAvatar(size: size)\n", "")
+        broken = missing.replace("        public func updateSize(size: CGSize) {", "        public func updateSize(size: CGSize) {\n            self.layoutEliteAvatar(size: size)", 1)
+        for mutation in (missing, broken):
+            with self.subTest(mutation=mutation == broken), self.assertRaises(AssertionError):
+                avatar_resize_contract(mutation)
+
     def test_reply_is_blocked_at_both_dispatch_layers(self):
         account = (CORE / "Account/Account.swift").read_text(encoding="utf-8")
         manager = (CORE / "State/PendingMessageManager.swift").read_text(encoding="utf-8")
