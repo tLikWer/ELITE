@@ -15,9 +15,10 @@ submits the app to external beta review or App Store review.
 The release reuses `ci/bootstrap.sh`, all five Codemagic validation/test commands,
 and `ci/release.sh`. Xcode is pinned to 27.1.0 on Apple Silicon `m4pro.medium`.
 The repository's macOS 27 minimum remains enforced. CircleCI's published Xcode
-27.1 image currently lists macOS 26.6.2 (checked 2026-10-28), so verify the live
-runner before expecting a release. An older host must fail instead of bypassing
-the repository's toolchain guard. A compatible image/runner is required if it fails.
+27.1 image lists macOS 26.6.2. The first live host-only run on 2026-10-28 confirmed
+macOS 26.6.2 (25G83), Xcode 27.1 (27A9275), and failed with
+`ERROR: macOS image is older than versions.json`. A compatible image/runner is
+required before release; the repository's toolchain guard remains enforced.
 
 ## Project environment variables
 
