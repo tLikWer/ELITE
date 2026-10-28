@@ -1,7 +1,7 @@
 import Foundation
 
 public struct EliteArchivedMessage: Codable, Equatable {
-    public enum Kind: String, Codable { case edited, deleted }
+    public enum Kind: String { case edited, deleted }
     public let peerId: Int64
     public let namespace: Int32
     public let messageId: Int32
@@ -17,6 +17,44 @@ public struct EliteArchivedMessage: Codable, Equatable {
         self.sentAt = sentAt; self.capturedAt = capturedAt
         self.chat = String(chat.prefix(256)); self.author = String(author.prefix(256))
         self.text = String(text.prefix(16_384)); self.kind = kind
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case peerId, namespace, messageId, sentAt, capturedAt, chat, author, text, kind
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawKind = try container.decode(String.self, forKey: .kind)
+        guard let kind = Kind(rawValue: rawKind) else {
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown archive record kind")
+        }
+        self.init(
+            peerId: try container.decode(Int64.self, forKey: .peerId),
+            namespace: try container.decode(Int32.self, forKey: .namespace),
+            messageId: try container.decode(Int32.self, forKey: .messageId),
+            sentAt: try container.decode(Int32.self, forKey: .sentAt),
+            capturedAt: try container.decode(Int32.self, forKey: .capturedAt),
+            chat: try container.decode(String.self, forKey: .chat),
+            author: try container.decode(String.self, forKey: .author),
+            text: try container.decode(String.self, forKey: .text), kind: kind
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(self.peerId, forKey: .peerId)
+        try container.encode(self.namespace, forKey: .namespace)
+        try container.encode(self.messageId, forKey: .messageId)
+        try container.encode(self.sentAt, forKey: .sentAt)
+        try container.encode(self.capturedAt, forKey: .capturedAt)
+        try container.encode(self.chat, forKey: .chat)
+        try container.encode(self.author, forKey: .author)
+        try container.encode(self.text, forKey: .text)
+        // Postbox's adapted encoder/decoder deliberately traps for single-value
+        // containers. Synthesized Codable for a raw-value enum uses that path.
+        // Encode the primitive String through the keyed container instead.
+        try container.encode(self.kind.rawValue, forKey: .kind)
     }
 }
 

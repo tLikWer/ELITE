@@ -54,6 +54,23 @@ class ToolsBoundaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checks.validate(OverlayPath(path, source))
 
+    def test_rejects_archive_enum_coding_crash(self):
+        path = "submodules/TelegramCore/Sources/Settings/EliteMessageArchive.swift"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        for before, after in [
+            ("self.kind.rawValue, forKey: .kind", "self.kind, forKey: .kind"),
+            ("decode(String.self, forKey: .kind)", "decode(Kind.self, forKey: .kind)"),
+            ("enum Kind: String", "enum Kind: String, Codable"),
+        ]:
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                checks.validate(OverlayPath(path, source.replace(before, after)))
+
+    def test_rejects_json_only_archive_preflight(self):
+        path = "ci/test_elite_swift.py"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            checks.validate(OverlayPath(path, source.replace("EliteArchivePostboxTests.swift", "REMOVED.swift")))
+
 
 if __name__ == "__main__":
     unittest.main()

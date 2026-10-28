@@ -1,12 +1,40 @@
 #!/usr/bin/env python3
 """Fast native policy tests using the real SwiftSignalKit, before the full Bazel build."""
 from pathlib import Path
+import json
 import platform
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "submodules/TelegramCore/Sources"
+
+
+def test_archive_postbox(out):
+    """Exercise the real persistence codecs; JSON-only tests miss unsupported Codable containers."""
+    murmur = ROOT / "submodules/MurMurHash32"
+    module = out / "MurMurHash32"
+    module.mkdir()
+    header = murmur / "PublicHeaders/MurMurHash32/MurMurHash32.h"
+    (module / "module.modulemap").write_text(
+        "module MurMurHash32 { header " + json.dumps(str(header)) + " export * }\n", encoding="utf-8")
+    obj = out / "MurMurHash32.o"
+    subprocess.run([
+        "xcrun", "clang", "-fobjc-arc", "-fmodules", "-I", str(murmur / "PublicHeaders"),
+        "-c", str(murmur / "Sources/MurMurHash32.m"), "-o", str(obj),
+    ], check=True)
+    postbox = ROOT / "submodules/Postbox/Sources"
+    sources = [postbox / "Coding.swift", postbox / "PostboxLogging.swift",
+               *sorted((postbox / "Utils/Encoder").glob("*.swift")),
+               *sorted((postbox / "Utils/Decoder").glob("*.swift"))]
+    binary = out / "EliteArchivePostboxTests"
+    subprocess.run([
+        "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors", "-I", str(module),
+        *map(str, sources), str(CORE / "Settings/EliteMessageArchive.swift"),
+        str(ROOT / "ci/tests/EliteArchivePostboxTests.swift"), str(obj), "-framework", "Foundation",
+        "-o", str(binary),
+    ], check=True)
+    subprocess.run([str(binary)], check=True, timeout=60)
 
 
 def main():
@@ -40,6 +68,7 @@ def main():
             "-o", str(out / "EliteContentToolsTests"),
         ], check=True)
         subprocess.run([str(out / "EliteContentToolsTests")], check=True, timeout=60)
+        test_archive_postbox(out)
         # Parse the integration files too. This is syntax validation, not UIKit typechecking.
         integration = [
             *sorted((ROOT / "submodules/EliteTools/Sources").glob("*.swift")),
@@ -69,7 +98,7 @@ def main():
             ROOT / "submodules/AccountUtils/Sources/AccountUtils.swift",
         ]
         subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", *map(str, integration)], check=True)
-        print("PASS native Elite receipt/content/archive tests and integration syntax checks (UIKit typechecking requires full Bazel build)")
+        print("PASS native Elite receipt/content/archive tests, real Postbox persistence and integration syntax checks (UIKit typechecking requires full Bazel build)")
 
 
 if __name__ == "__main__":

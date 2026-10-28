@@ -54,7 +54,7 @@ struct EliteContentToolsTests {
         archive.saveDeleted = false; archive.append(record(2, kind: .deleted))
         expect(archive.records.count == 5, "Both capture toggles are honored")
         let decoded = try JSONDecoder().decode(EliteMessageArchive.self, from: JSONEncoder().encode(archive))
-        expect(decoded == archive, "Persistent archive round trip")
+        expect(decoded == archive, "JSON archive round trip (Postbox is tested separately)")
         var otherAccount = EliteMessageArchive(); otherAccount.append(record(5))
         expect(archive.records.count == 5 && otherAccount.records.count == 1, "Independent archive values")
         var bounded = EliteMessageArchive()
@@ -65,6 +65,6 @@ struct EliteContentToolsTests {
         let bytes = bounded.records.reduce(0) { $0 + $1.text.utf8.count + $1.author.utf8.count + $1.chat.utf8.count + 128 }
         expect(bytes <= 4 * 1024 * 1024 && bounded.records.last?.messageId == 200 && bounded.records.count < 200, "Bound payload bytes, evict oldest")
         expect(record(1, text: String(repeating: "a", count: 20000)).text.count == 16384, "Bound a single record")
-        print("PASS archive persistence, duplicates, revisions, toggles, account values and retention limits")
+        print("PASS archive JSON round trip, duplicates, revisions, toggles, account values and retention limits")
     }
 }

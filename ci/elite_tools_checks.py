@@ -44,8 +44,13 @@ def validate(root=ROOT):
     history = read("submodules/TelegramUI/Sources/ChatHistoryListNode.swift")
     require("eliteSettings.filterSignal" in history, "Open chats must update when rules change")
     native = read("ci/test_elite_swift.py")
-    for name in ["EliteContentTools.swift", "EliteMessageArchive.swift", "EliteContentToolsTests.swift"]:
+    for name in ["EliteContentTools.swift", "EliteMessageArchive.swift", "EliteContentToolsTests.swift", "EliteArchivePostboxTests.swift", "Coding.swift", "Utils/Encoder", "Utils/Decoder", "MurMurHash32.m", "test_archive_postbox(out)"]:
         require(name in native, f"Native preflight misses {name}")
+    archive = read(CORE / "Settings/EliteMessageArchive.swift")
+    require("container.encode(self.kind.rawValue, forKey: .kind)" in archive and
+            "container.decode(String.self, forKey: .kind)" in archive,
+            "Archive kind must use primitive keyed String coding: Postbox traps on raw-enum Codable")
+    require("enum Kind: String, Codable" not in archive, "Prevent accidentally sending a Codable raw enum into Postbox")
     return "archive/export protection, capture order, account-bound behavior and Bazel/native wiring"
 
 

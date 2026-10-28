@@ -1,0 +1,59 @@
+import Foundation
+
+private func expect(_ value: @autoclosure () -> Bool, _ message: String) {
+    if !value() { fatalError(message) }
+}
+
+/// Compile with the actual production Postbox codecs, not a JSON encoder or mock.
+/// This is the same keyed payload path used by PreferencesEntry.init/get.
+private func persisted(_ archive: EliteMessageArchive) -> EliteMessageArchive {
+    let encoder = PostboxEncoder()
+    encoder.encode(archive, forKey: "_")
+    let data = encoder.makeData()
+    let decoder = PostboxDecoder(buffer: MemoryBuffer(data: data))
+    guard let decoded = decoder.decode(EliteMessageArchive.self, forKey: "_") else {
+        fatalError("Archive could not be read from real Postbox bytes")
+    }
+    expect(decoded == archive, "Postbox must preserve every archive field")
+    return decoded
+}
+
+@main
+struct EliteArchivePostboxTests {
+    static func main() throws {
+        func record(_ id: Int32, text: String, kind: EliteArchivedMessage.Kind) -> EliteArchivedMessage {
+            return EliteArchivedMessage(peerId: -1234567890123, namespace: 0, messageId: id, sentAt: 1780000000, capturedAt: 1780000010, chat: "Чат 🙂", author: "Автор", text: text, kind: kind)
+        }
+        for kind in [EliteArchivedMessage.Kind.edited, .deleted] {
+            var first = EliteMessageArchive()
+            first.append(record(1, text: "First saved record", kind: kind))
+            expect(persisted(first).records.first?.kind == kind, "First edit and first deletion both persist")
+        }
+        var archive = persisted(EliteMessageArchive())
+        archive.append(record(1, text: "Before first edit", kind: .edited))
+        archive = persisted(archive) // First nonempty save crashed in the old implementation.
+        archive.append(record(1, text: "Before second edit\n🙂 e\u{301}", kind: .edited))
+        archive = persisted(archive)
+        archive.append(record(1, text: "Deleted text", kind: .deleted))
+        archive = persisted(archive)
+        expect(archive.records.map { $0.kind } == [.edited, .edited, .deleted], "Both kinds survive storage")
+        archive.saveEdits = false; archive.saveDeleted = false
+        archive = persisted(archive)
+        archive.records.removeAll()
+        archive = persisted(archive)
+        expect(!archive.saveEdits && !archive.saveDeleted && archive.records.isEmpty, "Clear and disabled preferences survive storage")
+
+        var accountB = EliteMessageArchive()
+        for i in 0 ..< 2000 { accountB.append(record(Int32(i), text: "Message \(i)", kind: i % 2 == 0 ? .edited : .deleted)) }
+        accountB = persisted(accountB)
+        expect(accountB.records.count == 2000 && archive.records.isEmpty, "Full independent archives survive storage")
+
+        // Preserve the previous field names and the literal strings used by JSON.
+        let fixture = Data(#"{"peerId":1,"namespace":0,"messageId":2,"sentAt":3,"capturedAt":4,"chat":"c","author":"a","text":"t","kind":"deleted"}"#.utf8)
+        let fromJSON = try JSONDecoder().decode(EliteArchivedMessage.self, from: fixture)
+        expect(fromJSON.kind == .deleted, "Existing field schema stays compatible")
+        let invalid = Data(String(decoding: fixture, as: UTF8.self).replacingOccurrences(of: "deleted", with: "unknown").utf8)
+        expect((try? JSONDecoder().decode(EliteArchivedMessage.self, from: invalid)) == nil, "Invalid kind is rejected without a trap")
+        print("PASS real Postbox archive codec: empty, first edit, repeated edits, deletion, clear, disabled settings, 2000 records and schema compatibility")
+    }
+}
