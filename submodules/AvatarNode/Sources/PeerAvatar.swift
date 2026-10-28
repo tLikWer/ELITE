@@ -86,6 +86,13 @@ public func peerAvatarImageData(postbox: Postbox, peerReference: PeerReference?,
 }
 
 public func peerAvatarCompleteImage(account: Account, peer: EnginePeer, forceProvidedRepresentation: Bool = false, representation: TelegramMediaImageRepresentation? = nil, size: CGSize, round: Bool = true, font: UIFont = avatarPlaceholderFont(size: 13.0), drawLetters: Bool = true, fullSize: Bool = false, blurred: Bool = false) -> Signal<UIImage?, NoError> {
+    let style = account.network.eliteSettings.avatarStyle
+    if !forceProvidedRepresentation, style.applies(to: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil) {
+        var first = peer.debugDisplayTitle; var last = ""
+        if case let .user(user) = peer { first = user.firstName ?? ""; last = user.lastName ?? "" }
+        return .single(eliteAvatarImage(style: style, first: first, last: last, title: peer.debugDisplayTitle, size: size, round: round))
+    }
+
     return peerAvatarCompleteImage(
         postbox: account.postbox,
         peer: peer,

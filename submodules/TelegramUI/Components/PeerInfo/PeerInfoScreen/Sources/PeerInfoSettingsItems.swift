@@ -66,16 +66,6 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         icon: PresentationResourcesSettings.security,
         action: { interaction.openSettings(.eliteActivity) }
     ))
-    items[.elite]!.append(PeerInfoScreenSwitchItem(
-        id: "eliteConfirmCalls",
-        text: isRussian ? "Подтверждать звонки" : "Confirm calls",
-        value: eliteSettings.confirmCalls,
-        icon: PresentationResourcesSettings.security,
-        toggled: { value in
-            eliteSettings.confirmCalls = value
-            interaction.requestLayout(false)
-        }
-    ))
     items[.elite]!.append(PeerInfoScreenActionItem(id: "eliteAddAccount", text: presentationData.strings.Settings_AddAccount, icon: PresentationResourcesItemList.plusIconImage(presentationData.theme), action: {
         interaction.openSettings(.addAccount)
     }))

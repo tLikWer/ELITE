@@ -4342,6 +4342,7 @@ func replayFinalState(
             case let .AddMessages(messages, location):
                 if case .UpperHistoryBlock = location {
                     for message in messages {
+                        eliteProcessReply(transaction: transaction, incoming: message)
                         if case let .Id(id) = message.id {
                             if let threadId = message.threadId {
                                 for media in message.media {

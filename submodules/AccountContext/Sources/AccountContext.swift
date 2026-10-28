@@ -1772,6 +1772,7 @@ public enum ChatSendMessageActionSheetControllerSendMode {
     case generic
     case silently
     case whenOnline
+    case whenReply
 }
 
 public protocol ChatSendMessageActionSheetControllerSourceSendButtonNode: ASDisplayNode {

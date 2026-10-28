@@ -274,6 +274,7 @@ public enum AttachmentMediaPickerSendMode {
     case generic
     case silently
     case whenOnline
+    case whenReply
 }
 
 public enum AttachmentMediaPickerAttachmentMode {
@@ -782,6 +783,8 @@ public class AttachmentController: ViewController, MinimizableController {
                         strongSelf.mediaPickerContext?.schedule(parameters: parameters)
                     case .whenOnline:
                         strongSelf.mediaPickerContext?.send(mode: .whenOnline, attachmentMode: .media, parameters: parameters)
+                    case .whenReply:
+                        strongSelf.mediaPickerContext?.send(mode: .whenReply, attachmentMode: .media, parameters: parameters)
                     }
                 }
             }

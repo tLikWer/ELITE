@@ -274,15 +274,15 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                         selfController.controllerInteraction?.sendCurrentMessage(false, parameters?.effect.flatMap(ChatSendMessageEffect.init))
                     case .silently:
                         selfController.controllerInteraction?.sendCurrentMessage(true, parameters?.effect.flatMap(ChatSendMessageEffect.init))
-                    case .whenOnline:
-                        selfController.chatDisplayNode.sendCurrentMessage(scheduleTime: scheduleWhenOnlineTimestamp, messageEffect: parameters?.effect.flatMap(ChatSendMessageEffect.init)) { [weak selfController] in
+                    case .whenOnline, .whenReply:
+                        selfController.chatDisplayNode.sendCurrentMessage(scheduleTime: mode == .whenReply ? eliteScheduleWhenReplyTimestamp : scheduleWhenOnlineTimestamp, messageEffect: parameters?.effect.flatMap(ChatSendMessageEffect.init)) { [weak selfController] in
                             guard let selfController else {
                                 return
                             }
                             selfController.updateChatPresentationInterfaceState(animated: true, interactive: false, saveInterfaceState: selfController.presentationInterfaceState.subject != .scheduledMessages, {
                                 $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil).withUpdatedForwardMessageIds(nil).withUpdatedForwardOptionsState(nil).withUpdatedComposeInputState(ChatTextInputState(inputText: NSAttributedString(string: ""))) }
                             })
-                            selfController.openScheduledMessages()
+                            if mode != .whenReply { selfController.openScheduledMessages() }
                         }
                     }
                 },

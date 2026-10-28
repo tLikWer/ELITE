@@ -2106,6 +2106,9 @@ final class PostboxImpl {
                 for id in self.messageHistoryUnsentTable.get() {
                     transaction.updateMessage(id, update: { message in
                         if !message.flags.contains(.Failed) {
+                            if message.attributes.contains(where: { $0.keepsMessagePending }) {
+                                return .skip
+                            }
                             for media in message.media {
                                 if media.preventsAutomaticMessageSendingFailure() {
                                     return .skip

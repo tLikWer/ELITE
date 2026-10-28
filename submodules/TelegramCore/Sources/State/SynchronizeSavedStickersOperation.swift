@@ -37,7 +37,7 @@ public func getIsStickerSaved(transaction: Transaction, fileId: MediaId) -> Bool
     }
 }
 
-public func addSavedSticker(postbox: Postbox, network: Network, file: TelegramMediaFile, limit: Int = 5) -> Signal<Void, AddSavedStickerError> {
+public func addSavedSticker(postbox: Postbox, network: Network, file: TelegramMediaFile, limit: Int = Int.max) -> Signal<Void, AddSavedStickerError> {
     return postbox.transaction { transaction -> Signal<Void, AddSavedStickerError> in
         for attribute in file.attributes {
             if case let .Sticker(_, maybePackReference, _) = attribute {
@@ -115,10 +115,13 @@ public func addSavedSticker(postbox: Postbox, network: Network, file: TelegramMe
     } |> mapError { _ -> AddSavedStickerError in } |> switchToLatest
 }
 
-public func addSavedSticker(transaction: Transaction, file: TelegramMediaFile, stringRepresentations: [String], limit: Int = 5) {
+public func addSavedSticker(transaction: Transaction, file: TelegramMediaFile, stringRepresentations: [String], limit: Int = Int.max) {
     if let resource = file.resource as? CloudDocumentMediaResource {
         if let entry = CodableEntry(SavedStickerItem(file: file, stringRepresentations: stringRepresentations)) {
-            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, item: OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry), removeTailIfCountExceeds: limit)
+            let item = OrderedItemListEntry(id: RecentMediaItemId(file.fileId).rawValue, contents: entry)
+            transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.EliteRemovedStickers, itemId: item.id)
+            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.EliteSavedStickers, item: item, removeTailIfCountExceeds: Int.max)
+            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, item: item, removeTailIfCountExceeds: Int.max)
         }
         addSynchronizeSavedStickersOperation(transaction: transaction, operation: .add(id: resource.fileId, accessHash: resource.accessHash, fileReference: .standalone(media: file)))
     }
@@ -128,6 +131,8 @@ public func removeSavedSticker(transaction: Transaction, mediaId: MediaId) {
     if let entry = transaction.getOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, itemId: RecentMediaItemId(mediaId).rawValue), let item = entry.contents.get(SavedStickerItem.self) {
         if let resource = item.file._parse().resource as? CloudDocumentMediaResource {
             transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, itemId: entry.id)
+            transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.EliteSavedStickers, itemId: entry.id)
+            transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.EliteRemovedStickers, item: entry, removeTailIfCountExceeds: Int.max)
             addSynchronizeSavedStickersOperation(transaction: transaction, operation: .remove(id: resource.fileId, accessHash: resource.accessHash))
         }
     }
@@ -135,12 +140,6 @@ public func removeSavedSticker(transaction: Transaction, mediaId: MediaId) {
 
 public func removeSavedSticker(postbox: Postbox, mediaId: MediaId) -> Signal<Void, NoError> {
     return postbox.transaction { transaction in
-        if let entry = transaction.getOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, itemId: RecentMediaItemId(mediaId).rawValue), let item = entry.contents.get(SavedStickerItem.self) {
-            if let resource = item.file._parse().resource as? CloudDocumentMediaResource {
-                transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudSavedStickers, itemId: entry.id)
-                addSynchronizeSavedStickersOperation(transaction: transaction, operation: .remove(id: resource.fileId, accessHash: resource.accessHash))
-            }
-        }
+        removeSavedSticker(transaction: transaction, mediaId: mediaId)
     }
-    
 }

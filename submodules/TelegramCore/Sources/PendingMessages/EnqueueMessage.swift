@@ -298,6 +298,8 @@ private func filterMessageAttributesForOutgoingMessage(_ attributes: [MessageAtt
             return true
         case _ as NotificationInfoMessageAttribute:
             return true
+        case _ as EliteAwaitReplyMessageAttribute:
+            return true
         case _ as OutgoingScheduleInfoMessageAttribute:
             return true
         case _ as OutgoingQuickReplyMessageAttribute:
@@ -644,6 +646,8 @@ private func filterMessageAttributesForForwardedMessage(_ attributes: [MessageAt
                 return true
             case _ as NotificationInfoMessageAttribute:
                 return true
+            case _ as EliteAwaitReplyMessageAttribute:
+                return true
             case _ as OutgoingScheduleInfoMessageAttribute:
                 return true
             case _ as OutgoingQuickReplyMessageAttribute:
@@ -863,6 +867,22 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
 }
 
 func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
+    let nextDelivery = account.network.eliteSettings.nextDelivery(peerId: peerId.toInt64())
+    let messages = messages.map { transformed, message -> (Bool, EnqueueMessage) in
+        return (transformed, message.withUpdatedAttributes { original in
+            var attributes = original
+            if peerId.namespace == Namespaces.Peer.CloudUser, peerId != account.peerId,
+                !attributes.contains(where: { $0 is OutgoingScheduleInfoMessageAttribute || $0 is OutgoingQuickReplyMessageAttribute }), nextDelivery == "online" || nextDelivery == "reply" {
+                attributes.append(OutgoingScheduleInfoMessageAttribute(scheduleTime: nextDelivery == "reply" ? eliteScheduleWhenReplyTimestamp : scheduleWhenOnlineTimestamp, repeatPeriod: nil))
+            }
+            guard attributes.contains(where: { ($0 as? OutgoingScheduleInfoMessageAttribute)?.scheduleTime == eliteScheduleWhenReplyTimestamp }) else { return attributes }
+            // Always consume our token; unsupported peers stay held rather than sending unexpectedly.
+            var result = attributes.filter { !($0 is OutgoingScheduleInfoMessageAttribute) }
+            result.append(EliteAwaitReplyMessageAttribute(afterId: transaction.getTopPeerMessageIndex(peerId: peerId, namespace: Namespaces.Message.Cloud)?.id.id ?? 0, createdAt: Int32(account.network.context.globalTime())))
+            return result
+        })
+    }
+
     /**
      * If it is a support account, mark messages as read here as they are
      * not marked as read when chat is opened.
@@ -1518,6 +1538,10 @@ func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId,
         }
         for hashtag in addedHashtags {
             addRecentlyUsedHashtag(transaction: transaction, string: hashtag)
+        }
+        eliteRegisterReplyQueue(transaction: transaction, ids: messageIds)
+        if !messageIds.compactMap({ $0 }).isEmpty, nextDelivery != "normal" {
+            account.network.eliteSettings.setNextDelivery(peerId: peerId.toInt64(), mode: "normal")
         }
         return messageIds
     } else {

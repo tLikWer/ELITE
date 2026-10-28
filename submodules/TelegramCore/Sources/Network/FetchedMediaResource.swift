@@ -902,6 +902,25 @@ func revalidateMediaResourceReference(accountPeerId: PeerId, postbox: Postbox, n
         }
     }
     
+    if case let .media(media, resource) = updatedReference {
+        switch media {
+        case let .savedSticker(value):
+            if let file = value as? TelegramMediaFile, file.attributes.contains(where: { if case let .Sticker(_, pack, _) = $0 { return pack != nil }; return false }) {
+                // Local favorites beyond the server quota revalidate through their original pack.
+                updatedReference = .media(media: .standalone(media: value), resource: resource)
+            }
+        case let .savedGif(value):
+            if let file = value as? TelegramMediaFile, let partial = file.partialReference {
+                switch partial {
+                case .message, .webPage:
+                    updatedReference = partial.mediaReference(value).resourceReference(resource)
+                default: break
+                }
+            }
+        default: break
+        }
+    }
+
     switch updatedReference {
         case let .media(media, _):
             switch media {

@@ -88,6 +88,14 @@ struct EliteReadReceiptTests {
             expect(!accountA.shouldSuppress(method: "messages.sendMessage"), "Messages are always real, never blocked by activity mode")
         }
         expect(extensionA.confirmCalls, "Call confirmation survives a new instance")
+        var avatarStyle = EliteAvatarStyle(); avatarStyle.enabled = true; avatarStyle.background = 0
+        accountA.avatarStyle = avatarStyle
+        expect(extensionA.avatarStyle == avatarStyle && !accountB.avatarStyle.enabled, "Avatar settings persist per account")
+        accountA.setNextDelivery(peerId: 123, mode: "reply")
+        expect(extensionA.nextDelivery(peerId: 123) == "reply", "One-shot delivery survives restart")
+        expect(accountB.nextDelivery(peerId: 123) == "normal" && accountA.nextDelivery(peerId: 124) == "normal", "Delivery mode is isolated by account and chat")
+        accountA.setNextDelivery(peerId: 123, mode: "normal")
+
         accountA.activityMode = .hidden
         var activityStarts = 0
         let activityTransport = Signal<Int, String> { subscriber in

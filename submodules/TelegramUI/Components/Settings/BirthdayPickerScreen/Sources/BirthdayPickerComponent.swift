@@ -69,11 +69,13 @@ public final class BirthdayPickerComponent: Component {
         
         private let calendar = Calendar(identifier: .gregorian)
         private var value = TelegramBirthday(day: 1, month: 1, year: nil)
-        private var minYear: Int32 = 1900
+        private var minYear: Int32
         private let maxYear: Int32
         
         override init(frame: CGRect) {
             self.maxYear = Int32(self.calendar.component(.year, from: Date()))
+            // account.updateBirthday rejects ages outside 0...150; do not offer impossible years.
+            self.minYear = max(1, self.maxYear - 150)
             
             super.init(frame: frame)
             
@@ -127,7 +129,7 @@ public final class BirthdayPickerComponent: Component {
             case PickerComponent.day.rawValue:
                 let year = self.value.year ?? 2024
                 let month = self.value.month
-                let range = Calendar.current.range(of: .day, in: .month, for: Calendar.current.date(from: DateComponents(year: Int(year), month: Int(month)))!)!
+                let range = self.calendar.range(of: .day, in: .month, for: self.calendar.date(from: DateComponents(year: Int(year), month: Int(month)))!)!
                 var maxDay = range.upperBound
                 if let year = self.value.year, year == self.maxYear {
                     let dateComponents = self.calendar.dateComponents(Set([.month, .day]), from: Date())

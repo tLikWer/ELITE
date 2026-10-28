@@ -43,6 +43,12 @@ struct EliteArchivePostboxTests {
         archive = persisted(archive)
         expect(!archive.saveEdits && !archive.saveDeleted && archive.records.isEmpty, "Clear and disabled preferences survive storage")
 
+        let queue = EliteReplyQueue(entries: [.init(peer: 123, id: 7), .init(peer: -456, id: 8)])
+        let encoder = PostboxEncoder()
+        encoder.encode(queue, forKey: "_")
+        let restored = PostboxDecoder(buffer: MemoryBuffer(data: encoder.makeData())).decode(EliteReplyQueue.self, forKey: "_")
+        expect(restored == queue, "Reply queue survives the actual Postbox persistence codec")
+
         var accountB = EliteMessageArchive()
         for i in 0 ..< 2000 { accountB.append(record(Int32(i), text: "Message \(i)", kind: i % 2 == 0 ? .edited : .deleted)) }
         accountB = persisted(accountB)

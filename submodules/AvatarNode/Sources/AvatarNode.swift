@@ -294,6 +294,76 @@ private func generateAvatarBubblePath() -> CGPath {
 }
 
 public final class AvatarNode: ASDisplayNode {
+    private var eliteImageNode: ImageNode?
+    private var eliteRenderedImage: UIImage?
+    private var eliteStyleObserver: NSObjectProtocol?
+    private var eliteRefresh: (() -> Void)?
+    private var eliteClip: AvatarNodeClipStyle = .round
+    private var eliteCutout: CGRect?
+
+    private func updateEliteAvatar(settings: EliteReadReceiptSettings, peer: EnginePeer?, overrideImage: AvatarNodeImageOverride?, dimensions: CGSize, clip: AvatarNodeClipStyle, cutout: CGRect? = nil, refresh: @escaping () -> Void) -> Bool {
+        self.eliteRefresh = refresh
+        if self.eliteStyleObserver == nil {
+            self.eliteStyleObserver = EliteReadReceiptSettings.observeChanges { [weak self] in
+                DispatchQueue.main.async { [weak self] in self?.eliteRefresh?() }
+            }
+        }
+        let style = settings.avatarStyle
+        guard overrideImage == nil, let peer, style.applies(to: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil) else {
+            self.eliteImageNode?.isHidden = true
+            self.contentNode.isHidden = false
+            return false
+        }
+        let imageNode: ImageNode
+        if let current = self.eliteImageNode { imageNode = current } else {
+            imageNode = ImageNode(); imageNode.isUserInteractionEnabled = false
+            imageNode.clipsToBounds = true; imageNode.displaysAsynchronously = false
+            self.eliteImageNode = imageNode
+            self.addSubnode(imageNode)
+        }
+        var first = peer.debugDisplayTitle
+        var last = ""
+        if case let .user(user) = peer { first = user.firstName ?? ""; last = user.lastName ?? "" }
+        let image = eliteAvatarImage(style: style, first: first, last: last, title: peer.debugDisplayTitle, size: dimensions)
+        self.eliteRenderedImage = image
+        imageNode.setSignal(.single(image))
+        // Resolve ready subscribers even when the peer never had a downloaded photo.
+        self.contentNode.setCustomLetters(peer.displayLetters)
+        self.contentNode.badgeView?.update(content: .image(image))
+        self.eliteClip = clip
+        self.eliteCutout = cutout
+        imageNode.isHidden = false; self.contentNode.isHidden = true
+        self.layoutEliteAvatar(size: self.bounds.size)
+        return true
+    }
+
+    private func layoutEliteAvatar(size: CGSize) {
+        guard let node = self.eliteImageNode else { return }
+        node.frame = CGRect(origin: .zero, size: size)
+        guard size.width > 0, size.height > 0 else { return }
+        switch self.eliteClip {
+        case .none: node.cornerRadius = 0
+        case .round: node.cornerRadius = size.width * 0.5
+        case .bubble: node.cornerRadius = 0
+        case .roundedRect: node.cornerRadius = size.width * 0.25
+        }
+        if case .bubble = self.eliteClip {
+            let mask = UIImageView(image: AvatarNode.avatarBubbleMask(size: size))
+            mask.frame = CGRect(origin: .zero, size: size)
+            node.view.mask = mask
+        } else if node.isNodeLoaded {
+            node.view.mask = nil
+            node.layer.mask = nil
+        }
+        if let cutout = self.eliteCutout, size.width > 0, size.height > 0 {
+            let path = UIBezierPath(rect: CGRect(origin: .zero, size: size))
+            path.append(UIBezierPath(ovalIn: cutout))
+            let mask = CAShapeLayer(); mask.frame = CGRect(origin: .zero, size: size)
+            mask.path = path.cgPath; mask.fillRule = .evenOdd
+            if let viewMask = node.view.mask { viewMask.layer.mask = mask } else { node.layer.mask = mask }
+        }
+    }
+
     public static func avatarBubbleMask(size: CGSize) -> UIImage! {
         return generateImage(size, rotatedContext: { size, context in
             context.clear(CGRect(origin: CGPoint(), size: size))
@@ -480,6 +550,7 @@ public final class AvatarNode: ASDisplayNode {
         }
         
         public func updateSize(size: CGSize) {
+        self.layoutEliteAvatar(size: size)
             self.imageNode.frame = CGRect(origin: CGPoint(), size: size)
             self.editOverlayNode?.frame = self.imageNode.frame
             if let imageNodeMask = self.imageNodeMask {
@@ -1210,6 +1281,7 @@ public final class AvatarNode: ASDisplayNode {
     
     public var unroundedImage: UIImage? {
         get {
+            if let image = self.eliteImageNode, !image.isHidden { return self.eliteRenderedImage }
             return self.contentNode.unroundedImage
         } set(value) {
             self.contentNode.unroundedImage = value
@@ -1221,6 +1293,7 @@ public final class AvatarNode: ASDisplayNode {
             return self.contentNode.badgeView
         } set(value) {
             self.contentNode.badgeView = value
+            if let node = self.eliteImageNode, !node.isHidden, let image = self.eliteRenderedImage { value?.update(content: .image(image)) }
         }
     }
     
@@ -1229,6 +1302,7 @@ public final class AvatarNode: ASDisplayNode {
     }
     
     public var imageNode: ImageNode {
+        if let node = self.eliteImageNode, !node.isHidden { return node }
         return self.contentNode.imageNode
     }
     
@@ -1248,6 +1322,7 @@ public final class AvatarNode: ASDisplayNode {
     }
     
     deinit {
+        if let observer = self.eliteStyleObserver { NotificationCenter.default.removeObserver(observer) }
         self.cancelLoading()
     }
     
@@ -1304,6 +1379,9 @@ public final class AvatarNode: ASDisplayNode {
         displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0),
         storeUnrounded: Bool = false
     ) {
+        if self.updateEliteAvatar(settings: network.eliteSettings, peer: peer, overrideImage: overrideImage, dimensions: displayDimensions, clip: clipStyle, refresh: { [weak self] in
+            self?.setPeer(accountPeerId: accountPeerId, postbox: postbox, network: network, contentSettings: contentSettings, theme: theme, peer: peer, authorOfMessage: authorOfMessage, overrideImage: overrideImage, emptyColor: emptyColor, clipStyle: clipStyle, synchronousLoad: synchronousLoad, displayDimensions: displayDimensions, storeUnrounded: storeUnrounded)
+        }) { return }
         self.contentNode.setPeer(
             accountPeerId: accountPeerId,
             postbox: postbox,
@@ -1333,6 +1411,9 @@ public final class AvatarNode: ASDisplayNode {
         displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0),
         storeUnrounded: Bool = false
     ) {
+        if self.updateEliteAvatar(settings: genericContext.account.network.eliteSettings, peer: peer, overrideImage: overrideImage, dimensions: displayDimensions, clip: clipStyle, refresh: { [weak self] in
+            self?.setPeerV2(context: genericContext, theme: theme, peer: peer, authorOfMessage: authorOfMessage, overrideImage: overrideImage, emptyColor: emptyColor, clipStyle: clipStyle, synchronousLoad: synchronousLoad, displayDimensions: displayDimensions, storeUnrounded: storeUnrounded)
+        }) { return }
         self.contentNode.setPeerV2(
             context: genericContext,
             theme: theme,
@@ -1361,6 +1442,9 @@ public final class AvatarNode: ASDisplayNode {
         storeUnrounded: Bool = false,
         cutoutRect: CGRect? = nil
     ) {
+        if self.updateEliteAvatar(settings: (account ?? context.account).network.eliteSettings, peer: peer, overrideImage: overrideImage, dimensions: displayDimensions, clip: clipStyle, cutout: cutoutRect, refresh: { [weak self] in
+            self?.setPeer(context: context, account: account, theme: theme, peer: peer, authorOfMessage: authorOfMessage, overrideImage: overrideImage, emptyColor: emptyColor, clipStyle: clipStyle, synchronousLoad: synchronousLoad, displayDimensions: displayDimensions, storeUnrounded: storeUnrounded, cutoutRect: cutoutRect)
+        }) { return }
         self.contentNode.setPeer(
             context: context,
             account: account,
@@ -1378,6 +1462,9 @@ public final class AvatarNode: ASDisplayNode {
     }
     
     public func setCustomLetters(_ letters: [String], explicitColor: AvatarNodeColorOverride? = nil, icon: AvatarNodeExplicitIcon? = nil) {
+        self.eliteRefresh = nil
+        self.eliteImageNode?.isHidden = true
+        self.contentNode.isHidden = false
         self.contentNode.setCustomLetters(letters, explicitColor: explicitColor, icon: icon)
     }
     
@@ -1483,7 +1570,7 @@ public final class AvatarNode: ASDisplayNode {
                         unseenCount: storyStats.unseenCount
                     ),
                     progress: mappedProgress,
-                    isRoundedRect: self.contentNode.clipStyle == .roundedRect || storyPresentationParams.forceRoundedRect
+                    isRoundedRect: (self.eliteImageNode?.isHidden == false ? self.eliteClip : self.contentNode.clipStyle) == .roundedRect || storyPresentationParams.forceRoundedRect
                 )),
                 environment: {},
                 containerSize: indicatorSize

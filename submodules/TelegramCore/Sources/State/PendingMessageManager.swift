@@ -634,7 +634,7 @@ public final class PendingMessageManager {
                 Logger.shared.log("PendingMessageManager", "begin sending, continued: \(ids)")
                 Logger.shared.log("PendingMessageManager", "beginSendingMessages messages.count: \(messages.count)")
                 
-                for message in messages.filter({ !$0.flags.contains(.Sending) }).sorted(by: { $0.id < $1.id }) {
+                for message in messages.filter({ !$0.flags.contains(.Sending) && !$0.attributes.contains(where: { $0 is EliteAwaitReplyMessageAttribute }) }).sorted(by: { $0.id < $1.id }) {
                     guard let messageContext = strongSelf.messageContexts[message.id] else {
                         continue
                     }

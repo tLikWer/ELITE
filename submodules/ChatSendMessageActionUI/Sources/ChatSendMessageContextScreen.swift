@@ -575,6 +575,21 @@ final class ChatSendMessageContextScreenComponent: Component {
                         }
                     )))
                     
+                    if canSchedule, let peerId = component.peerId, peerId.namespace == Namespaces.Peer.CloudUser, peerId != component.context.account.peerId, peerId.id._internalGetInt64Value() != 777000 {
+                        items.append(.action(ContextMenuActionItem(
+                            id: AnyHashable("whenReply"),
+                            text: environment.strings.baseLanguageCode.hasPrefix("ru") ? "После ответа · на этом устройстве" : "After reply · on this device",
+                            icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Menu/WhenOnlineIcon"), color: theme.contextMenu.primaryColor) },
+                            action: { [weak self] _, _ in
+                                guard let self, let component = self.component else { return }
+                                self.animateOutToEmpty = true
+                                let parameters = ChatSendMessageActionSheetController.SendParameters(effect: self.selectedMessageEffect.flatMap { .init(id: $0.id) }, textIsAboveMedia: self.mediaCaptionIsAbove)
+                                component.sendMessage(.whenReply, parameters)
+                                self.environment?.controller()?.dismiss()
+                            }
+                        )))
+                    }
+
                     if sendMessage.canSendWhenOnline && canSchedule {
                         items.append(.action(ContextMenuActionItem(
                             id: AnyHashable("whenOnline"),

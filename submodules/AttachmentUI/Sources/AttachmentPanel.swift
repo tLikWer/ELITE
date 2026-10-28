@@ -1474,6 +1474,8 @@ final class AttachmentPanel: ASDisplayNode, ASScrollViewDelegate, ASGestureRecog
                                 textInputPanelNode?.sendMessage(.silent, messageEffect)
                             case .whenOnline:
                                 textInputPanelNode?.sendMessage(.whenOnline, messageEffect)
+case .whenReply:
+                                textInputPanelNode?.sendMessage(.whenReply, messageEffect)
                             }
                         },
                         schedule: { [weak textInputPanelNode] messageEffect in

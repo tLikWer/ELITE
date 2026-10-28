@@ -107,6 +107,10 @@ public struct Namespaces {
         public static let CloudDefaultTagReactions: Int32 = 29
         public static let CloudUniqueStarGifts: Int32 = 30
         public static let NewBotConnectionReviews: Int32 = 31
+        public static let EliteSavedStickers: Int32 = 32
+        public static let EliteRemovedStickers: Int32 = 33
+        public static let EliteSavedGifs: Int32 = 34
+        public static let EliteRemovedGifs: Int32 = 35
     }
     
     public struct CachedItemCollection {
@@ -354,6 +358,7 @@ private enum PreferencesKeyValues: Int32 {
     case communitiesState = 50
     case unreadCounterTagsState = 51
     case eliteMessageArchive = 52
+    case eliteReplyQueue = 53
 }
 
 public func applicationSpecificPreferencesKey(_ value: Int32) -> ValueBoxKey {
@@ -369,6 +374,11 @@ public func applicationSpecificSharedDataKey(_ value: Int32) -> ValueBoxKey {
 }
 
 public struct PreferencesKeys {
+    public static let eliteReplyQueue: ValueBoxKey = {
+        let key = ValueBoxKey(length: 4)
+        key.setInt32(0, value: PreferencesKeyValues.eliteReplyQueue.rawValue)
+        return key
+    }()
     public static let eliteMessageArchive: ValueBoxKey = {
         let key = ValueBoxKey(length: 4)
         key.setInt32(0, value: PreferencesKeyValues.eliteMessageArchive.rawValue)

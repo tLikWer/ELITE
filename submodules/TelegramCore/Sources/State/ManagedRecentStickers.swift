@@ -33,7 +33,19 @@ private func managedRecentMedia(postbox: Postbox, network: Network, collectionId
                     }
 
                     return postbox.transaction { transaction -> Void in
-                        transaction.replaceOrderedItemListItems(collectionId: collectionId, items: items)
+                        var merged = items
+                        if collectionId == Namespaces.OrderedItemList.CloudSavedStickers || collectionId == Namespaces.OrderedItemList.CloudRecentGifs {
+                            let localId = collectionId == Namespaces.OrderedItemList.CloudSavedStickers ? Namespaces.OrderedItemList.EliteSavedStickers : Namespaces.OrderedItemList.EliteSavedGifs
+                            let removedId = collectionId == Namespaces.OrderedItemList.CloudSavedStickers ? Namespaces.OrderedItemList.EliteRemovedStickers : Namespaces.OrderedItemList.EliteRemovedGifs
+                            let removed = Set(transaction.getOrderedListItems(collectionId: removedId).map { $0.id.makeData() })
+                            let local = transaction.getOrderedListItems(collectionId: localId)
+                            let existing = transaction.getOrderedListItems(collectionId: collectionId)
+                            var seen = Set<Data>()
+                            // Migrate pre-Elite favorites before the first capped server response can evict them.
+                            merged = (local + existing + items).filter { !removed.contains($0.id.makeData()) && seen.insert($0.id.makeData()).inserted }
+                            transaction.replaceOrderedItemListItems(collectionId: localId, items: merged)
+                        }
+                        transaction.replaceOrderedItemListItems(collectionId: collectionId, items: merged)
                     }
                 } else {
                     return .complete()

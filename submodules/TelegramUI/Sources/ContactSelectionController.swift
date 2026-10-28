@@ -636,7 +636,7 @@ final class ContactsPickerContext: AttachmentMediaPickerContext {
     }
     
     func send(mode: AttachmentMediaPickerSendMode, attachmentMode: AttachmentMediaPickerAttachmentMode, parameters: ChatSendMessageActionSheetController.SendParameters?) {
-        self.controller?.contactsNode.requestMultipleAction?(mode == .silently, mode == .whenOnline ? scheduleWhenOnlineTimestamp : nil, parameters)
+        self.controller?.contactsNode.requestMultipleAction?(mode == .silently, mode == .whenOnline ? scheduleWhenOnlineTimestamp : (mode == .whenReply ? eliteScheduleWhenReplyTimestamp : nil), parameters)
     }
     
     func schedule(parameters: ChatSendMessageActionSheetController.SendParameters?) {

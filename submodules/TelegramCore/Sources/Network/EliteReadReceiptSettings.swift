@@ -13,7 +13,7 @@ public final class EliteReadReceiptSettings {
         }, broadcast as CFString, nil, .deliverImmediately)
     }()
 
-    static func observeChanges(_ action: @escaping () -> Void) -> NSObjectProtocol {
+    public static func observeChanges(_ action: @escaping () -> Void) -> NSObjectProtocol {
         let _ = installObserver
         return NotificationCenter.default.addObserver(forName: changed, object: nil, queue: nil, using: { _ in action() })
     }
@@ -103,6 +103,21 @@ public final class EliteReadReceiptSettings {
     public var stopAfterVoice: Bool {
         get { self.defaults?.synchronize(); return self.defaults?.object(forKey: self.prefix + "stopAfterVoice") as? Bool ?? true }
         set { self.set(newValue, key: "stopAfterVoice") }
+    }
+
+    public var avatarStyle: EliteAvatarStyle {
+        get {
+            guard let data = self.defaults?.data(forKey: self.prefix + "avatars"), let value = try? JSONDecoder().decode(EliteAvatarStyle.self, from: data) else { return EliteAvatarStyle() }
+            return value
+        }
+        set { if let data = try? JSONEncoder().encode(newValue) { self.set(data, key: "avatars") } }
+    }
+
+    public func nextDelivery(peerId: Int64) -> String {
+        return self.defaults?.string(forKey: self.prefix + "nextDelivery.\(peerId)") ?? "normal"
+    }
+    public func setNextDelivery(peerId: Int64, mode: String) {
+        self.set(mode, key: "nextDelivery.\(peerId)")
     }
 
     private func set(_ value: Any, key: String) {

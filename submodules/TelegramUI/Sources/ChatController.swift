@@ -1,4 +1,5 @@
 import Foundation
+import EliteTools
 import UIKit
 import Postbox
 import SwiftSignalKit
@@ -6095,6 +6096,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     |> map { canViewStats -> [ContextMenuItem] in
                         var items: [ContextMenuItem] = []
                         
+                        items.append(.action(ContextMenuActionItem(text: eliteText(context, "Инструменты Elite", "Elite tools"), icon: { theme in
+                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Settings"), color: theme.actionSheet.primaryTextColor)
+                        }, action: { [weak self] _, finish in
+                            finish(.default)
+                            Queue.mainQueue().after(0.3) {
+                                guard let self else { return }
+                                self.push(eliteToolsController(context: self.context, peerId: self.chatLocation.peerId, threadId: self.chatLocation.threadId))
+                            }
+                        })))
                         let openText = strongSelf.presentationData.strings.Conversation_ContextMenuOpenProfile
                         items.append(.action(ContextMenuActionItem(text: openText, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)

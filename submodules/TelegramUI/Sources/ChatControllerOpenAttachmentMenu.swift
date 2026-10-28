@@ -1186,9 +1186,9 @@ extension ChatControllerImpl {
                                         case .silently:
                                             silentPosting = true
                                             scheduleTime = nil
-                                        case .whenOnline:
+                                        case .whenOnline, .whenReply:
                                             silentPosting = false
-                                            scheduleTime = scheduleWhenOnlineTimestamp
+                                            scheduleTime = mode == .whenReply ? eliteScheduleWhenReplyTimestamp : scheduleWhenOnlineTimestamp
                                         }
                                         let transformedMessages = strongSelf.transformEnqueueMessages([message], silentPosting: silentPosting, scheduleTime: scheduleTime)
                                         performRichTextSend(strongSelf, transformedMessages)

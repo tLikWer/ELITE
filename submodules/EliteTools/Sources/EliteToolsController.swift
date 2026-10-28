@@ -136,10 +136,11 @@ final class EliteToolsController: EliteTableController {
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit { self.requests.dispose(); self.mediaTool?.cancel() }
-    override func numberOfSections(in tableView: UITableView) -> Int { return 4 }
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { return [3, 2, 3, 5][section] }
+    override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); self.table.reloadData() }
+    override func numberOfSections(in tableView: UITableView) -> Int { return 5 }
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { return [3, 2, 3, 5, 6][section] }
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
-        return [self.l("История текстов и подписей", "Text and caption history"), self.l("Фильтры сообщений", "Message filters"), self.l("Поведение и ссылки", "Behavior and links"), self.l("Видео из галереи", "Video from library")][section]
+        return [self.l("История текстов и подписей", "Text and caption history"), self.l("Фильтры сообщений", "Message filters"), self.l("Поведение и ссылки", "Behavior and links"), self.l("Видео из галереи", "Video from library"), self.l("Быстрые настройки", "Quick controls")][section]
     }
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let settings = self.context.account.network.eliteSettings
@@ -147,11 +148,15 @@ final class EliteToolsController: EliteTableController {
             [self.l("Сохранять историю правок", "Save edit history"), self.l("Сохранять удалённый текст", "Save deleted text"), self.l("Открыть архив", "Open archive")],
             [self.l("Фильтровать входящие сообщения", "Filter incoming messages"), self.l("Слова и фразы", "Words and phrases")],
             [self.l("Не включать следующее голосовое", "Stop after voice message"), self.l("Очищать открываемые ссылки", "Clean links when opening"), self.l("Проверить и очистить ссылки", "Inspect and clean links")],
-            EliteMediaKind.allCases.map { eliteMediaTitle($0, context: self.context) }
+            EliteMediaKind.allCases.map { eliteMediaTitle($0, context: self.context) },
+            [self.l("Оформление аватарок", "Avatar appearance"), self.l("Следующая отправка в этом чате", "Next send in this chat"), self.l("Сообщения, ожидающие ответа", "Messages waiting for reply"), self.l("Не отправлять прочтения", "Don't send read receipts"), self.l("Скрывать активность", "Hide activity"), self.l("Подтверждать звонки", "Confirm calls")]
         ]
         var detail: String?
         if indexPath.section == 0 && indexPath.row == 2 { detail = self.l("До 2000 записей / 4 МБ на аккаунт", "Up to 2000 records / 4 MB per account") }
         if indexPath.section == 1 && indexPath.row == 1 { detail = self.l("По одной фразе в строке, без учёта регистра", "One phrase per line, case insensitive") }
+        if indexPath.section == 4 && indexPath.row == 1 {
+            if let peerId = self.peerId { let mode = settings.nextDelivery(peerId: peerId.toInt64()); detail = mode == "online" ? self.l("Когда онлайн", "When online") : (mode == "reply" ? self.l("После ответа", "After reply") : self.l("Обычная отправка", "Normal")) } else { detail = self.l("Откройте из личного чата", "Open from a private chat") }
+        }
         let cell = self.cell(titles[indexPath.section][indexPath.row], detail: detail)
         let toggle: Bool?
         switch (indexPath.section, indexPath.row) {
@@ -160,6 +165,9 @@ final class EliteToolsController: EliteTableController {
         case (1, 0): toggle = settings.filterEnabled
         case (2, 0): toggle = settings.stopAfterVoice
         case (2, 1): toggle = settings.cleanLinks
+        case (4, 3): toggle = settings.isEnabled
+        case (4, 4): toggle = settings.activityMode == .hidden
+        case (4, 5): toggle = settings.confirmCalls
         default: toggle = nil
         }
         if let toggle {
@@ -183,6 +191,9 @@ final class EliteToolsController: EliteTableController {
         case 10: settings.filterEnabled = control.isOn
         case 20: settings.stopAfterVoice = control.isOn
         case 21: settings.cleanLinks = control.isOn
+        case 43: settings.isEnabled = control.isOn
+        case 44: settings.activityMode = control.isOn ? .hidden : .normal
+        case 45: settings.confirmCalls = control.isOn
         default: break
         }
     }
@@ -192,6 +203,11 @@ final class EliteToolsController: EliteTableController {
             control.setOn(!control.isOn, animated: true); self.toggleChanged(control); return
         }
         switch (indexPath.section, indexPath.row) {
+        case (4, 0): self.push(EliteAvatarController(context: self.context))
+        case (4, 1): self.chooseDelivery()
+        case (4, 2):
+            if let peerId = self.peerId { self.push(EliteReplyQueueController(context: self.context, peerId: peerId)) }
+            else { eliteAlert(self, title: self.l("Откройте из чата", "Open from a chat"), text: "") }
         case (0, 2): self.push(EliteArchiveController(context: self.context))
         case (1, 1):
             let settings = self.context.account.network.eliteSettings
@@ -206,6 +222,37 @@ final class EliteToolsController: EliteTableController {
             self.mediaTool?.pick(kind: EliteMediaKind.allCases[indexPath.row])
         default: break
         }
+    }
+}
+
+extension EliteToolsController {
+    private func chooseDelivery() {
+        guard let peerId = self.peerId, peerId.namespace == Namespaces.Peer.CloudUser, peerId != self.context.account.peerId, peerId.id._internalGetInt64Value() != 777000 else {
+            eliteAlert(self, title: self.l("Откройте из личного чата", "Open from a private chat"), text: ""); return
+        }
+        let sheet = UIAlertController(title: self.l("Следующая отправка", "Next send"), message: self.l("Применится к следующему сообщению или альбому: тексту, стикеру, GIF, файлу, фото, видео, голосовому, кружку или контакту. «После ответа» ждёт новое входящее сообщение и работает, когда Elite получает обновления.", "Applies to the next message or album: text, sticker, GIF, file, photo, video, voice, video message or contact. After reply waits for a new incoming message and works when Elite receives updates."), preferredStyle: .actionSheet)
+        let settings = self.context.account.network.eliteSettings
+        for (mode, title) in [("normal", self.l("Обычная отправка", "Send normally")), ("online", self.l("Когда онлайн", "When online")), ("reply", self.l("После ответа", "After reply"))] {
+            sheet.addAction(UIAlertAction(title: title, style: .default, handler: { [weak self] _ in
+                guard let self else { return }
+                if mode == "online" {
+                    self.requests.add((self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Presence(id: peerId)) |> deliverOnMainQueue).start(next: { [weak self] presence in
+                        guard let self else { return }
+                        if let presence, case .present = presence.status {
+                            settings.setNextDelivery(peerId: peerId.toInt64(), mode: mode); self.table.reloadData()
+                        } else {
+                            eliteAlert(self, title: self.l("Недоступно для этого чата", "Unavailable for this chat"), text: self.l("Telegram не предоставляет точное время активности собеседника. Режим отправки не изменён.", "Telegram does not provide this person's precise online status. The send mode was not changed."))
+                        }
+                    }))
+                } else {
+                    settings.setNextDelivery(peerId: peerId.toInt64(), mode: mode); self.table.reloadData()
+                }
+            }))
+        }
+        sheet.addAction(UIAlertAction(title: self.l("Отмена", "Cancel"), style: .cancel))
+        sheet.popoverPresentationController?.sourceView = self.view
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1)
+        self.present(sheet, animated: true)
     }
 }
 

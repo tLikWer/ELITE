@@ -30,7 +30,7 @@ def test_archive_postbox(out):
     binary = out / "EliteArchivePostboxTests"
     subprocess.run([
         "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors", "-I", str(module),
-        *map(str, sources), str(CORE / "Settings/EliteMessageArchive.swift"),
+        *map(str, sources), str(CORE / "Settings/EliteMessageArchive.swift"), str(CORE / "Settings/EliteReplyQueueState.swift"),
         str(ROOT / "ci/tests/EliteArchivePostboxTests.swift"), str(obj), "-framework", "Foundation",
         "-o", str(binary),
     ], check=True)
@@ -51,6 +51,7 @@ def main():
         subprocess.run([
             "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
             "-I", str(out), "-L", str(out), "-lSwiftSignalKit", "-Xlinker", "-rpath", "-Xlinker", str(out),
+            str(CORE / "Settings/EliteAvatarStyle.swift"),
             str(CORE / "Network/EliteReadReceiptSettings.swift"),
             str(CORE / "Network/EliteReadReceiptGate.swift"),
             str(CORE / "Network/EliteSettingsUpdates.swift"),
@@ -69,6 +70,12 @@ def main():
         ], check=True)
         subprocess.run([str(out / "EliteContentToolsTests")], check=True, timeout=60)
         test_archive_postbox(out)
+        subprocess.run([
+            "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
+            str(CORE / "Settings/EliteAvatarStyle.swift"), str(CORE / "Settings/EliteReplyQueueState.swift"),
+            str(ROOT / "ci/tests/EliteLocalOptionsTests.swift"), "-o", str(out / "EliteLocalOptionsTests"),
+        ], check=True)
+        subprocess.run([str(out / "EliteLocalOptionsTests")], check=True, timeout=30)
         # Parse the integration files too. This is syntax validation, not UIKit typechecking.
         integration = [
             *sorted((ROOT / "submodules/EliteTools/Sources").glob("*.swift")),
@@ -97,6 +104,52 @@ def main():
             ROOT / "submodules/SettingsUI/Sources/DeleteAccountOptionsController.swift",
             ROOT / "submodules/AccountUtils/Sources/AccountUtils.swift",
         ]
+        integration.extend([
+            ROOT / 'submodules/AccountContext/Sources/AccountContext.swift',
+            ROOT / 'submodules/AccountContext/Sources/PeerSelectionController.swift',
+            ROOT / 'submodules/AttachmentUI/Sources/AttachmentController.swift',
+            ROOT / 'submodules/AttachmentUI/Sources/AttachmentPanel.swift',
+            ROOT / 'submodules/AvatarNode/Sources/AvatarNode.swift',
+            ROOT / 'submodules/AvatarNode/Sources/EliteAvatarImage.swift',
+            ROOT / 'submodules/AvatarNode/Sources/PeerAvatar.swift',
+            ROOT / 'submodules/ChatSendMessageActionUI/Sources/ChatSendMessageContextScreen.swift',
+            ROOT / 'submodules/EliteTools/Sources/EliteAvatarController.swift',
+            ROOT / 'submodules/EliteTools/Sources/EliteReplyQueueController.swift',
+            ROOT / 'submodules/EliteTools/Sources/EliteToolsController.swift',
+            ROOT / 'submodules/MediaPickerUI/Sources/MediaPickerScreen.swift',
+            ROOT / 'submodules/Postbox/Sources/Message.swift',
+            ROOT / 'submodules/Postbox/Sources/Postbox.swift',
+            ROOT / 'submodules/SettingsUI/Sources/Themes/ThemeSettingsAppIconItem.swift',
+            ROOT / 'submodules/SettingsUI/Sources/Themes/ThemeSettingsController.swift',
+            ROOT / 'submodules/TelegramCore/Sources/Account/Account.swift',
+            ROOT / 'submodules/TelegramCore/Sources/Account/AccountManager.swift',
+            ROOT / 'submodules/TelegramCore/Sources/Network/EliteReadReceiptSettings.swift',
+            ROOT / 'submodules/TelegramCore/Sources/Network/FetchedMediaResource.swift',
+            ROOT / 'submodules/TelegramCore/Sources/PendingMessages/EnqueueMessage.swift',
+            ROOT / 'submodules/TelegramCore/Sources/Settings/EliteAvatarStyle.swift',
+            ROOT / 'submodules/TelegramCore/Sources/Settings/EliteReplyQueueState.swift',
+            ROOT / 'submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift',
+            ROOT / 'submodules/TelegramCore/Sources/State/ManagedRecentStickers.swift',
+            ROOT / 'submodules/TelegramCore/Sources/State/PendingMessageManager.swift',
+            ROOT / 'submodules/TelegramCore/Sources/State/SynchronizeSavedGifsOperation.swift',
+            ROOT / 'submodules/TelegramCore/Sources/State/SynchronizeSavedStickersOperation.swift',
+            ROOT / 'submodules/TelegramCore/Sources/SyncCore/SyncCore_Namespaces.swift',
+            ROOT / 'submodules/TelegramCore/Sources/TelegramEngine/Messages/EliteReplyQueue.swift',
+            ROOT / 'submodules/TelegramCore/Sources/TelegramEngine/Stickers/SavedStickers.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageDateAndStatusNode/Sources/StringForMessageTimestampStatus.swift',
+            ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoAvatarTransformContainerNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoScreen.swift',
+            ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoSettingsItems.swift',
+            ROOT / 'submodules/TelegramUI/Components/PeerSelectionController/Sources/PeerSelectionControllerNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Settings/BirthdayPickerScreen/Sources/BirthdayPickerComponent.swift',
+            ROOT / 'submodules/TelegramUI/Sources/Chat/ChatMessageDisplaySendMessageOptions.swift',
+            ROOT / 'submodules/TelegramUI/Sources/ChatController.swift',
+            ROOT / 'submodules/TelegramUI/Sources/ChatControllerForwardMessages.swift',
+            ROOT / 'submodules/TelegramUI/Sources/ChatControllerNode.swift',
+            ROOT / 'submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift',
+            ROOT / 'submodules/TelegramUI/Sources/ContactSelectionController.swift',
+        ])
+        integration = sorted(set(integration))
         subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", *map(str, integration)], check=True)
         print("PASS native Elite receipt/content/archive tests, real Postbox persistence and integration syntax checks (UIKit typechecking requires full Bazel build)")
 

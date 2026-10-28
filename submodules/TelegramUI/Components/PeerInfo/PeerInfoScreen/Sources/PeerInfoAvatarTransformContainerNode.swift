@@ -52,6 +52,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
     private(set) var cornerFraction: CGFloat = 0.5
     
     private let playbackStartDisposable = MetaDisposable()
+    private var eliteStyleObserver: NSObjectProtocol?
     
     var storyData: (totalCount: Int, unseenCount: Int, hasUnseenCloseFriends: Bool, hasLiveItems: Bool)?
     var storyProgress: Float?
@@ -64,6 +65,9 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
         self.avatarNode = AvatarNode(font: avatarFont)
         
         super.init()
+        self.eliteStyleObserver = EliteReadReceiptSettings.observeChanges { [weak self] in
+            DispatchQueue.main.async { [weak self] in self?.updateFromParams() }
+        }
         
         self.addSubnode(self.containerNode)
         self.containerNode.addSubnode(self.avatarNode)
@@ -106,6 +110,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
     }
     
     deinit {
+        if let observer = self.eliteStyleObserver { NotificationCenter.default.removeObserver(observer) }
         self.playbackStartDisposable.dispose()
     }
     
@@ -265,6 +270,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
         if let peer = peer {
             let previousItem = self.item
             var item = item
+            let eliteAvatar = self.context.account.network.eliteSettings.avatarStyle.applies(to: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil)
             self.item = item
             
             var overrideImage: AvatarNodeImageOverride?
@@ -289,6 +295,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
                 self.containerNode.isGestureEnabled = false
             }
             
+            if eliteAvatar, overrideImage == nil { item = nil }
             self.avatarNode.imageNode.animateFirstTransition = !isSettings
             self.avatarNode.setPeer(context: self.context, theme: theme, peer: peer, overrideImage: overrideImage, clipStyle: .none, synchronousLoad: self.isFirstAvatarLoading, displayDimensions: CGSize(width: avatarSize, height: avatarSize), storeUnrounded: true)
             

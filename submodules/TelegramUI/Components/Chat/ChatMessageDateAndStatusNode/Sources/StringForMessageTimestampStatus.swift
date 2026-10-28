@@ -71,6 +71,9 @@ public func stringForMessageTimestampStatus(
     associatedData: ChatMessageItemAssociatedData,
     ignoreAuthor: Bool = false
 ) -> String {
+    if message.attributes.contains(where: { $0 is EliteAwaitReplyMessageAttribute }) {
+        return strings.baseLanguageCode.hasPrefix("ru") ? "Ждёт ответа" : "Waiting for reply"
+    }
     if let adAttribute = message.adAttribute {
         switch adAttribute.messageType {
         case .sponsored:

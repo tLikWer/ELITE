@@ -1,5 +1,23 @@
 # Verification record — 2026-10-26
 
+## 2026-10-28 — reply queue, local avatars, favorites and birthday range
+
+Implemented in source: one-shot per-account/per-peer online/reply delivery selection and reply actions across existing send modes; persistent reply-triggered local queue with two dispatch guards, stable outgoing random IDs, restart exemption, manual release/delete; per-account local avatars using Telegram's WallpaperColorPanelNode; local unbounded sticker/GIF favorites merged with server lists (including migration and removal tombstones), reference recovery, local alternate-icon access; birthday lower year derived from the documented 150-year server age limit and visible birthday rejection errors. Call confirmation moved into the tools quick controls. Existing receipts/activity policies remain intact.
+
+Verified on Windows:
+- 68 `ci/tests` Python tests passed, including 7 new source integration guards.
+- 46 `build-system/Make/tests` Python tests passed.
+- `ci/elite.py validate`, real Postbox import/access audit and `git diff --check` passed.
+- Tree-sitter Swift 0.7.4 / runtime 0.25.2 parsed 46 changed/new Swift files: no new syntax errors. One parser limitation at AccountStateManagementUtils.swift:1135 is identical in HEAD. Temporary parser packages were removed afterwards. This does not typecheck UIKit or Swift module APIs.
+- Static literal Bazel target-dependency traversal: 390 reachable targets, no dependency cycle; one generated/unresolved target. This is not Bazel analysis or compilation. An initial package-wide scan incorrectly included visibility allowlists; its reported cycles were false positives, resolved by following actual target dependency fields.
+
+Prepared for the existing Codemagic fast native preflight: avatar selection/Unicode/JSON tests, per-account preferences tests, reply timestamp/ID predicate tests, actual Postbox reply-queue codec round trip, and syntax parsing of every changed integration source. These native tests have NOT run here. No full iOS build, signed IPA, TestFlight delivery, device sends, simulator or frame review has been performed for this change. The Python tests' synthetic IPA fixture output is not an actual application build.
+
+Device acceptance and expected visual frames: see TOOLS.md, final section. Required: reply/restart/cancel/no-duplicates scenarios, account isolation, media types, favorites after sync/reference expiry, avatar/profile/story transitions in light/dark and iPhone/iPad. iOS background suspension delays local reply-triggered sending. Additional local favorites/avatars/queue do not sync to other clients. Actual historical profile-photo galleries stay original. Before installing an older Elite binary without reply-queue support, cancel queued messages or send them explicitly: older code does not understand the hold attribute.
+
+No git push, CI run, upload or deployment was performed.
+
+
 ## Follow-up: crash when a received message is edited (2026-10-28)
 
 The owner reported an app crash immediately after another participant edited a message. No device crash report was supplied. Source inspection found a deterministic fatal path in the new archive: `PreferencesEntry` invokes Postbox's adapted Codable encoder; the synthesized encoding of `EliteArchivedMessage.kind` (`enum Kind: String, Codable`) requests a single-value container, while `_AdaptedPostboxEncoder.singleValueContainer()` deliberately calls `preconditionFailure()`. The first nonempty archive write reaches it. Deletion records used the same path. Earlier JSON round-trip tests and Swift syntax checks could not detect this Postbox-specific failure.

@@ -33,8 +33,16 @@ public func getIsGifSaved(transaction: Transaction, mediaId: MediaId) -> Bool {
 public func addSavedGif(postbox: Postbox, fileReference: FileMediaReference, limit: Int = 200) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         if let resource = fileReference.media.resource as? CloudDocumentMediaResource {
-            if let entry = CodableEntry(RecentMediaItem(fileReference.media)) {
-                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentGifs, item: OrderedItemListEntry(id: RecentMediaItemId(fileReference.media.fileId).rawValue, contents: entry), removeTailIfCountExceeds: limit)
+            var partialReference = fileReference.partial ?? fileReference.media.partialReference
+            if case .savedGif? = partialReference, let originalReference = fileReference.media.partialReference {
+                // Preserve the source needed to renew references outside the capped server GIF list.
+                partialReference = originalReference
+            }
+            if let entry = CodableEntry(RecentMediaItem(fileReference.media.withUpdatedPartialReference(partialReference))) {
+                let item = OrderedItemListEntry(id: RecentMediaItemId(fileReference.media.fileId).rawValue, contents: entry)
+                transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.EliteRemovedGifs, itemId: item.id)
+                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.EliteSavedGifs, item: item, removeTailIfCountExceeds: Int.max)
+                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentGifs, item: item, removeTailIfCountExceeds: Int.max)
             }
             addSynchronizeSavedGifsOperation(transaction: transaction, operation: .add(id: resource.fileId, accessHash: resource.accessHash, fileReference: fileReference))
         }
@@ -47,6 +55,8 @@ public func removeSavedGif(postbox: Postbox, mediaId: MediaId) -> Signal<Void, N
             let file = item.media
             if let resource = file._parse().resource as? CloudDocumentMediaResource {
                 transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.CloudRecentGifs, itemId: entry.id)
+                transaction.removeOrderedItemListItem(collectionId: Namespaces.OrderedItemList.EliteSavedGifs, itemId: entry.id)
+                transaction.addOrMoveToFirstPositionOrderedItemListItem(collectionId: Namespaces.OrderedItemList.EliteRemovedGifs, item: entry, removeTailIfCountExceeds: Int.max)
                 addSynchronizeSavedGifsOperation(transaction: transaction, operation: .remove(id: resource.fileId, accessHash: resource.accessHash))
             }
         }
@@ -61,37 +71,10 @@ public enum SavedGifResult {
 
 public func toggleGifSaved(account: Account, fileReference: FileMediaReference, saved: Bool) -> Signal<SavedGifResult, NoError> {
     if saved {
-        return account.postbox.transaction { transaction -> Signal<SavedGifResult, NoError> in
-            let isPremium = transaction.getPeer(account.peerId)?.isPremium ?? false
-            let items = transaction.getOrderedListItems(collectionId: Namespaces.OrderedItemList.CloudRecentGifs)
-            
-            let appConfiguration = transaction.getPreferencesEntry(key: PreferencesKeys.appConfiguration)?.get(AppConfiguration.self) ?? .defaultValue
-            let limitsConfiguration = UserLimitsConfiguration(appConfiguration: appConfiguration, isPremium: false)
-            let premiumLimitsConfiguration = UserLimitsConfiguration(appConfiguration: appConfiguration, isPremium: true)
-            
-            let result: SavedGifResult
-            if isPremium && items.count >= premiumLimitsConfiguration.maxSavedGifCount {
-                result = .limitExceeded(premiumLimitsConfiguration.maxSavedGifCount, premiumLimitsConfiguration.maxSavedGifCount)
-            } else if !isPremium && items.count >= limitsConfiguration.maxSavedGifCount {
-                result = .limitExceeded(limitsConfiguration.maxSavedGifCount, premiumLimitsConfiguration.maxSavedGifCount)
-            } else {
-                result = .generic
-            }
-            
-            return addSavedGif(postbox: account.postbox, fileReference: fileReference, limit: Int(isPremium ? premiumLimitsConfiguration.maxSavedGifCount : limitsConfiguration.maxSavedGifCount))
-            |> map { _ -> SavedGifResult in
-                return .generic
-            }
-            |> filter { _ in
-                return false
-            }
-            |> then(
-                .single(result)
-            )
-        }
-        |> switchToLatest
+        return addSavedGif(postbox: account.postbox, fileReference: fileReference)
+        |> map { _ in SavedGifResult.generic }
     } else {
-        return removeSavedSticker(postbox: account.postbox, mediaId: fileReference.media.fileId)
+        return removeSavedGif(postbox: account.postbox, mediaId: fileReference.media.fileId)
         |> map { _ -> SavedGifResult in
             return .generic
         }

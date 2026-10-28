@@ -326,8 +326,8 @@ extension ChatControllerImpl {
                                     commit(transformedMessages)
                                 }
                             })
-                        case .whenOnline:
-                            let transformedMessages = strongSelf.transformEnqueueMessages(result, silentPosting: strongSelf.presentationInterfaceState.interfaceState.silentPosting, scheduleTime: scheduleWhenOnlineTimestamp)
+                        case .whenOnline, .whenReply:
+                            let transformedMessages = strongSelf.transformEnqueueMessages(result, silentPosting: strongSelf.presentationInterfaceState.interfaceState.silentPosting, scheduleTime: mode == .whenReply ? eliteScheduleWhenReplyTimestamp : scheduleWhenOnlineTimestamp)
                             commit(transformedMessages)
                         }
                     }

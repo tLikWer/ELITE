@@ -613,6 +613,8 @@ public struct StoryId: Codable, Hashable {
 }
 
 public protocol MessageAttribute: AnyObject, PostboxCoding {
+    /// An explicitly deferred local message must not become a stale-send failure on restart.
+    var keepsMessagePending: Bool { get }
     var associatedPeerIds: [PeerId] { get }
     var associatedMessageIds: [MessageId] { get }
     var associatedMediaIds: [MediaId] { get }
@@ -621,6 +623,7 @@ public protocol MessageAttribute: AnyObject, PostboxCoding {
 }
 
 public extension MessageAttribute {
+    var keepsMessagePending: Bool { return false }
     var associatedPeerIds: [PeerId] {
         return []
     }

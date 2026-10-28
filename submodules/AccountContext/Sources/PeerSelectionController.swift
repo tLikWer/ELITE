@@ -151,6 +151,7 @@ public enum AttachmentTextInputPanelSendMode {
     case silent
     case schedule
     case whenOnline
+    case whenReply
 }
 
 public protocol PeerSelectionController: ViewController {

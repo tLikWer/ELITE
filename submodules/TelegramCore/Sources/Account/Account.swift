@@ -1497,8 +1497,20 @@ public class Account {
         
         let pendingMessageManager = self.pendingMessageManager
         Logger.shared.log("Account", "Begin watching unsent message ids")
-        self.managedOperationsDisposable.add(postbox.unsentMessageIdsView().start(next: { [weak pendingMessageManager] view in
-            pendingMessageManager?.updatePendingMessageIds(view.ids)
+        self.managedOperationsDisposable.add((combineLatest(
+            postbox.unsentMessageIdsView(),
+            postbox.preferencesView(keys: [PreferencesKeys.eliteReplyQueue])
+        ) |> mapToSignal { view, _ in
+            // Read attributes in one fresh transaction: independent view emissions must never
+            // allow a queued message to escape before the queue preferences arrive.
+            return postbox.transaction { transaction -> Set<MessageId> in
+                Set(view.ids.filter { id in
+                    guard let message = transaction.getMessage(id), message.flags.contains(.Unsent) else { return false }
+                    return !message.attributes.contains(where: { $0 is EliteAwaitReplyMessageAttribute })
+                })
+            }
+        } |> distinctUntilChanged).start(next: { [weak pendingMessageManager] ids in
+            pendingMessageManager?.updatePendingMessageIds(ids)
         }))
         
         self.managedOperationsDisposable.add(managedSecretChatOutgoingOperations(auxiliaryMethods: auxiliaryMethods, postbox: self.postbox, network: self.network, accountPeerId: peerId, mode: .all).start())

@@ -4801,15 +4801,15 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                     self.sendCurrentMessage(messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting)
                                 case .silently:
                                     self.sendCurrentMessage(silentPosting: true, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting)
-                                case .whenOnline:
-                                    self.sendCurrentMessage(scheduleTime: scheduleWhenOnlineTimestamp, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, completion: { [weak self] in
+                                case .whenOnline, .whenReply:
+                                    self.sendCurrentMessage(scheduleTime: mode == .whenReply ? eliteScheduleWhenReplyTimestamp : scheduleWhenOnlineTimestamp, messageEffect: messageEffect, sendWithoutFormatting: sendWithoutFormatting, completion: { [weak self] in
                                         guard let self, let controller = self.controller else {
                                             return
                                         }
                                         controller.updateChatPresentationInterfaceState(animated: true, interactive: false, saveInterfaceState: controller.presentationInterfaceState.subject != .scheduledMessages, {
                                             $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil).withUpdatedForwardMessageIds(nil).withUpdatedForwardOptionsState(nil).withUpdatedComposeInputState(ChatTextInputState(inputText: NSAttributedString(string: ""))) }
                                         })
-                                        controller.openScheduledMessages()
+                                        if mode != .whenReply { controller.openScheduledMessages() }
                                     })
                                 }
                             })
@@ -4962,15 +4962,15 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                                     controller.controllerInteraction?.sendCurrentMessage(false, parameters?.effect.flatMap(ChatSendMessageEffect.init))
                                 case .silently:
                                     controller.controllerInteraction?.sendCurrentMessage(true, parameters?.effect.flatMap(ChatSendMessageEffect.init))
-                                case .whenOnline:
-                                    controller.chatDisplayNode.sendCurrentMessage(scheduleTime: scheduleWhenOnlineTimestamp, messageEffect: parameters?.effect.flatMap(ChatSendMessageEffect.init)) { [weak self] in
+                                case .whenOnline, .whenReply:
+                                    controller.chatDisplayNode.sendCurrentMessage(scheduleTime: mode == .whenReply ? eliteScheduleWhenReplyTimestamp : scheduleWhenOnlineTimestamp, messageEffect: parameters?.effect.flatMap(ChatSendMessageEffect.init)) { [weak self] in
                                         guard let self, let controller = self.controller else {
                                             return
                                         }
                                         controller.updateChatPresentationInterfaceState(animated: true, interactive: false, saveInterfaceState: controller.presentationInterfaceState.subject != .scheduledMessages, {
                                             $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil).withUpdatedForwardMessageIds(nil).withUpdatedForwardOptionsState(nil).withUpdatedComposeInputState(ChatTextInputState(inputText: NSAttributedString(string: ""))) }
                                         })
-                                        controller.openScheduledMessages()
+                                        if mode != .whenReply { controller.openScheduledMessages() }
                                     }
                                 }
                             },

@@ -9,6 +9,8 @@ swift_library(
         "//submodules/AccountContext",
         "//submodules/AsyncDisplayKit",
         "//submodules/Display",
+        "//submodules/AvatarNode",
+        "//submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen",
         "//submodules/TelegramCore",
         "//submodules/TelegramPresentationData",
         "//submodules/SSignalKit/SwiftSignalKit",

@@ -3567,7 +3567,7 @@ final class MediaPickerContext: AttachmentMediaPickerContext {
     }
     
     func send(mode: AttachmentMediaPickerSendMode, attachmentMode: AttachmentMediaPickerAttachmentMode, parameters: ChatSendMessageActionSheetController.SendParameters?) {
-        self.controller?.interaction?.sendSelected(nil, mode == .silently, mode == .whenOnline ? scheduleWhenOnlineTimestamp : nil, true, parameters, {})
+        self.controller?.interaction?.sendSelected(nil, mode == .silently, mode == .whenOnline ? scheduleWhenOnlineTimestamp : (mode == .whenReply ? eliteScheduleWhenReplyTimestamp : nil), true, parameters, {})
     }
     
     func schedule(parameters: ChatSendMessageActionSheetController.SendParameters?) {

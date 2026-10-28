@@ -1746,6 +1746,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                                 enum UpdateInfoError {
                                     case generic
                                     case birthdayFlood
+                                    case birthdayRejected
                                 }
                                 
                                 var updateBioSignal: Signal<Void, UpdateInfoError> = .complete()
@@ -1763,7 +1764,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                                         if case .flood = error {
                                             return .fail(.birthdayFlood)
                                         }
-                                        return .complete()
+                                        return .fail(.birthdayRejected)
                                     }
                                     hasProgress = true
                                 }
@@ -1788,6 +1789,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                                     }
                                     if case .birthdayFlood = error {
                                         self.controller?.present(textAlertController(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, title: nil, text: self.presentationData.strings.Birthday_FloodError, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+                                    }
+                                    if case .birthdayRejected = error {
+                                        let text = self.presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Telegram не принял дату рождения. Выберите другую дату и попробуйте снова." : "Telegram did not accept this birthday. Choose another date and try again."
+                                        self.controller?.present(textAlertController(context: self.context, updatedPresentationData: self.controller?.updatedPresentationData, title: nil, text: text, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+                                        return
                                     }
                                     strongSelf.performNavigationButtonAction?(.cancel, nil, nil)
                                 }, completed: {

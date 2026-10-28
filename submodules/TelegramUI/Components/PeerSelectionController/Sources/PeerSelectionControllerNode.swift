@@ -810,6 +810,8 @@ final class PeerSelectionControllerNode: ASDisplayNode {
                             textInputPanelNode?.sendMessage(.silent, messageEffect)
                         case .whenOnline:
                             textInputPanelNode?.sendMessage(.whenOnline, messageEffect)
+case .whenReply:
+                            textInputPanelNode?.sendMessage(.whenReply, messageEffect)
                         }
                     },
                     schedule: { [weak textInputPanelNode] messageEffect in
