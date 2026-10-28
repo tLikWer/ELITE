@@ -1,5 +1,15 @@
 # Verification record — 2026-10-26
 
+## Follow-up: build 11 preflight timing failure (2026-10-28)
+
+Read the owner's Chrome Codemagic build `6ae10577206ce93970c69ba7` (index 11, commit `7671c5ddc835fb15cf59605e45433399f89696af`). All 59 Elite Python tests and the native Swift receipt/content/archive tests passed, including integration syntax parsing. The subsequent upstream suite failed only `test_stripping_is_fast_on_large_sources`: wall time **1.103541792 s**, asserted below **1.0 s**. Full Bazel compilation and publishing did not start. This log now supplies actual macOS evidence for the native tests previously marked not run locally; it does not typecheck the full UIKit/AVFoundation integration.
+
+Optimized `PostboxImportCheck._blank` to allocate spaces per line instead of regex-substituting every character, preserving exact Unicode character offsets and newline positions. Ordinary block comments now use string searches, falling back to the existing nested-comment scanner, including overlapping delimiters and unterminated input. No allowlist, access check or source exclusion was relaxed. The original one-second performance budget remains; the test measures process CPU time and takes the best of three samples, excluding scheduler wait and reducing sensitivity to transient shared-host noise.
+
+Validation on Windows: **59/59 Elite tests and 46/46 build-system tests**, source/configuration validation, the actual Postbox import/access audit and diff checks passed. Two added regressions cover Unicode/newline blanking and nested/overlapping/unterminated comments plus interpolation. A differential check against the previous committed scanner produced identical full output on **10,000 deterministic generated cases and 235 in-scope Swift files (17,818,536 bytes)**. Five interleaved local CPU samples for the existing 10 MB benchmark had medians **0.625 s before / 0.4219 s after** (about 32% less CPU time). These timings describe this Windows host, not a new Codemagic measurement.
+
+No new iOS build, CI run, Git push, upload or deployment was performed. The owner must push the fix and run Codemagic; the full app compilation and device checks remain outstanding for the new tools.
+
 ## Latest follow-up: tools 1, 2, 6, 7, 8, 10, 14 (2026-10-27)
 
 Implemented per-account received-text edit/deletion archive and phrase filters, five local video transformations, text/caption export in PNG/JPEG/PDF/TXT, URL tracking cleanup/inspection/extraction, and stopping voice/round-message playlists after the current item. UI is in a new `EliteTools` Bazel module consumed by both TelegramUI and PeerInfoScreen, avoiding an import cycle. Storage/send operations stay in TelegramCore engine facades; no UI Postbox dependency was introduced. No backend, credentials or release settings were added. Full feature scope, limits, defaults and visual expectations are in `elite/TOOLS.md`.

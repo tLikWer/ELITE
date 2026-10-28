@@ -65,11 +65,15 @@ _INTERPOLATION_STOPS = re.compile(r'//|/\*|"|[()]')
 _BLOCK_COMMENT_STOPS = re.compile(r'/\*|\*/')
 _STRING_STOPS = re.compile(r'\\|"|\n')
 _MULTILINE_STRING_STOPS = re.compile(r'\\|"""')
-_NOT_NEWLINE = re.compile(r'[^\n]')
 
 
 def _blank(text):
-    return _NOT_NEWLINE.sub(' ', text)
+    # Regex substitution created a match for every character, including megabytes
+    # of comments/literals. Allocate spaces per line instead; offsets and LF positions
+    # stay identical, including CRLF, Unicode and unterminated comments.
+    if '\n' not in text:
+        return ' ' * len(text)
+    return '\n'.join(' ' * len(line) for line in text.split('\n'))
 
 
 def strip_comments_and_strings(text):
@@ -99,6 +103,13 @@ def strip_comments_and_strings(text):
                 out.append(' ' * (j - i))
                 i = j
             elif stop == '/*':
+                # Most block comments are not nested. Two bounded string searches
+                # avoid entering the nested-comment scanner for that common case.
+                end = text.find('*/', i + 2)
+                if end >= 0 and text.find('/*', i + 2, end + 1) < 0:
+                    out.append(_blank(text[i:end + 2]))
+                    i = end + 2
+                    continue
                 depth = 0
                 j = i
                 while True:
