@@ -65,6 +65,12 @@ class ToolsBoundaryTests(unittest.TestCase):
             with self.subTest(before=before), self.assertRaises(ValueError):
                 checks.validate(OverlayPath(path, source.replace(before, after)))
 
+    def test_rejects_missing_postbox_comparator_dependency(self):
+        path = "ci/test_elite_swift.py"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            checks.validate(OverlayPath(path, source.replace("ValueBoxKey.swift", "REMOVED.swift")))
+
     def test_rejects_json_only_archive_preflight(self):
         path = "ci/test_elite_swift.py"
         source = (ROOT / path).read_text(encoding="utf-8")

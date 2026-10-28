@@ -1,5 +1,13 @@
 # Verification record — 2026-10-26
 
+## 2026-10-28 — Codemagic build 14 native preflight dependency
+
+Read the owner's Chrome Codemagic build `6ae1d055206ce93970c6cdb9` (index 14, commit `5a7413a83c21cc566a0cb587779bbb26d4a512ca`). All 68 portable tests and the native receipt/settings/content/JSON-archive checks passed. Compilation of the real Postbox archive regression then failed at Coding.swift:142: `cannot find 'mdb_cmp_memn' in scope`. The full Bazel app build did not start.
+
+The isolated compiler invocation omitted production `ValueBoxKey.swift`, which defines that Swift function. Added the actual source dependency without replacing the codec/comparator or disabling the test. Added native prefix/byte comparison assertions, a portable regression checking the actual generated compiler command and source-file existence, and a source-audit mutation check rejecting removal of the dependency. The portable command test mocks process execution; it is not native compilation evidence.
+
+Local validation: 70 portable Python tests, `ci/elite.py validate` and `git diff --check` passed. macOS native compilation and a full iOS build must be rerun in Codemagic. No CI run, push, upload or deployment was performed by the agent.
+
 ## 2026-10-28 — reply queue, local avatars, favorites and birthday range
 
 Implemented in source: one-shot per-account/per-peer online/reply delivery selection and reply actions across existing send modes; persistent reply-triggered local queue with two dispatch guards, stable outgoing random IDs, restart exemption, manual release/delete; per-account local avatars using Telegram's WallpaperColorPanelNode; local unbounded sticker/GIF favorites merged with server lists (including migration and removal tombstones), reference recovery, local alternate-icon access; birthday lower year derived from the documented 150-year server age limit and visible birthday rejection errors. Call confirmation moved into the tools quick controls. Existing receipts/activity policies remain intact.

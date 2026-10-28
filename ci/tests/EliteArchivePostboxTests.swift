@@ -21,6 +21,13 @@ private func persisted(_ archive: EliteMessageArchive) -> EliteMessageArchive {
 @main
 struct EliteArchivePostboxTests {
     static func main() throws {
+        // Exercise the real comparison dependency as well as Codable persistence.
+        let prefix = MemoryBuffer(data: Data([1]))
+        let longer = MemoryBuffer(data: Data([1, 2]))
+        let higher = MemoryBuffer(data: Data([2]))
+        expect(prefix < longer && longer < higher, "MemoryBuffer compares prefixes and bytes")
+        expect(!(prefix < prefix) && !(higher < longer), "MemoryBuffer comparison is strict")
+        expect(ValueBoxKey(prefix) < ValueBoxKey(longer), "ValueBoxKey shares the production comparator")
         func record(_ id: Int32, text: String, kind: EliteArchivedMessage.Kind) -> EliteArchivedMessage {
             return EliteArchivedMessage(peerId: -1234567890123, namespace: 0, messageId: id, sentAt: 1780000000, capturedAt: 1780000010, chat: "Чат 🙂", author: "Автор", text: text, kind: kind)
         }

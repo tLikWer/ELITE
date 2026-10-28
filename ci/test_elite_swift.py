@@ -24,7 +24,9 @@ def test_archive_postbox(out):
         "-c", str(murmur / "Sources/MurMurHash32.m"), "-o", str(obj),
     ], check=True)
     postbox = ROOT / "submodules/Postbox/Sources"
-    sources = [postbox / "Coding.swift", postbox / "PostboxLogging.swift",
+    # Coding.swift's MemoryBuffer comparison uses mdb_cmp_memn from ValueBoxKey.swift.
+    # Compile the production dependency too; do not substitute a test-only comparator.
+    sources = [postbox / "Coding.swift", postbox / "ValueBoxKey.swift", postbox / "PostboxLogging.swift",
                *sorted((postbox / "Utils/Encoder").glob("*.swift")),
                *sorted((postbox / "Utils/Decoder").glob("*.swift"))]
     binary = out / "EliteArchivePostboxTests"
