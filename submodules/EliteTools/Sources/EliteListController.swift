@@ -14,6 +14,7 @@ enum EliteRow {
     case input(String, String, (String) -> Void)
     case info(String)
     case preview(String, UIImage)
+    case custom((ItemListPresentationData) -> ListViewItem)
 }
 
 private struct EliteListEntry: ItemListNodeEntry {
@@ -41,6 +42,8 @@ private struct EliteListEntry: ItemListNodeEntry {
             return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
         case let .preview(title, image):
             return ItemListDisclosureItem(presentationData: presentationData, icon: image, title: title, label: "", sectionId: self.section, style: .blocks, disclosureStyle: .none, action: nil)
+        case let .custom(makeItem):
+            return makeItem(presentationData)
         }
     }
 }

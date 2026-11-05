@@ -251,7 +251,10 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                     currentPrice: nil,
                     hasTimers: false,
                     sendPaidMessageStars: selfController.presentationInterfaceState.sendPaidMessageStars,
-                    isMonoforum: selfController.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false
+                    isMonoforum: selfController.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false,
+                    threadId: selfController.chatLocation.threadId,
+                    replyToMessageId: selfController.presentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel,
+                    allowsTextSequences: selfController.presentationInterfaceState.subject == nil && selfController.presentationInterfaceState.currentSendAsPeerId == nil
                 )),
                 hasEntityKeyboard: hasEntityKeyboard,
                 gesture: gesture,

@@ -117,7 +117,7 @@ final class EliteToolsController: EliteListController {
              .action(self.l("Аватарки", "Avatars"), "", { [weak self] in guard let self else { return }; self.push(EliteAvatarController(context: self.context)) })],
             [.header(self.l("История сообщений", "Message history")),
              .toggle(self.l("Сохранять историю правок", "Save edit history"), self.archive.saveEdits, { [weak self] in self?.updateArchive(edits: true, value: $0) }),
-             .toggle(self.l("Сохранять удалённый текст", "Save deleted text"), self.archive.saveDeleted, { [weak self] in self?.updateArchive(edits: false, value: $0) }),
+             .toggle(self.l("Сохранять удалённые сообщения", "Save deleted messages"), self.archive.saveDeleted, { [weak self] in self?.updateArchive(edits: false, value: $0) }),
              .action(self.l("Архив сообщений", "Message archive"), "", { [weak self] in guard let self else { return }; self.push(EliteArchiveController(context: self.context)) })],
             [.header(self.l("Фильтры сообщений", "Message filters")),
              .toggle(self.l("Фильтровать входящие сообщения", "Filter incoming messages"), settings.filterEnabled, { settings.filterEnabled = $0 }),
@@ -214,13 +214,10 @@ final class EliteArchiveController: EliteListController {
             result.append(records.map { record in
                 let kind = record.kind == .edited ? self.l("До правки", "Before edit") : self.l("Удалено", "Deleted")
                 let date = DateFormatter.localizedString(from: Date(timeIntervalSince1970: TimeInterval(record.capturedAt)), dateStyle: .short, timeStyle: .short)
-                return .action(String(record.text.prefix(350)), "\(kind) · \(record.chat) · \(record.author)\n\(date)", { [weak self] in
+                return .action(record.text.isEmpty ? self.l("Вложение", "Attachment") : String(record.text.prefix(350)), "\(kind) · \(record.chat) · \(record.author)\n\(date)", { [weak self] in
                     guard let self else { return }
-                    let context = self.context
-                    self.push(EliteTextEditor(context: context, title: record.chat, text: record.text, button: self.l("Копировать", "Copy"), editable: false, submit: { text, editor in
-                        UIPasteboard.general.string = text
-                        eliteAlert(editor, context: context, title: eliteText(context, "Скопировано", "Copied"), text: "")
-                    }))
+                    let peerId = EnginePeer.Id(record.peerId)
+                    self.push(eliteMessageHistoryController(context: self.context, peerId: peerId, messageId: record.kind == .edited ? EngineMessage.Id(peerId: peerId, namespace: record.namespace, id: record.messageId) : nil, threadId: record.threadId))
                 })
             })
         }

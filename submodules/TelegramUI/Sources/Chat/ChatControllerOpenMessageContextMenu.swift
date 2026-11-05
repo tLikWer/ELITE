@@ -55,8 +55,9 @@ extension ChatControllerImpl {
                 peerMessageAllowedReactions(context: self.context, message: topMessage, ignoreDefault: canBypassReactionRestrictions),
                 peerMessageSelectedReactions(context: self.context, message: EngineMessage(topMessage)),
                 topMessageReactions(context: self.context, message: topMessage, subPeerId: self.chatLocation.threadId.flatMap(EnginePeer.Id.init), ignoreDefault: canBypassReactionRestrictions),
-                ApplicationSpecificNotice.getChatTextSelectionTips(accountManager: self.context.sharedContext.accountManager)
-            ).startStandalone(next: { [weak self] peer, actions, allowedReactionsAndStars, selectedReactions, topReactions, chatTextSelectionTips in
+                ApplicationSpecificNotice.getChatTextSelectionTips(accountManager: self.context.sharedContext.accountManager),
+                self.context.engine.messages.eliteMessageHistory(peerId: topMessage.id.peerId, messageId: topMessage.id) |> take(1)
+            ).startStandalone(next: { [weak self] peer, actions, allowedReactionsAndStars, selectedReactions, topReactions, chatTextSelectionTips, eliteHistory in
                 guard let self else {
                     return
                 }
@@ -91,19 +92,14 @@ extension ChatControllerImpl {
                             })
                         })), at: 0)
                     }
-                    eliteItems.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Инструменты Elite", "Elite tools"), icon: { _ in nil }, action: { [weak self] _, finish in
-                        finish(.default)
-                        Queue.mainQueue().after(0.3) {
-                            guard let self else { return }
-                            self.push(eliteToolsController(context: self.context, peerId: self.chatLocation.peerId, threadId: self.chatLocation.threadId))
-                        }
-                    })))
-                    if !self.presentationInterfaceState.copyProtectionEnabled && !self.presentationInterfaceState.myCopyProtectionEnabled {
-                        eliteItems.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Экспорт сообщений", "Export messages"), icon: { _ in nil }, action: { [weak self] _, finish in
+                    if !eliteHistory.isEmpty {
+                        eliteItems.append(.action(ContextMenuActionItem(text: eliteText(self.context, "История изменений", "Edit History"), icon: { theme in
+                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, finish in
                             finish(.default)
                             Queue.mainQueue().after(0.3) {
                                 guard let self else { return }
-                                self.push(eliteMessageExportController(context: self.context, ids: updatedMessages.map { $0.id }))
+                                self.push(eliteMessageHistoryController(context: self.context, peerId: topMessage.id.peerId, messageId: topMessage.id))
                             }
                         })))
                     }

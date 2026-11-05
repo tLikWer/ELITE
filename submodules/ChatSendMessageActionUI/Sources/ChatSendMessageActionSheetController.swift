@@ -25,6 +25,9 @@ public enum SendMessageActionSheetControllerParams {
         public let hasTimers: Bool
         public let sendPaidMessageStars: StarsAmount?
         public let isMonoforum: Bool
+        public let threadId: Int64?
+        public let replyToMessageId: EngineMessageReplySubject?
+        public let allowsTextSequences: Bool
         
         public init(
             isScheduledMessages: Bool,
@@ -38,7 +41,10 @@ public enum SendMessageActionSheetControllerParams {
             currentPrice: Int64?,
             hasTimers: Bool,
             sendPaidMessageStars: StarsAmount?,
-            isMonoforum: Bool
+            isMonoforum: Bool,
+            threadId: Int64? = nil,
+            replyToMessageId: EngineMessageReplySubject? = nil,
+            allowsTextSequences: Bool = false
         ) {
             self.isScheduledMessages = isScheduledMessages
             self.mediaPreview = mediaPreview
@@ -52,6 +58,9 @@ public enum SendMessageActionSheetControllerParams {
             self.hasTimers = hasTimers
             self.sendPaidMessageStars = sendPaidMessageStars
             self.isMonoforum = isMonoforum
+            self.threadId = threadId
+            self.replyToMessageId = replyToMessageId
+            self.allowsTextSequences = allowsTextSequences
         }
     }
     

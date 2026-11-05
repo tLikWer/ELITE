@@ -6105,6 +6105,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                                 self.push(eliteToolsController(context: self.context, peerId: self.chatLocation.peerId, threadId: self.chatLocation.threadId))
                             }
                         })))
+                        items.append(.action(ContextMenuActionItem(text: eliteText(context, "Удалённые сообщения", "Deleted Messages"), icon: { theme in
+                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, finish in
+                            finish(.default)
+                            Queue.mainQueue().after(0.3) {
+                                guard let self else { return }
+                                self.push(eliteMessageHistoryController(context: self.context, peerId: peer.id, threadId: self.chatLocation.threadId))
+                            }
+                        })))
                         let openText = strongSelf.presentationData.strings.Conversation_ContextMenuOpenProfile
                         items.append(.action(ContextMenuActionItem(text: openText, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.actionSheet.primaryTextColor)
@@ -6160,6 +6169,15 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         
                         var items: [ContextMenuItem] = []
                         
+                        items.append(.action(ContextMenuActionItem(text: eliteText(context, "Удалённые сообщения", "Deleted Messages"), icon: { theme in
+                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, finish in
+                            finish(.default)
+                            Queue.mainQueue().after(0.3) {
+                                guard let self else { return }
+                                self.push(eliteMessageHistoryController(context: self.context, peerId: peerId, threadId: threadId))
+                            }
+                        })))
                         var isMuted = false
                         switch threadData.notificationSettings.muteState {
                         case .muted:

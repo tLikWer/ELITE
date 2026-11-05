@@ -75,6 +75,12 @@ def main():
         test_archive_postbox(out)
         subprocess.run([
             "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
+            str(CORE / "Settings/EliteTextSequence.swift"),
+            str(ROOT / "ci/tests/EliteTextSequenceTests.swift"), "-o", str(out / "EliteTextSequenceTests"),
+        ], check=True)
+        subprocess.run([str(out / "EliteTextSequenceTests")], check=True, timeout=30)
+        subprocess.run([
+            "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
             str(CORE / "Settings/EliteAvatarStyle.swift"), str(CORE / "Settings/EliteReplyQueueState.swift"),
             str(ROOT / "ci/tests/EliteLocalOptionsTests.swift"), "-o", str(out / "EliteLocalOptionsTests"),
         ], check=True)
@@ -116,6 +122,8 @@ def main():
             ROOT / 'submodules/AvatarNode/Sources/EliteAvatarImage.swift',
             ROOT / 'submodules/AvatarNode/Sources/PeerAvatar.swift',
             ROOT / 'submodules/ChatSendMessageActionUI/Sources/ChatSendMessageContextScreen.swift',
+            ROOT / 'submodules/ChatSendMessageActionUI/Sources/ChatSendMessageActionSheetController.swift',
+            ROOT / 'submodules/ChatSendMessageActionUI/Sources/EliteTextSequenceController.swift',
             ROOT / 'submodules/EliteTools/Sources/EliteAvatarController.swift',
             ROOT / 'submodules/EliteTools/Sources/EliteListController.swift',
             ROOT / 'submodules/EliteTools/Sources/EliteMessageExportController.swift',

@@ -11,16 +11,21 @@ public struct EliteArchivedMessage: Codable, Equatable {
     public let author: String
     public let text: String
     public let kind: Kind
+    public let authorId: Int64?
+    public let threadId: Int64?
+    public let snapshot: Data?
 
-    public init(peerId: Int64, namespace: Int32, messageId: Int32, sentAt: Int32, capturedAt: Int32, chat: String, author: String, text: String, kind: Kind) {
+    public init(peerId: Int64, namespace: Int32, messageId: Int32, sentAt: Int32, capturedAt: Int32, chat: String, author: String, text: String, kind: Kind, authorId: Int64? = nil, threadId: Int64? = nil, snapshot: Data? = nil) {
         self.peerId = peerId; self.namespace = namespace; self.messageId = messageId
         self.sentAt = sentAt; self.capturedAt = capturedAt
         self.chat = String(chat.prefix(256)); self.author = String(author.prefix(256))
         self.text = String(text.prefix(16_384)); self.kind = kind
+        self.authorId = authorId; self.threadId = threadId
+        self.snapshot = snapshot.flatMap { $0.count <= 2 * 1024 * 1024 ? $0 : nil }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case peerId, namespace, messageId, sentAt, capturedAt, chat, author, text, kind
+        case peerId, namespace, messageId, sentAt, capturedAt, chat, author, text, kind, authorId, threadId, snapshot
     }
 
     public init(from decoder: Decoder) throws {
@@ -37,7 +42,10 @@ public struct EliteArchivedMessage: Codable, Equatable {
             capturedAt: try container.decode(Int32.self, forKey: .capturedAt),
             chat: try container.decode(String.self, forKey: .chat),
             author: try container.decode(String.self, forKey: .author),
-            text: try container.decode(String.self, forKey: .text), kind: kind
+            text: try container.decode(String.self, forKey: .text), kind: kind,
+            authorId: try container.decodeIfPresent(Int64.self, forKey: .authorId),
+            threadId: try container.decodeIfPresent(Int64.self, forKey: .threadId),
+            snapshot: try container.decodeIfPresent(Data.self, forKey: .snapshot)
         )
     }
 
@@ -55,6 +63,9 @@ public struct EliteArchivedMessage: Codable, Equatable {
         // containers. Synthesized Codable for a raw-value enum uses that path.
         // Encode the primitive String through the keyed container instead.
         try container.encode(self.kind.rawValue, forKey: .kind)
+        try container.encodeIfPresent(self.authorId, forKey: .authorId)
+        try container.encodeIfPresent(self.threadId, forKey: .threadId)
+        try container.encodeIfPresent(self.snapshot, forKey: .snapshot)
     }
 }
 
@@ -67,16 +78,16 @@ public struct EliteMessageArchive: Codable, Equatable {
 
     @discardableResult
     public mutating func append(_ record: EliteArchivedMessage) -> Bool {
-        guard !record.text.isEmpty, (record.kind == .edited ? self.saveEdits : self.saveDeleted) else { return false }
+        guard (!record.text.isEmpty || record.snapshot != nil), (record.kind == .edited ? self.saveEdits : self.saveDeleted) else { return false }
         // Duplicate delivery of the same server update must not duplicate a revision.
         if let last = self.records.last(where: { $0.peerId == record.peerId && $0.namespace == record.namespace && $0.messageId == record.messageId }),
-            last.text == record.text && last.kind == record.kind { return false }
+            last.text == record.text && last.snapshot == record.snapshot && last.kind == record.kind { return false }
         self.records.append(record)
-        var bytes = self.records.reduce(0) { $0 + $1.text.utf8.count + $1.author.utf8.count + $1.chat.utf8.count + 128 }
+        var bytes = self.records.reduce(0) { $0 + $1.text.utf8.count + $1.author.utf8.count + $1.chat.utf8.count + ($1.snapshot?.count ?? 0) + 128 }
         var removeCount = 0
         while self.records.count - removeCount > 2_000 || bytes > 4 * 1024 * 1024 {
             let old = self.records[removeCount]
-            bytes -= old.text.utf8.count + old.author.utf8.count + old.chat.utf8.count + 128
+            bytes -= old.text.utf8.count + old.author.utf8.count + old.chat.utf8.count + (old.snapshot?.count ?? 0) + 128
             removeCount += 1
         }
         if removeCount > 0 { self.records.removeFirst(removeCount) }

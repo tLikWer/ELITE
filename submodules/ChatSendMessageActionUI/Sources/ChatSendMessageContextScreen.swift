@@ -590,14 +590,20 @@ final class ChatSendMessageContextScreenComponent: Component {
                         )))
                     }
 
-                    if sendMessage.canSendWhenOnline && canSchedule {
+                    if canSchedule, let peerId = component.peerId, peerId.namespace == Namespaces.Peer.CloudUser, peerId != component.context.account.peerId, peerId.id._internalGetInt64Value() != 777000 {
                         items.append(.action(ContextMenuActionItem(
                             id: AnyHashable("whenOnline"),
                             text: environment.strings.Conversation_SendMessage_SendWhenOnline,
+                            textLayout: sendMessage.canSendWhenOnline ? .singleLine : .secondLineWithValue(environment.strings.baseLanguageCode.hasPrefix("ru") ? "Недоступно для текущего статуса" : "Unavailable for the current status"),
                             icon: { theme in
                                 return generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Menu/WhenOnlineIcon"), color: theme.contextMenu.primaryColor)
                             }, action: { [weak self] _, _ in
                                 guard let self, let component = self.component else {
+                                    return
+                                }
+                                guard sendMessage.canSendWhenOnline else {
+                                    let data = component.context.sharedContext.currentPresentationData.with { $0 }
+                                    self.environment?.controller()?.present(standardTextAlertController(theme: AlertControllerTheme(presentationData: data), title: nil, text: data.strings.baseLanguageCode.hasPrefix("ru") ? "Telegram разрешает отправку «Когда онлайн», когда доступно точное время последнего посещения и собеседник сейчас не в сети." : "Telegram allows When Online delivery when an exact last-seen time is available and the recipient is currently offline.", actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root))
                                     return
                                 }
                                 self.animateOutToEmpty = true
@@ -609,6 +615,20 @@ final class ChatSendMessageContextScreenComponent: Component {
                                 
                                 component.sendMessage(.whenOnline, sendParameters)
                                 self.environment?.controller()?.dismiss()
+                            }
+                        )))
+                    }
+                }
+                if canSchedule, sendMessage.allowsTextSequences, let peerId = component.peerId, sendMessage.mediaPreview == nil, !sendMessage.attachment, sendMessage.forwardMessageIds.isEmpty, component.richTextPreview == nil, !textString.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    for animation in [false, true] {
+                        items.append(.action(ContextMenuActionItem(
+                            id: AnyHashable(animation ? "eliteAnimation" : "eliteRepeat"),
+                            text: animation ? (environment.strings.baseLanguageCode.hasPrefix("ru") ? "Анимация" : "Animation") : "Spam",
+                            icon: { theme in generateTintedImage(image: UIImage(bundleImageName: animation ? "Chat/Context Menu/Edit" : "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor) },
+                            action: { [weak self] _, _ in
+                                guard let self, let component = self.component, let presenter = self.environment?.controller() else { return }
+                                let controller = EliteTextSequenceController(context: component.context, peerId: peerId, threadId: sendMessage.threadId, replyToMessageId: sendMessage.replyToMessageId, text: textString.string, entities: generateChatInputTextEntities(textString), animation: animation)
+                                presenter.present(controller, in: .window(.root))
                             }
                         )))
                     }

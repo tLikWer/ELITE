@@ -4676,7 +4676,7 @@ func replayFinalState(
                     invalidateGroupStats.insert(Namespaces.PeerGroup.archive)
                 }
             case let .EditMessage(id, message):
-                if let previous = transaction.getMessage(id), previous.text != message.text {
+                if let previous = transaction.getMessage(id), eliteMessageContentWasEdited(previous, message) {
                     eliteCaptureMessage(previous, kind: .edited, transaction: transaction, archive: &eliteArchive)
                 }
                 var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
