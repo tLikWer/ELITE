@@ -288,6 +288,20 @@ final class ChatSendMessageContextScreenComponent: Component {
             }
         }
         
+        private func openScreenFromMenu(_ screen: ViewController) {
+            guard case .animatedIn = self.presentationAnimationState,
+                  let component = self.component, let menu = self.environment?.controller() else {
+                return
+            }
+            // On iPhone this menu lives in the global overlay, above .window(.root).
+            // Use the owning chat's navigation callback (also used by the price
+            // editor), only after the overlay has actually finished dismissing.
+            let openScreen = component.openPremiumPaywall
+            menu.dismiss(completion: {
+                openScreen(screen)
+            })
+        }
+
         private func requestUpdateOverlayWantsToBeBelowKeyboard(transition: ContainedViewLayoutTransition) {
             guard let controller = self.environment?.controller() as? ChatSendMessageContextScreen else {
                 return
@@ -603,7 +617,7 @@ final class ChatSendMessageContextScreenComponent: Component {
                                 }
                                 guard sendMessage.canSendWhenOnline else {
                                     let data = component.context.sharedContext.currentPresentationData.with { $0 }
-                                    self.environment?.controller()?.present(standardTextAlertController(theme: AlertControllerTheme(presentationData: data), title: nil, text: data.strings.baseLanguageCode.hasPrefix("ru") ? "Telegram разрешает отправку «Когда онлайн», когда доступно точное время последнего посещения и собеседник сейчас не в сети." : "Telegram allows When Online delivery when an exact last-seen time is available and the recipient is currently offline.", actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root))
+                                    self.environment?.controller()?.present(standardTextAlertController(theme: AlertControllerTheme(presentationData: data), title: nil, text: data.strings.baseLanguageCode.hasPrefix("ru") ? "Telegram разрешает отправку «Когда онлайн», когда доступно точное время последнего посещения и собеседник сейчас не в сети." : "Telegram allows When Online delivery when an exact last-seen time is available and the recipient is currently offline.", actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .current)
                                     return
                                 }
                                 self.animateOutToEmpty = true
@@ -626,9 +640,9 @@ final class ChatSendMessageContextScreenComponent: Component {
                             text: animation ? (environment.strings.baseLanguageCode.hasPrefix("ru") ? "Анимация" : "Animation") : "Spam",
                             icon: { theme in generateTintedImage(image: UIImage(bundleImageName: animation ? "Chat/Context Menu/Edit" : "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor) },
                             action: { [weak self] _, _ in
-                                guard let self, let component = self.component, let presenter = self.environment?.controller() else { return }
+                                guard let self, let component = self.component else { return }
                                 let controller = EliteTextSequenceController(context: component.context, peerId: peerId, threadId: sendMessage.threadId, replyToMessageId: sendMessage.replyToMessageId, text: textString.string, entities: generateChatInputTextEntities(textString), animation: animation)
-                                presenter.present(controller, in: .window(.root))
+                                self.openScreenFromMenu(controller)
                             }
                         )))
                     }

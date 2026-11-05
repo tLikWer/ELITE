@@ -1,5 +1,13 @@
 # Verification record — 2026-10-26
 
+## Follow-up — send-menu buttons hidden behind the global overlay
+
+The user reported Spam/Animation buttons appeared unresponsive on device. Source tracing found that the text composer presents its send menu in the global overlay on ordinary iPhone layouts, while the new actions presented their controllers at `.window(.root)` and left that overlay open. The overlay blocks background interaction, so the new screen could remain underneath it. The menu's own action dispatcher accepts a nil ContextController; changing that intentional upstream behavior is not the fix.
+
+Spam/Animation now share a handoff that waits for the send menu's actual dismissal completion, then uses the owning chat's navigation callback. It snapshots the callback before dismissal and ignores repeat activation once dismissal begins. The unavailable-When-Online alert now uses the menu's `.current` presentation context, above the menu. After Reply and available When Online already send through their existing callbacks and dismiss the menu; those routes were retained.
+
+Regression checks cover the handoff ordering, absence of direct root presentation in the two sequence actions, the owning chat navigation callback, and the alert layer. All 84 portable Python tests, `ci/elite.py validate` and `git diff --check` passed. Native preflight explicitly returned NOT RUN (macOS/Xcode required). Device interaction, full iOS compilation and simulator frames remain unverified on Windows; expected visual acceptance is in TOOLS.md. No push, CI launch or publication.
+
 ## 2026-11-05 — Contextual history, deleted-message feed and text sequences
 
 Removed tools/export from the message hold menu; edit history is conditional on revisions of that exact peer/namespace/message ID. The header menu opens deleted messages for the current chat/topic. Both use Telegram's actual preview bubble items and standalone media opening, not text prefixed with a deletion marker. The archive now stores typed Postbox snapshots of media and content attributes, author ID and thread ID; legacy text entries retain their decoder compatibility. Capture detects formatting/media edits as well as text changes. Existing account, protected/secret/ephemeral-content boundaries remain. Snapshot bytes count toward the retention budget; unavailable media files cannot be reconstructed from metadata.

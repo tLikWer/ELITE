@@ -72,6 +72,28 @@ class EliteChatActionsTests(unittest.TestCase):
                 if arg.endswith(".swift"):
                     self.assertTrue(Path(arg).is_file(), arg)
 
+    def test_sequence_navigation_waits_for_global_menu_dismissal(self):
+        menu = (ROOT / "submodules/ChatSendMessageActionUI/Sources/ChatSendMessageContextScreen.swift").read_text(encoding="utf-8")
+        helper = menu.split("private func openScreenFromMenu(", 1)[1].split("private func requestUpdateOverlay", 1)[0]
+        self.assertIn("guard case .animatedIn = self.presentationAnimationState", helper)
+        self.assertIn("let openScreen = component.openPremiumPaywall", helper)
+        self.assertIn("menu.dismiss(completion: {\n                openScreen(screen)", helper)
+        self.assertNotIn(".after(", helper)
+        actions = menu.split("for animation in [false, true]", 1)[1].split("if canSchedule {", 1)[0]
+        self.assertIn("self.openScreenFromMenu(controller)", actions)
+        self.assertNotIn(".present(", actions)
+        host = (ROOT / "submodules/TelegramUI/Sources/Chat/ChatMessageDisplaySendMessageOptions.swift").read_text(encoding="utf-8")
+        # Both edit/send hosts must still navigate from the chat, not the menu.
+        for callback in host.split("openPremiumPaywall:")[1:]:
+            self.assertIn("selfController.push(c)", callback.split("reactionItems:", 1)[0])
+
+    def test_online_unavailable_alert_stays_above_the_menu(self):
+        menu = (ROOT / "submodules/ChatSendMessageActionUI/Sources/ChatSendMessageContextScreen.swift").read_text(encoding="utf-8")
+        unavailable = menu.split("guard sendMessage.canSendWhenOnline else {", 1)[1].split("self.animateOutToEmpty", 1)[0]
+        self.assertIn("standardTextAlertController", unavailable)
+        self.assertIn("in: .current)", unavailable)
+        self.assertNotIn(".window(.root)", unavailable)
+
 
 if __name__ == "__main__":
     unittest.main()
