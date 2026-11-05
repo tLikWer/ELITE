@@ -116,6 +116,8 @@ def main():
             ROOT / 'submodules/AvatarNode/Sources/PeerAvatar.swift',
             ROOT / 'submodules/ChatSendMessageActionUI/Sources/ChatSendMessageContextScreen.swift',
             ROOT / 'submodules/EliteTools/Sources/EliteAvatarController.swift',
+            ROOT / 'submodules/EliteTools/Sources/EliteListController.swift',
+            ROOT / 'submodules/EliteTools/Sources/EliteMessageExportController.swift',
             ROOT / 'submodules/EliteTools/Sources/EliteReplyQueueController.swift',
             ROOT / 'submodules/EliteTools/Sources/EliteToolsController.swift',
             ROOT / 'submodules/MediaPickerUI/Sources/MediaPickerScreen.swift',

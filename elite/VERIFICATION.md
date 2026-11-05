@@ -1,5 +1,15 @@
 # Verification record — 2026-10-26
 
+## 2026-11-05 — Avatar clipping/badge repair and native Elite settings
+
+Moved the local avatar image into AvatarNode.contentNode. ChatListItem's online marker remains a sibling above that container; PeerInfoAvatarTransformContainerNode already animates/clips the same container. The replacement now inherits that clipping and story scaling. Its original image request/cache state is invalidated and its drawn contents are cleared, so cutouts remain transparent and switching back can redraw even the same initials. No server/avatar data is changed.
+
+Replaced the Elite UIKit tables with Telegram ItemListController entries throughout the main settings, avatar settings/selection, archive, reply queue and export. Selection menus and alerts use Telegram's ActionSheetController and themed alert APIs. Editors and the existing Telegram color panel follow presentation themes. Removed the video-tools menu and its picker/converter UI; normal Telegram video attachments remain intact. Account-bound storage and engine operations are preserved.
+
+Local verification: 74 portable Python tests and 46 build-system tests passed, including avatar hierarchy/restoration and native-list wiring checks. `ci/elite.py validate` passed. These checks inspect sources and synthetic fixtures; their IPA-fixture output does not mean this version produced an IPA. Native `ci/test_elite_swift.py` explicitly returned NOT RUN on Windows. New Swift UI files were added to the macOS integration syntax preflight; real UIKit typechecking still requires the full Bazel Telegram/Telegram build.
+
+Visual acceptance is pending. Before recording, the expected paths are documented in TOOLS.md: online badge stays visible, the profile avatar stays clipped throughout expansion/collapse, story ring and image move together, replacement off restores originals, and native settings work in light/dark/custom themes, larger fonts and on iPad. No simulator video or timestamped frames could be captured on Windows. No push, CI launch or publication was performed.
+
 ## 2026-10-28 — Codemagic build 15 AvatarNode ownership fix
 
 Read the full expanded build and preflight logs in the owner's Chrome for build `6ae204a5206ce93970c6e066` (index 15, commit `a60ab5645653cc2cbded21a5dc262acd1b8e9800`, duration 49m44s). The full build log contains one compiler diagnostic: AvatarNode.swift:553, `AvatarNode.ContentNode` has no member `layoutEliteAvatar`. The build ran with `--keep_going`; dependent modules could not compile after AvatarNode failed. The artifact download was blocked by Chrome; the full log was available through the build page and inspected there.

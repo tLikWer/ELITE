@@ -311,7 +311,7 @@ public final class AvatarNode: ASDisplayNode {
         let style = settings.avatarStyle
         guard overrideImage == nil, let peer, style.applies(to: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil) else {
             self.eliteImageNode?.isHidden = true
-            self.contentNode.isHidden = false
+            self.contentNode.imageNode.isHidden = false
             return false
         }
         let imageNode: ImageNode
@@ -319,7 +319,9 @@ public final class AvatarNode: ASDisplayNode {
             imageNode = ImageNode(); imageNode.isUserInteractionEnabled = false
             imageNode.clipsToBounds = true; imageNode.displaysAsynchronously = false
             self.eliteImageNode = imageNode
-            self.addSubnode(imageNode)
+            // Keep the replacement inside the same clipping/scaling container as
+            // Telegram's image. Online/live badges are siblings above this container.
+            self.contentNode.addSubnode(imageNode)
         }
         var first = peer.debugDisplayTitle
         var last = ""
@@ -328,11 +330,11 @@ public final class AvatarNode: ASDisplayNode {
         self.eliteRenderedImage = image
         imageNode.setSignal(.single(image))
         // Resolve ready subscribers even when the peer never had a downloaded photo.
-        self.contentNode.setCustomLetters(peer.displayLetters)
+        self.contentNode.prepareEliteImage(letters: peer.displayLetters)
         self.contentNode.badgeView?.update(content: .image(image))
         self.eliteClip = clip
         self.eliteCutout = cutout
-        imageNode.isHidden = false; self.contentNode.isHidden = true
+        imageNode.isHidden = false
         self.layoutEliteAvatar(size: self.bounds.size)
         return true
     }
@@ -989,6 +991,22 @@ public final class AvatarNode: ASDisplayNode {
             }
         }
         
+        fileprivate func prepareEliteImage(letters: [String]) {
+            // Invalidate both original-image paths so disabling the replacement
+            // reloads the peer, even when its id and resource have not changed.
+            self.params = nil
+            self.loadDisposable.set(nil)
+            self.imageNode.setSignal(.single(nil))
+            self.setCustomLetters(letters)
+            // A later fallback to the same initials must redraw: its pixels are
+            // cleared below, even when the letters themselves did not change.
+            self.state = .empty
+            self.displaySuspended = true
+            self.contents = nil
+            self.imageNode.isHidden = true
+            self.editOverlayNode?.isHidden = true
+        }
+
         public func setCustomLetters(_ letters: [String], explicitColor: AvatarNodeColorOverride? = nil, icon: AvatarNodeExplicitIcon? = nil, cutoutRect: CGRect? = nil) {
             var explicitIndex: Int?
             if let explicitColor = explicitColor {
@@ -1464,7 +1482,8 @@ public final class AvatarNode: ASDisplayNode {
     public func setCustomLetters(_ letters: [String], explicitColor: AvatarNodeColorOverride? = nil, icon: AvatarNodeExplicitIcon? = nil) {
         self.eliteRefresh = nil
         self.eliteImageNode?.isHidden = true
-        self.contentNode.isHidden = false
+        self.contentNode.imageNode.isHidden = false
+        self.contentNode.displaySuspended = false
         self.contentNode.setCustomLetters(letters, explicitColor: explicitColor, icon: icon)
     }
     

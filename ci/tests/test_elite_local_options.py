@@ -39,6 +39,31 @@ def avatar_resize_contract(source):
 
 
 class EliteLocalOptionsWiringTests(unittest.TestCase):
+    def test_avatar_replacement_shares_profile_clip_and_stays_below_badges(self):
+        source = (REPO / "submodules/AvatarNode/Sources/AvatarNode.swift").read_text(encoding="utf-8")
+        replacement = source.split("private func updateEliteAvatar(", 1)[1].split("private func layoutEliteAvatar", 1)[0]
+        self.assertIn("self.contentNode.addSubnode(imageNode)", replacement)
+        self.assertNotIn("self.addSubnode(imageNode)", replacement)
+        self.assertNotIn("self.contentNode.isHidden = true", source)
+        profile = (REPO / "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoAvatarTransformContainerNode.swift").read_text(encoding="utf-8")
+        self.assertIn("self.avatarNode.contentNode.layer.cornerRadius = avatarCornerRadius", profile)
+        chat = (REPO / "submodules/ChatListUI/Sources/Node/ChatListItem.swift").read_text(encoding="utf-8")
+        self.assertIn("self.avatarNode.addSubnode(self.onlineNode)", chat)
+        prepare = source.split("fileprivate func prepareEliteImage(", 1)[1].split("public func setCustomLetters", 1)[0]
+        for required in ("self.params = nil", "self.state = .empty", "self.loadDisposable.set(nil)", "self.imageNode.setSignal(.single(nil))", "self.contents = nil"):
+            self.assertIn(required, prepare)
+
+    def test_tools_use_native_lists_and_no_video_tool_entry(self):
+        sources = REPO / "submodules/EliteTools/Sources"
+        for path in sources.glob("*.swift"):
+            source = path.read_text(encoding="utf-8")
+            for removed in ("UITableView", "UIAlertController", "EliteMediaTool", "EliteMediaKind"):
+                self.assertNotIn(removed, source, str(path))
+        native = (sources / "EliteListController.swift").read_text(encoding="utf-8")
+        for item in ("ItemListSwitchItem", "ItemListDisclosureItem", "ItemListCheckboxItem", "ActionSheetController"):
+            self.assertIn(item, native)
+        self.assertIn('"//submodules/ItemListUI"', (REPO / "submodules/EliteTools/BUILD").read_text(encoding="utf-8"))
+
     def test_avatar_resize_belongs_to_overlay_owner(self):
         source = (REPO / "submodules/AvatarNode/Sources/AvatarNode.swift").read_text(encoding="utf-8")
         avatar_resize_contract(source)

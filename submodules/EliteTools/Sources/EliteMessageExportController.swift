@@ -4,13 +4,14 @@ import Display
 import AccountContext
 import TelegramCore
 import SwiftSignalKit
+import ItemListUI
 
 public func eliteMessageExportController(context: AccountContext, ids: [EngineMessage.Id]) -> ViewController {
     return EliteMessageExportController(context: context, ids: ids)
 }
 
 /// Text/caption cards, not screenshots of the original chat. Attachments are labelled, never fetched.
-final class EliteMessageExportController: EliteTableController {
+final class EliteMessageExportController: EliteListController {
     private let ids: [EngineMessage.Id]
     private var format = 0
     private var dark = false
@@ -22,50 +23,34 @@ final class EliteMessageExportController: EliteTableController {
     init(context: AccountContext, ids: [EngineMessage.Id]) {
         self.ids = ids
         super.init(context: context, title: eliteText(context, "Экспорт сообщений", "Export messages"))
-        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: self.l("Создать", "Create"), style: .done, target: self, action: #selector(createExport))
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit { self.request?.dispose(); self.cleanup() }
     private func cleanup() { if let directory = self.directory { try? FileManager.default.removeItem(at: directory) }; self.directory = nil }
-    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { return 5 }
-    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        switch indexPath.row {
-        case 0:
-            let cell = self.cell(self.l("Формат", "Format"), detail: ["PNG", "JPEG", "PDF", "TXT"][self.format]); cell.accessoryType = .disclosureIndicator; return cell
-        case 1, 2, 3:
-            let cell = self.cell([self.l("Тёмный фон", "Dark background"), self.l("Скрыть имена авторов", "Hide author names"), self.l("Показывать дату и время", "Show date and time")][indexPath.row - 1])
-            let control = UISwitch(); control.tag = indexPath.row
-            control.isOn = [self.dark, self.hideAuthors, self.showTime][indexPath.row - 1]
-            control.accessibilityLabel = cell.textLabel?.text
-            control.addTarget(self, action: #selector(change(_:)), for: .valueChanged); cell.accessoryView = control; return cell
-        default: return self.cell(self.l("Тексты и подписи, до 100 сообщений", "Text and captions, up to 100 messages"), detail: self.l("Вложения обозначаются подписью. Длинная переписка разбивается на страницы. Скрытие имён не меняет сам текст.", "Attachments are labelled. Long conversations are paginated. Hiding author names does not redact message text."))
-        }
+    override func navigationAction() -> ItemListNavigationButton? {
+        ItemListNavigationButton(content: .text(self.l("Создать", "Create")), style: .bold, enabled: !self.working, action: { [weak self] in self?.createExport() })
     }
-    @objc private func change(_ control: UISwitch) {
-        switch control.tag { case 1: self.dark = control.isOn; case 2: self.hideAuthors = control.isOn; default: self.showTime = control.isOn }
-    }
-    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        super.tableView(tableView, didSelectRowAt: indexPath)
-        if let control = tableView.cellForRow(at: indexPath)?.accessoryView as? UISwitch { control.setOn(!control.isOn, animated: true); self.change(control) }
-        if indexPath.row == 0 {
-            let sheet = UIAlertController(title: self.l("Формат", "Format"), message: nil, preferredStyle: .alert)
-            for (index, title) in ["PNG", "JPEG", "PDF", "TXT"].enumerated() {
-                sheet.addAction(UIAlertAction(title: title, style: .default, handler: { [weak self] _ in self?.format = index; self?.table.reloadData() }))
-            }
-            sheet.addAction(UIAlertAction(title: self.l("Отмена", "Cancel"), style: .cancel)); self.present(sheet, animated: true)
-        }
+    override func sections() -> [[EliteRow]] {
+        [[.action(self.l("Формат", "Format"), ["PNG", "JPEG", "PDF", "TXT"][self.format], { [weak self] in
+            guard let self else { return }
+            self.choices(self.l("Формат", "Format"), labels: ["PNG", "JPEG", "PDF", "TXT"]) { [weak self] index in self?.format = index; self?.reloadEntries() }
+        })], [
+            .toggle(self.l("Тёмный фон", "Dark background"), self.dark, { [weak self] in self?.dark = $0 }),
+            .toggle(self.l("Скрыть имена авторов", "Hide author names"), self.hideAuthors, { [weak self] in self?.hideAuthors = $0 }),
+            .toggle(self.l("Показывать дату и время", "Show date and time"), self.showTime, { [weak self] in self?.showTime = $0 }),
+            .info(self.l("Тексты и подписи, до 100 сообщений. Вложения обозначаются подписью. Длинная переписка разбивается на страницы.", "Text and captions, up to 100 messages. Attachments are labelled. Long conversations are paginated."))]]
     }
     @objc private func createExport() {
         guard !self.working else { return }
-        self.working = true; self.navigationItem.rightBarButtonItem?.isEnabled = false
+        self.working = true; self.reloadEntries()
         self.request = (self.context.engine.messages.eliteExportMessages(ids: self.ids) |> deliverOnMainQueue).start(next: { [weak self] messages in
             guard let self else { return }
-            defer { self.working = false; self.navigationItem.rightBarButtonItem?.isEnabled = true }
+            defer { self.working = false; self.reloadEntries() }
             guard let messages else {
-                eliteAlert(self, title: self.l("Экспорт недоступен", "Export unavailable"), text: self.l("Выберите до 100 обычных сообщений без защиты копирования и таймера удаления.", "Select up to 100 ordinary messages without copy protection or a deletion timer.")); return
+                eliteAlert(self, context: self.context, title: self.l("Экспорт недоступен", "Export unavailable"), text: self.l("Выберите до 100 обычных сообщений без защиты копирования и таймера удаления.", "Select up to 100 ordinary messages without copy protection or a deletion timer.")); return
             }
             do { try self.render(messages) } catch {
-                self.cleanup(); eliteAlert(self, title: self.l("Не удалось создать файл", "Could not create file"), text: error.localizedDescription)
+                self.cleanup(); eliteAlert(self, context: self.context, title: self.l("Не удалось создать файл", "Could not create file"), text: error.localizedDescription)
             }
         })
     }
