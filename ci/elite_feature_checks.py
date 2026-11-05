@@ -27,6 +27,7 @@ REVIEWED_CALLS = {
     "TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift": 6,
     "TelegramEngine/Messages/MarkAllChatsAsRead.swift": 2,
     "TelegramEngine/Messages/ReplyThreadHistory.swift": 2,
+    "TelegramEngine/Messages/EliteReadMessage.swift": 5,
 }
 
 
@@ -68,12 +69,26 @@ def validate(root=ROOT):
         require(source.count("protectedMethods: EliteReadReceiptSettings.protectedMethods") == 2,
                 f"Activity suppression missing in transport: {file}")
         require("EliteReadReceiptSettings.shouldSuppress" not in source and
-                source.count("eliteSettings.shouldSuppress(method: data.0.name)") >= 4,
+                source.count("eliteSettings.shouldSuppress(method: data.0.name") >= 4,
                 f"Transport must use its own account policy: {file}")
     network = read(CORE / "Network/Network.swift")
     require("EliteReadReceiptSettings(accountId: accountId.int64)" in network and
             "MultiplexedRequestManager(eliteSettings: self.eliteSettings," in network,
             "Network and workers must share the stable account record identity")
+    require("eliteExplicitHistoryRead: Bool = false" in network and
+            network.count("explicitHistoryRead: eliteExplicitHistoryRead") == 2,
+            "Manual history permission must be opt-in and checked at both transport guards")
+    explicit_policy = policy.split("static let explicitHistoryMethods", 1)[1].split("func shouldSuppress", 1)[0]
+    require(set(re.findall(r'"((?:messages|channels)\.read\w+)"', explicit_policy)) == {
+        "messages.readHistory", "channels.readHistory", "messages.readDiscussion",
+        "messages.readSavedHistory", "messages.readEncryptedHistory"
+    }, "Manual read permission must not release content/listen receipts or unrelated activity")
+    manual = read(CORE / "TelegramEngine/Messages/EliteReadMessage.swift")
+    require(manual.count("eliteExplicitHistoryRead: explicit") == 5 and
+            "getPeerReadStates" not in manual and "maxIncomingReadId" not in manual and
+            manual.count("maxId: id.id") == 3 and "readMaxId: id.id" in manual and "maxDate: message.timestamp" in manual and
+            "peerKeepsReadState(peer)" in manual and "message.flags.contains(.Incoming)" in manual,
+            "Explicit reads must resolve the incoming message and send only its boundary")
     sync = read(CORE / "State/SynchronizePeerReadState.swift")
     require("if !keepsReadState || network.eliteSettings.isEnabled" in sync, "Suppressed read pushes must retire using their own account without server validation loops")
     secret = read(CORE / "State/ManagedSecretChatOutgoingOperations.swift")

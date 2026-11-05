@@ -553,6 +553,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     
     private let historyDisposable = MetaDisposable()
     private let readHistoryDisposable = MetaDisposable()
+    private let eliteReadHistoryDisposable = MetaDisposable()
     
     private var dequeuedInitialTransitionOnLayout = false
     private var enqueuedHistoryViewTransitions: [ChatHistoryListViewTransition] = []
@@ -1427,6 +1428,7 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     deinit {
         self.historyDisposable.dispose()
         self.readHistoryDisposable.dispose()
+        self.eliteReadHistoryDisposable.dispose()
         self.interactiveReadActionDisposable?.dispose()
         self.interactiveReadReactionsDisposable?.dispose()
         self.canReadHistoryDisposable?.dispose()
@@ -2703,32 +2705,24 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
     }
     
     private func beginReadHistoryManagement() {
-        let previousMaxIncomingMessageIndexByNamespace = Atomic<[MessageId.Namespace: MessageIndex]>(value: [:])
-        let readHistory = combineLatest(self.maxVisibleIncomingMessageIndex.get(), self.canReadHistory.get(), self.holdsReadsForSender.get())
+        var visibleReads = EliteVisibleReadTracker<MessageId.Namespace, MessageIndex>()
+        let readHistory = combineLatest(self.maxVisibleIncomingMessageIndex.get(), self.canReadHistory.get(), self.holdsReadsForSender.get(), self.context.account.network.eliteSettings.readReceiptsSuppressedSignal)
         
-        self.readHistoryDisposable.set((readHistory |> deliverOnMainQueue).startStrict(next: { [weak self] messageIndex, canRead, holdsReadsForSender in
+        self.readHistoryDisposable.set((readHistory |> deliverOnMainQueue).startStrict(next: { [weak self] messageIndex, canRead, holdsReadsForSender, suppressed in
             guard let strongSelf = self else {
                 return
             }
-            if !canRead || holdsReadsForSender {
-                return
-            }
-            
-            var apply = false
-            let _ = previousMaxIncomingMessageIndexByNamespace.modify { dict in
-                let previousIndex = dict[messageIndex.id.namespace]
-                if previousIndex == nil || previousIndex! < messageIndex {
-                    apply = true
-                    var dict = dict
-                    dict[messageIndex.id.namespace] = messageIndex
-                    return dict
-                }
-                return dict
+            let apply = visibleReads.update(namespace: messageIndex.id.namespace, index: messageIndex, canRead: canRead && !holdsReadsForSender, suppressed: suppressed)
+            if suppressed || !canRead || holdsReadsForSender {
+                strongSelf.eliteReadHistoryDisposable.set(nil)
             }
             if apply {
                 switch strongSelf.chatLocation {
                 case .peer, .replyThread:
                     if !strongSelf.context.sharedContext.immediateExperimentalUISettings.skipReadHistory && !strongSelf.context.account.isSupportUser {
+                        if !suppressed {
+                            strongSelf.eliteReadHistoryDisposable.set(strongSelf.context.engine.messages.eliteSynchronizeVisibleRead(id: messageIndex.id, threadId: strongSelf.chatLocation.threadId).start())
+                        }
                         strongSelf.context.applyMaxReadIndex(for: strongSelf.chatLocation, contextHolder: strongSelf.chatLocationContextHolder, messageIndex: messageIndex)
                     }
                 case .customChatContents:

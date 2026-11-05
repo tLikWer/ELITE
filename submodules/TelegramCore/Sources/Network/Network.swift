@@ -1424,14 +1424,14 @@ public final class Network: NSObject {
         }, isEnabled: { eliteSettings.shouldSuppress(method: data.0.name) }, protectedMethods: EliteReadReceiptSettings.protectedMethods)
     }
     
-    func request<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<T, MTRpcError> {
+    func request<T>(_ data: (FunctionDescription, Buffer, DeserializeFunctionResponse<T>), tag: NetworkRequestDependencyTag? = nil, automaticFloodWait: Bool = true, eliteExplicitHistoryRead: Bool = false, onFloodWaitError: ((String) -> Void)? = nil) -> Signal<T, MTRpcError> {
         let requestService = self.requestService
         let eliteSettings = self.eliteSettings
         return eliteReadReceiptGatedSignal(method: data.0.name, suppressedError: MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"), signal: Signal { [requestService] subscriber in
             // Reject locally before either network engine sees the request. A local
             // error lets operation managers retire their pending work without a
             // fabricated Telegram response or a queue that replays on toggle-off.
-            if eliteSettings.shouldSuppress(method: data.0.name) {
+            if eliteSettings.shouldSuppress(method: data.0.name, explicitHistoryRead: eliteExplicitHistoryRead) {
                 subscriber.putError(MTRpcError(errorCode: 406, errorDescription: "ELITE_READ_RECEIPT_SUPPRESSED"))
                 return EmptyDisposable
             }
@@ -1467,7 +1467,7 @@ public final class Network: NSObject {
             )
             
             return requestService.add(request)
-        }, isEnabled: { eliteSettings.shouldSuppress(method: data.0.name) }, protectedMethods: EliteReadReceiptSettings.protectedMethods)
+        }, isEnabled: { eliteSettings.shouldSuppress(method: data.0.name, explicitHistoryRead: eliteExplicitHistoryRead) }, protectedMethods: EliteReadReceiptSettings.protectedMethods)
     }
     
     func updateNetworkSpeedLimitedEventNotifyInterval(value: Double) {

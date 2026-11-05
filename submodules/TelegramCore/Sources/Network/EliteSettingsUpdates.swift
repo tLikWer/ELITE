@@ -2,6 +2,15 @@ import Foundation
 import SwiftSignalKit
 
 extension EliteReadReceiptSettings {
+    public var readReceiptsSuppressedSignal: Signal<Bool, NoError> {
+        return Signal { subscriber in
+            let emit = { subscriber.putNext(self.isEnabled) }
+            let observer = Self.observeChanges(emit)
+            emit()
+            return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
+        } |> distinctUntilChanged
+    }
+
     public var filterSignal: Signal<String, NoError> {
         return Signal { subscriber in
             let emit = { subscriber.putNext(self.filterEnabled ? self.filterWords : "") }

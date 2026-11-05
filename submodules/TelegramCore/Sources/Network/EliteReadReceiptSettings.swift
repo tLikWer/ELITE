@@ -147,7 +147,17 @@ public final class EliteReadReceiptSettings {
     static let activityMethods: Set<String> = ["messages.setTyping", "messages.setEncryptedTyping"]
     static let protectedMethods = receiptMethods.union(activityMethods)
 
-    func shouldSuppress(method: String) -> Bool {
+    // Only a deliberately selected history boundary may bypass suppression.
+    // Content/listen receipts, typing and all unrelated traffic remain guarded.
+    static let explicitHistoryMethods: Set<String> = [
+        "messages.readHistory", "channels.readHistory", "messages.readDiscussion",
+        "messages.readSavedHistory", "messages.readEncryptedHistory"
+    ]
+
+    func shouldSuppress(method: String, explicitHistoryRead: Bool = false) -> Bool {
+        if explicitHistoryRead && Self.explicitHistoryMethods.contains(method) {
+            return false
+        }
         return (Self.receiptMethods.contains(method) && self.isEnabled)
             || (Self.activityMethods.contains(method) && self.activityMode == .hidden)
     }

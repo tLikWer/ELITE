@@ -8,6 +8,20 @@ private func expect(_ value: @autoclosure () -> Bool, _ message: String) {
 @main
 struct EliteReadReceiptTests {
     static func main() {
+        var reads = EliteVisibleReadTracker<Int, Int>()
+        expect(reads.update(namespace: 0, index: 100, canRead: true, suppressed: true), "Initial local read applies")
+        expect(!reads.update(namespace: 0, index: 100, canRead: true, suppressed: true), "Duplicate local read is deduplicated")
+        expect(reads.update(namespace: 0, index: 100, canRead: true, suppressed: false), "Turning suppression off reapplies the same visible boundary")
+        expect(!reads.update(namespace: 0, index: 100, canRead: true, suppressed: false), "Duplicate repair is deduplicated")
+        expect(!reads.update(namespace: 0, index: 100, canRead: false, suppressed: false), "Background/held sender reads do not apply")
+        expect(reads.update(namespace: 0, index: 100, canRead: true, suppressed: false), "Returning to the chat repairs a previously cancelled read")
+        expect(reads.update(namespace: 0, index: 101, canRead: true, suppressed: false), "Scrolling forward advances")
+        expect(!reads.update(namespace: 0, index: 99, canRead: true, suppressed: false), "Scrolling backward does not duplicate RPCs")
+        expect(reads.update(namespace: 1, index: 1, canRead: true, suppressed: false), "Namespaces remain independent")
+        var reopened = EliteVisibleReadTracker<Int, Int>()
+        expect(reopened.update(namespace: 0, index: 100, canRead: true, suppressed: false), "Reopening repairs even an old-version local read")
+        print("PASS visible read transitions, foreground return, reopen and namespace isolation")
+
         let layerCases: [(SecretChatLayer, SecretChatSequenceBasedLayer?)] = [
             (.layer8, nil), (.layer46, .layer46), (.layer73, .layer73),
             (.layer101, .layer101), (.layer144, .layer144)
@@ -97,6 +111,30 @@ struct EliteReadReceiptTests {
         accountA.setNextDelivery(peerId: 123, mode: "normal")
 
         accountA.activityMode = .hidden
+        var receiptModes: [Bool] = []
+        let receiptModesSubscription = accountA.readReceiptsSuppressedSignal.start(next: { receiptModes.append($0) })
+        accountA.isEnabled = false
+        accountB.isEnabled = true
+        accountA.isEnabled = true
+        expect(receiptModes == [true, false, true], "Visible-read repair observes only its own account's suppression changes")
+        receiptModesSubscription.dispose()
+        for method in EliteReadReceiptSettings.receiptMethods {
+            expect(accountA.shouldSuppress(method: method), "Normal receipts remain blocked before a manual read")
+            expect(accountA.shouldSuppress(method: method, explicitHistoryRead: true) == !EliteReadReceiptSettings.explicitHistoryMethods.contains(method), "Only explicit history RPCs may bypass suppression")
+        }
+        expect(accountA.shouldSuppress(method: "messages.setTyping", explicitHistoryRead: true), "Manual reading cannot release hidden typing")
+        var manualStarts = 0
+        var automaticStarts = 0
+        let manualRead = eliteReadReceiptGatedSignal(method: "messages.readHistory", suppressedError: "blocked", signal: Signal<Int, String> { subscriber in
+            manualStarts += 1; subscriber.putNext(1); subscriber.putCompletion(); return EmptyDisposable
+        }, isEnabled: { accountA.shouldSuppress(method: "messages.readHistory", explicitHistoryRead: true) }).start()
+        let automaticRead = eliteReadReceiptGatedSignal(method: "messages.readHistory", suppressedError: "blocked", signal: Signal<Int, String> { _ in
+            automaticStarts += 1; return EmptyDisposable
+        }, isEnabled: { accountA.shouldSuppress(method: "messages.readHistory") }).start()
+        expect(manualStarts == 1 && automaticStarts == 0 && extensionA.isEnabled, "Explicit read starts once without opening an account-wide window for concurrent reads")
+        manualRead.dispose(); automaticRead.dispose()
+        accountB.isEnabled = false
+        print("PASS explicit history scope, concurrent automatic suppression and account-specific live mode changes")
         var activityStarts = 0
         let activityTransport = Signal<Int, String> { subscriber in
             activityStarts += 1

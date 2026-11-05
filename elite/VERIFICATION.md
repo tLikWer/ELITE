@@ -1,5 +1,13 @@
 # Verification record — 2026-10-26
 
+## 2026-11-05 — Re-read synchronization and explicit per-message history receipt
+
+The previous implementation advanced local read state and retired suppressed server operations. Re-reading the same index then hit both the view's monotonic index cache and the already-read local database. Added a production `EliteVisibleReadTracker` that resets its deduplication interval on suppression changes and foreground/held-read transitions. The visible read path sends a bounded history synchronization independently of the local cursor; it remains under the ordinary account transport gate and is disposed when reading is held/backgrounded or protection is enabled.
+
+Added an incoming-message context action with an explicit cumulative-boundary subtitle. Its engine method resolves the actual incoming message/peer, routes cloud history, topics, saved/monoforum threads and encrypted history separately, and rejects unavailable/mismatched scope. Only the five history RPCs accept a per-request explicit permission. There is no account-wide temporary toggle and no content/listen bypass. False/error responses are reported, and ordinary AffectedMessages pts updates go to AccountStateManager.
+
+77 portable tests passed, including opt-in transport, bounded target and no-content-bypass mutation checks. The production Postbox import/access audit passed. Added native Swift tests for the real visible-read tracker, per-account mode emissions and concurrent manual/automatic transport gating; these require macOS and have not run locally. Updated the macOS syntax preflight to include the engine and UI integration. No full iOS build, two-device read-state acceptance or UI frame recording is claimed. READ_RECEIPTS.md records the expected server/menu behavior and the remaining acceptance scenarios. No push, CI launch or publication.
+
 ## 2026-11-05 — Avatar clipping/badge repair and native Elite settings
 
 Moved the local avatar image into AvatarNode.contentNode. ChatListItem's online marker remains a sibling above that container; PeerInfoAvatarTransformContainerNode already animates/clips the same container. The replacement now inherits that clipping and story scaling. Its original image request/cache state is invalidated and its drawn contents are cleared, so cutouts remain transparent and switching back can redraw even the same initials. No server/avatar data is changed.

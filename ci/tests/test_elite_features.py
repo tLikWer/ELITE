@@ -40,7 +40,25 @@ class EliteFeatureAuditTests(unittest.TestCase):
         file.write_text(source.replace(old, new), encoding="utf-8")
 
     def test_current_schema_and_every_reviewed_call_are_covered(self):
-        self.assertEqual(self.result, {"receipt_methods": 10, "reviewed_receipt_calls": 25, "reviewed_files": 8})
+        self.assertEqual(self.result, {"receipt_methods": 10, "reviewed_receipt_calls": 30, "reviewed_files": 9})
+
+    def test_manual_read_cannot_become_transport_default(self):
+        root = self.fixture()
+        self.mutate(root, CORE / "Network/Network.swift", "eliteExplicitHistoryRead: Bool = false", "eliteExplicitHistoryRead: Bool = true")
+        with self.assertRaisesRegex(ValueError, "opt-in"):
+            validate(root)
+
+    def test_manual_read_cannot_advance_to_all_messages(self):
+        root = self.fixture()
+        self.mutate(root, CORE / "TelegramEngine/Messages/EliteReadMessage.swift", "readMaxId: id.id", "readMaxId: Int32.max")
+        with self.assertRaisesRegex(ValueError, "only its boundary"):
+            validate(root)
+
+    def test_manual_read_cannot_release_listen_receipts(self):
+        root = self.fixture()
+        self.mutate(root, POLICY, 'static let explicitHistoryMethods: Set<String> = [', 'static let explicitHistoryMethods: Set<String> = ["messages.readMessageContents",')
+        with self.assertRaisesRegex(ValueError, "must not release"):
+            validate(root)
 
     def test_missing_monoforum_method_fails_before_build(self):
         root = self.fixture()
@@ -100,7 +118,7 @@ class EliteFeatureAuditTests(unittest.TestCase):
              patch("builtins.print"):
             test_elite_swift.main()
         compile_command = next(args for args in calls if "-warnings-as-errors" in args)
-        for path in ["SyncCore/SyncCore_SecretChatLayer.swift", "State/EliteSecretChatReceiptPolicy.swift"]:
+        for path in ["SyncCore/SyncCore_SecretChatLayer.swift", "State/EliteSecretChatReceiptPolicy.swift", "Settings/EliteVisibleReadTracker.swift"]:
             self.assertIn(str(ROOT / CORE / path), compile_command)
             self.assertTrue((ROOT / CORE / path).is_file())
 
