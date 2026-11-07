@@ -2265,6 +2265,14 @@ public final class PendingMessageManager {
             }
         }
         
+        // Plain text sends can acknowledge with no result.messages at all.
+        // Keep correlation lookup consistent with applyUpdateMessage's raw ID path.
+        if case let .updateShortSentMessage(sent) = result, message.id.namespace == Namespaces.Message.Local,
+           let correlationId = (message.attributes.first(where: { $0 is OutgoingMessageInfoAttribute }) as? OutgoingMessageInfoAttribute)?.correlationId {
+            self.correlationIdToSentMessageId.with { value in
+                value.mapping[correlationId] = MessageId(peerId: message.id.peerId, namespace: Namespaces.Message.Cloud, id: sent.id)
+            }
+        }
         let queue = self.queue
         return applyUpdateMessage(postbox: postbox, stateManager: stateManager, message: message, cacheReferenceKey: content.cacheReferenceKey, result: result, accountPeerId: self.accountPeerId, pendingMessageEvent: { [weak self] pendingMessageDelivered in
             queue.async {

@@ -28,16 +28,40 @@ public enum EliteTextAnimationStyle: Int, CaseIterable {
         case .uncover:
             frames = positions.map { String(characters.prefix($0)) + String(repeating: "░", count: min(20, characters.count - $0)) }
         case .eraseAndType:
-            frames = positions.reversed().dropFirst().map { String(characters.prefix($0)) }
-            frames += positions.map { String(characters.prefix($0)) }
+            let reveal = positions.map { String(characters.prefix($0)) }
+            frames = reveal + Array(reveal.reversed().dropFirst()) + reveal
         }
         frames.append(text)
-        var previous = text // The first real send contains the complete draft.
-        return frames.filter { frame in
+        var previous: String?
+        frames = frames.filter { frame in
             guard !frame.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, frame != previous else { return false }
             previous = frame
             return true
         }
+        // Even a one-letter draft starts hidden; never reveal the entire draft
+        // in the initial send or its notification before the animation starts.
+        if frames.first == text {
+            if let first = characters.firstIndex(where: { !$0.isWhitespace }), first + 1 < characters.count {
+                frames.insert(String(characters.prefix(first + 1)), at: 0)
+            } else {
+                frames.insert(text == "▒" ? "░" : "▒", at: 0)
+            }
+        }
+        return frames
+    }
+}
+
+/// Requests stay ordered. If a request is slow, skip stale intermediate frames
+/// instead of adding a complete network round trip to every configured interval.
+public enum EliteTextSequenceTimeline {
+    public static func next(completedIndex: Int, frameCount: Int, elapsed: Double, intervalMilliseconds: Int) -> (index: Int, delay: Double)? {
+        guard completedIndex + 1 < frameCount else { return nil }
+        let interval = Double(max(0, intervalMilliseconds)) / 1000.0
+        guard interval > 0 else { return (completedIndex + 1, 0) }
+        let elapsed = elapsed.isFinite ? max(0, elapsed) : 0
+        let due = Int(min(Double(frameCount - 1), floor(elapsed / interval)))
+        let index = min(frameCount - 1, max(completedIndex + 1, due))
+        return (index, max(0, Double(index) * interval - elapsed))
     }
 }
 

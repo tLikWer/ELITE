@@ -32,21 +32,31 @@ class EliteChatActionsTests(unittest.TestCase):
         replay = (CORE / "State/AccountStateManagementUtils.swift").read_text(encoding="utf-8")
         self.assertIn("eliteMessageContentWasEdited(previous, message)", replay)
 
-    def test_sequence_keeps_account_topic_reply_and_waits_for_server(self):
+    def test_sequence_keeps_scope_and_only_animations_need_confirmed_id(self):
         source = (CORE / "TelegramEngine/Messages/EliteTextSequenceEngine.swift").read_text(encoding="utf-8")
-        for required in ["account: self.account, peerId: self.peerId", "threadId: self.threadId", "replyToMessageId: self.replyToMessageId", "synchronouslyLookupCorrelationId(correlationId: correlationId)", "transaction.getMessage(id)", "if committed", "self.sentId = id", "messageId: id, text: text, media: .keep", "sendPaidMessageStars == nil", "view.message?.flags.contains(.Failed)"]:
+        for required in ["account: self.account, peerId: self.peerId", "threadId: self.threadId", "replyToMessageId: self.replyToMessageId", "synchronouslyLookupCorrelationId(correlationId: correlationId)", "transaction.getMessage(id)", "self.sentId = id", "messageId: id, text: text, media: .keep", "sendPaidMessageStars == nil", "view.message?.flags.contains(.Failed)"]:
             self.assertIn(required, source)
-        edit = source.split("private func edit()", 1)[1]
+        edit = source.split("private func edit(index:", 1)[1]
         self.assertNotIn("enqueueMessages", edit)
         self.assertNotIn("automaticFloodWait: false", source)
         cancel = source.split("func cancel()", 1)[1].split("func start()", 1)[0]
-        for required in ["cancelled.swap(true)", "request.dispose()", "Namespaces.Message.Local", "pendingId.swap(nil)"]:
+        for required in ["cancelled.swap(true)", "request.dispose()", "Namespaces.Message.Local", "pendingIds.swap([:])", "completedNormally"]:
             self.assertIn(required, cancel)
+        send = source.split("private func send()", 1)[1].split("private func checkDelivery()", 1)[0]
+        self.assertIn("self.configuration.animation == nil && self.queuedCount < self.configuration.count", send)
+        self.assertIn("self.later(Double(self.configuration.intervalMilliseconds)", send)
+        self.assertIn("self.text : self.frames[0]", send)
+        delivery = source.split("private func checkDelivery()", 1)[1].split("private func scheduleEdit()", 1)[0]
+        self.assertNotIn("self?.send()", delivery)
+        self.assertNotIn("waitForDelivery", source)
 
     def test_ui_is_explicit_stoppable_and_keyboard_free(self):
         ui = (ROOT / "submodules/ChatSendMessageActionUI/Sources/EliteTextSequenceController.swift").read_text(encoding="utf-8")
-        for required in ["UISlider()", "willResignActiveNotification", "viewDidDisappear", "self.request.set(nil)", "self.running = true", "self.delaySlider.maximumValue = 5000"]:
+        for required in ["UISlider()", "viewDidDisappear", "self.started = true", "self.dismiss()", "EliteTextSequenceSession.start", "self.delaySlider.maximumValue = 5000"]:
             self.assertIn(required, ui)
+        self.assertNotIn("runEliteTextSequence", ui)
+        self.assertNotIn("Waiting for Telegram", ui)
+        self.assertNotIn("request.dispose()", ui)
         self.assertNotIn("UITextField", ui)
         menu = (ROOT / "submodules/ChatSendMessageActionUI/Sources/ChatSendMessageContextScreen.swift").read_text(encoding="utf-8")
         self.assertIn("sendMessage.allowsTextSequences", menu)
@@ -65,12 +75,27 @@ class EliteChatActionsTests(unittest.TestCase):
         self.assertIn(str(CORE / "Settings/EliteTextSequence.swift"), sequence)
         self.assertIn([sequence[-1]], commands)
         parser = next(c for c in compiles if "-parse" in c)
-        for name in ["EliteHistoryController.swift", "EliteTextSequenceController.swift", "EliteTextSequenceEngine.swift", "ChatSendMessageActionSheetController.swift"]:
+        for name in ["EliteHistoryController.swift", "EliteTextSequenceController.swift", "EliteTextSequenceSession.swift", "EliteTextSequenceEngine.swift", "PendingMessageManager.swift", "ChatSendMessageActionSheetController.swift"]:
             self.assertTrue(any(Path(arg).name == name for arg in parser), name)
         for command in compiles:
             for arg in command:
                 if arg.endswith(".swift"):
                     self.assertTrue(Path(arg).is_file(), arg)
+
+    def test_short_text_acknowledgement_registers_cloud_id(self):
+        manager = (CORE / "State/PendingMessageManager.swift").read_text(encoding="utf-8")
+        short = manager.split("if case let .updateShortSentMessage(sent) = result", 1)[1].split("return applyUpdateMessage", 1)[0]
+        for required in ["message.id.namespace == Namespaces.Message.Local", "OutgoingMessageInfoAttribute", "value.mapping[correlationId]", "namespace: Namespaces.Message.Cloud, id: sent.id"]:
+            self.assertIn(required, short)
+
+    def test_session_survives_editor_and_scopes_stop_to_account_chat_topic(self):
+        session = (ROOT / "submodules/ChatSendMessageActionUI/Sources/EliteTextSequenceSession.swift").read_text(encoding="utf-8")
+        for required in ["accountId: AccountRecordId", "peerId: EnginePeer.Id", "threadId: Int64?", "self.sessions[session.key] = session", "Self.sessions[self.key] === self", "applicationInForeground", "session.request.set", "case .undo = action"]:
+            self.assertIn(required, session)
+        for file in ["submodules/ChatSendMessageActionUI/Sources/ChatSendMessageContextScreen.swift", "submodules/TelegramUI/Sources/ChatController.swift"]:
+            source = (ROOT / file).read_text(encoding="utf-8")
+            self.assertIn("eliteTextSequenceIsRunning", source)
+            self.assertIn("eliteStopTextSequence", source)
 
     def test_sequence_navigation_waits_for_global_menu_dismissal(self):
         menu = (ROOT / "submodules/ChatSendMessageActionUI/Sources/ChatSendMessageContextScreen.swift").read_text(encoding="utf-8")

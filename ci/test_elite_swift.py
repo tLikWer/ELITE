@@ -124,6 +124,7 @@ def main():
             ROOT / 'submodules/ChatSendMessageActionUI/Sources/ChatSendMessageContextScreen.swift',
             ROOT / 'submodules/ChatSendMessageActionUI/Sources/ChatSendMessageActionSheetController.swift',
             ROOT / 'submodules/ChatSendMessageActionUI/Sources/EliteTextSequenceController.swift',
+            ROOT / 'submodules/ChatSendMessageActionUI/Sources/EliteTextSequenceSession.swift',
             ROOT / 'submodules/EliteTools/Sources/EliteAvatarController.swift',
             ROOT / 'submodules/EliteTools/Sources/EliteListController.swift',
             ROOT / 'submodules/EliteTools/Sources/EliteMessageExportController.swift',

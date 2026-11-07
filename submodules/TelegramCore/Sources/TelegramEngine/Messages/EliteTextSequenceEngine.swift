@@ -13,8 +13,8 @@ public struct EliteTextSequenceProgress {
 }
 
 public extension TelegramEngine.Messages {
-    /// One acknowledged send at a time; animations edit that same server ID.
-    /// Disposing stops future work and removes only this job's unsent local row.
+    /// Owned by the session, not its configuration screen. Repeats enter the
+    /// native queue on a timer; only animation needs a confirmed cloud ID.
     func runEliteTextSequence(peerId: EnginePeer.Id, threadId: Int64?, replyToMessageId: EngineMessageReplySubject?, text: String, entities: [MessageTextEntity], configuration: EliteTextSequenceConfiguration) -> Signal<EliteTextSequenceProgress, EliteTextSequenceError> {
         let account = self.account
         return Signal { subscriber in
@@ -37,37 +37,51 @@ private final class EliteTextSequenceJob {
     private let failed: (EliteTextSequenceError) -> Void
     private let completed: () -> Void
     private let cancelled = Atomic(value: false)
-    private let pendingId = Atomic<MessageId?>(value: nil)
+    private let completedNormally = Atomic(value: false)
+    private let pendingIds = Atomic<[MessageId: Int64]>(value: [:])
     private let request = MetaDisposable()
-    private let status = MetaDisposable()
+    private let deliveryRequest = MetaDisposable()
+    private let statuses = DisposableSet()
     private var timer: SwiftSignalKit.Timer?
-    private var frames: [String] = []
-    private var position = 0
+    private var deliveryTimer: SwiftSignalKit.Timer?
+    private var checkingDelivery = false
+    private let frames: [String]
+    private var queuedCount = 0
+    private var frameIndex = 0
     private var sentId: MessageId?
-    private var total: Int { self.configuration.animation == nil ? self.configuration.count : 1 + self.frames.count }
+    private var animationStartedAt: Double = 0
+    private var lastDeliveryProgressTime: Double = 0
+    private var total: Int { self.configuration.animation == nil ? self.configuration.count : self.frames.count }
 
     init(account: Account, peerId: PeerId, threadId: Int64?, replyToMessageId: EngineMessageReplySubject?, text: String, entities: [MessageTextEntity], configuration: EliteTextSequenceConfiguration, progress: @escaping (EliteTextSequenceProgress) -> Void, failed: @escaping (EliteTextSequenceError) -> Void, completed: @escaping () -> Void) {
         self.account = account; self.peerId = peerId; self.threadId = threadId
         self.text = text; self.configuration = configuration
         self.replyToMessageId = replyToMessageId; self.entities = entities
         self.progress = progress; self.failed = failed; self.completed = completed
-        if let animation = configuration.animation {
-            self.frames = Array(repeating: animation.frames(text: text), count: configuration.count).flatMap { $0 }
-        }
+        self.frames = configuration.animation.map { animation in
+            Array(repeating: animation.frames(text: text), count: configuration.count).flatMap { $0 }
+        } ?? []
     }
 
     func cancel() {
         guard !self.cancelled.swap(true) else { return }
-        self.request.dispose(); self.status.dispose()
-        Queue.mainQueue().async { [self] in self.timer?.invalidate(); self.timer = nil }
-        // Queued after any enqueue transaction. This also covers cancellation
-        // before its result reached the UI, without touching delivered messages.
-        let pendingId = self.pendingId
+        self.request.dispose(); self.deliveryRequest.dispose(); self.statuses.dispose()
+        Queue.mainQueue().async { [self] in
+            self.timer?.invalidate(); self.timer = nil
+            self.deliveryTimer?.invalidate(); self.deliveryTimer = nil
+        }
+        guard !self.completedNormally.with({ $0 }) else { return }
+        // Ordered after any enqueue already in flight. Never remove a cloud ID
+        // or a pending message that belongs to another session/manual send.
+        let pendingIds = self.pendingIds
         let account = self.account
         let _ = account.postbox.transaction { transaction in
-            if let id = pendingId.swap(nil), id.namespace == Namespaces.Message.Local,
-               let message = transaction.getMessage(id), message.flags.contains(.Unsent) || message.flags.contains(.Failed) {
-                _internal_deleteMessages(transaction: transaction, mediaBox: account.postbox.mediaBox, ids: [id], deleteMedia: true, manualAddMessageThreadStatsDifference: nil)
+            let ids = pendingIds.swap([:]).keys.filter { id in
+                guard id.namespace == Namespaces.Message.Local, let message = transaction.getMessage(id) else { return false }
+                return message.flags.contains(.Unsent) || message.flags.contains(.Failed)
+            }
+            if !ids.isEmpty {
+                _internal_deleteMessages(transaction: transaction, mediaBox: account.postbox.mediaBox, ids: Array(ids), deleteMedia: true, manualAddMessageThreadStatsDifference: nil)
             }
         }.start()
     }
@@ -75,14 +89,23 @@ private final class EliteTextSequenceJob {
     func start() {
         guard !self.cancelled.with({ $0 }) else { return }
         guard !self.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, self.text.utf16.count <= 4096,
-              self.peerId.namespace != Namespaces.Peer.SecretChat else { self.fail(.unavailable); return }
+              self.peerId.namespace != Namespaces.Peer.SecretChat,
+              self.configuration.animation == nil || !self.frames.isEmpty else { self.fail(.unavailable); return }
+        self.lastDeliveryProgressTime = ProcessInfo.processInfo.systemUptime
+        self.deliveryTimer = SwiftSignalKit.Timer(timeout: 0.2, repeat: true, completion: { [weak self] in self?.checkDelivery() }, queue: Queue.mainQueue())
+        self.deliveryTimer?.start()
         self.send()
+    }
+
+    private func finish() {
+        guard !self.cancelled.with({ $0 }) else { return }
+        let _ = self.completedNormally.swap(true)
+        self.completed(); self.cancel()
     }
 
     private func fail(_ error: EliteTextSequenceError) {
         guard !self.cancelled.with({ $0 }) else { return }
-        self.failed(error)
-        self.cancel()
+        self.failed(error); self.cancel()
     }
 
     private func later(_ delay: Double, _ action: @escaping () -> Void) {
@@ -97,6 +120,7 @@ private final class EliteTextSequenceJob {
     private func send() {
         guard !self.cancelled.with({ $0 }) else { return }
         let correlationId = Int64.random(in: Int64.min ... Int64.max)
+        let initialText = self.configuration.animation == nil ? self.text : self.frames[0]
         self.request.set((self.account.postbox.transaction { [self] transaction -> (MessageId?, EliteTextSequenceError?) in
             guard !self.cancelled.with({ $0 }) else { return (nil, nil) }
             guard self.account.network.eliteSettings.nextDelivery(peerId: self.peerId.toInt64()) == "normal" else { return (nil, .deliveryMode) }
@@ -104,65 +128,96 @@ private final class EliteTextSequenceJob {
             guard transaction.getPeer(self.peerId) != nil,
                   (cached as? CachedUserData)?.sendPaidMessageStars == nil,
                   (cached as? CachedChannelData)?.sendPaidMessageStars == nil else { return (nil, .unavailable) }
-            let message = EnqueueMessage.message(text: self.text, attributes: [TextEntitiesMessageAttribute(entities: self.entities)], inlineStickers: [:], mediaReference: nil, threadId: self.threadId, replyToMessageId: self.replyToMessageId, replyToStoryId: nil, localGroupingKey: nil, correlationId: correlationId, bubbleUpEmojiOrStickersets: [])
+            let attributes: [MessageAttribute] = initialText == self.text ? [TextEntitiesMessageAttribute(entities: self.entities)] : []
+            let message = EnqueueMessage.message(text: initialText, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: self.threadId, replyToMessageId: self.replyToMessageId, replyToStoryId: nil, localGroupingKey: nil, correlationId: correlationId, bubbleUpEmojiOrStickersets: [])
             let id = enqueueMessages(transaction: transaction, account: self.account, peerId: self.peerId, messages: [(false, message)]).compactMap { $0 }.first
-            let _ = self.pendingId.swap(id)
+            if let id {
+                let _ = self.pendingIds.modify { previous in
+                    var ids = previous; ids[id] = correlationId; return ids
+                }
+            }
             return (id, id == nil ? .sendFailed : nil)
         } |> deliverOnMainQueue).start(next: { [weak self] id, error in
             guard let self, !self.cancelled.with({ $0 }) else { return }
             if let error { self.fail(error); return }
             guard let id else { self.fail(.sendFailed); return }
-            self.status.set((combineLatest(self.account.pendingMessageManager.pendingMessageStatus(id), self.account.postbox.messageView(id)) |> deliverOnMainQueue).start(next: { [weak self] status, view in
-                guard let self else { return }
-                if status.1 != nil || view.message?.flags.contains(.Failed) == true { self.fail(.sendFailed); return }
+            self.statuses.add((combineLatest(self.account.pendingMessageManager.pendingMessageStatus(id), self.account.postbox.messageView(id)) |> deliverOnMainQueue).start(next: { [weak self] status, view in
+                if status.1 != nil || view.message?.flags.contains(.Failed) == true { self?.fail(.sendFailed) }
             }))
-            self.waitForDelivery(correlationId: correlationId, deadline: Date().addingTimeInterval(300))
+            self.queuedCount += 1
+            self.progress(EliteTextSequenceProgress(completed: self.queuedCount, total: self.total, text: initialText))
+            if self.configuration.animation == nil && self.queuedCount < self.configuration.count {
+                // No delivery dependency: native pending-message logic owns sending.
+                self.later(Double(self.configuration.intervalMilliseconds) / 1000.0, { [weak self] in self?.send() })
+            }
+            self.checkDelivery()
         }))
     }
 
-    private func waitForDelivery(correlationId: Int64, deadline: Date) {
-        guard !self.cancelled.with({ $0 }) else { return }
-        // The manager publishes its correlation before applyUpdateMessage commits
-        // the cloud row. Editing in that window would fail to find the message.
-        if Date() >= deadline {
-            self.fail(.timeout)
-        } else if let id = self.account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: correlationId) {
-            self.request.set((self.account.postbox.transaction { transaction -> Bool in
-                guard let message = transaction.getMessage(id) else { return false }
-                return id.namespace == Namespaces.Message.Cloud && !message.flags.contains(.Unsent) && !message.flags.contains(.Failed)
-            } |> deliverOnMainQueue).start(next: { [weak self] committed in
-                guard let self, !self.cancelled.with({ $0 }) else { return }
-                if committed {
-                    let _ = self.pendingId.swap(nil)
-                    self.status.set(nil)
-                    self.sentId = id
-                    self.advance(text: self.text)
-                } else {
-                    self.later(0.1, { [weak self] in self?.waitForDelivery(correlationId: correlationId, deadline: deadline) })
+    private func checkDelivery() {
+        guard !self.cancelled.with({ $0 }), !self.checkingDelivery else { return }
+        let pending = self.pendingIds.with { $0 }
+        guard !pending.isEmpty else { return }
+        if ProcessInfo.processInfo.systemUptime - self.lastDeliveryProgressTime > 300 { self.fail(.timeout); return }
+        self.checkingDelivery = true
+        let account = self.account
+        self.deliveryRequest.set((account.postbox.transaction { transaction -> [MessageId: MessageId] in
+            var delivered: [MessageId: MessageId] = [:]
+            for (localId, correlationId) in pending {
+                // The correlation can arrive before the database commit.
+                if let id = account.pendingMessageManager.synchronouslyLookupCorrelationId(correlationId: correlationId),
+                   id.namespace == Namespaces.Message.Cloud, let message = transaction.getMessage(id),
+                   !message.flags.contains(.Unsent), !message.flags.contains(.Failed) {
+                    delivered[localId] = id
                 }
-            }))
-        } else {
-            self.later(0.1, { [weak self] in self?.waitForDelivery(correlationId: correlationId, deadline: deadline) })
-        }
+            }
+            return delivered
+        } |> deliverOnMainQueue).start(next: { [weak self] delivered in
+            guard let self, !self.cancelled.with({ $0 }) else { return }
+            self.checkingDelivery = false
+            guard !delivered.isEmpty else { return }
+            self.lastDeliveryProgressTime = ProcessInfo.processInfo.systemUptime
+            let _ = self.pendingIds.modify { previous in
+                var ids = previous
+                for id in delivered.keys { ids.removeValue(forKey: id) }
+                return ids
+            }
+            if self.configuration.animation != nil, self.sentId == nil, let id = delivered.values.first {
+                self.sentId = id
+                self.deliveryTimer?.invalidate(); self.deliveryTimer = nil
+                self.animationStartedAt = ProcessInfo.processInfo.systemUptime
+                self.scheduleEdit()
+            } else if self.configuration.animation == nil, self.queuedCount == self.configuration.count, self.pendingIds.with({ $0.isEmpty }) {
+                self.finish()
+            }
+        }))
     }
 
-    private func advance(text: String) {
+    private func scheduleEdit() {
         guard !self.cancelled.with({ $0 }) else { return }
-        self.position += 1
-        self.progress(EliteTextSequenceProgress(completed: self.position, total: self.total, text: text))
-        if self.position >= self.total { self.completed(); self.cancel(); return }
-        self.later(Double(self.configuration.intervalMilliseconds) / 1000.0, { [weak self] in
-            guard let self else { return }
-            if self.configuration.animation == nil { self.send() } else { self.edit() }
-        })
+        let elapsed = ProcessInfo.processInfo.systemUptime - self.animationStartedAt
+        guard let next = EliteTextSequenceTimeline.next(completedIndex: self.frameIndex, frameCount: self.frames.count, elapsed: elapsed, intervalMilliseconds: self.configuration.intervalMilliseconds) else { self.finish(); return }
+        self.later(next.delay, { [weak self] in self?.edit(index: next.index) })
     }
 
-    private func edit() {
+    private func edit(index: Int) {
         guard !self.cancelled.with({ $0 }), let id = self.sentId else { return }
-        let text = self.frames[self.position - 1]
+        let text = self.frames[index]
+        if text == self.frames[self.frameIndex] {
+            // Catch-up can skip a whole erase/retype loop. The desired version
+            // already exists; do not fail with MESSAGE_NOT_MODIFIED.
+            self.frameIndex = index
+            self.scheduleEdit()
+            return
+        }
         self.request.set((_internal_requestEditMessage(account: self.account, messageId: id, text: text, media: .keep, entities: text == self.text ? TextEntitiesMessageAttribute(entities: self.entities) : nil, richText: nil, inlineStickers: [:], webpagePreviewAttribute: nil, disableUrlPreview: true, scheduleInfoAttribute: nil, invertMediaAttribute: nil) |> deliverOnMainQueue).start(next: { [weak self] result in
+            guard let self, !self.cancelled.with({ $0 }) else { return }
             if case let .done(success) = result {
-                if success { self?.advance(text: text) } else { self?.fail(.editFailed) }
+                if success {
+                    self.frameIndex = index
+                    self.progress(EliteTextSequenceProgress(completed: index + 1, total: self.total, text: text))
+                    self.scheduleEdit()
+                } else { self.fail(.editFailed) }
             }
         }, error: { [weak self] _ in self?.fail(.editFailed) }))
     }

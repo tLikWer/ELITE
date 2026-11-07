@@ -567,6 +567,18 @@ final class ChatSendMessageContextScreenComponent: Component {
             }
             switch component.params {
             case let.sendMessage(sendMessage):
+                if let peerId = component.peerId, eliteTextSequenceIsRunning(context: component.context, peerId: peerId, threadId: sendMessage.threadId) {
+                    items.append(.action(ContextMenuActionItem(
+                        id: AnyHashable("eliteStopSequence"),
+                        text: environment.strings.baseLanguageCode.hasPrefix("ru") ? "Остановить серию" : "Stop sequence",
+                        textColor: .destructive,
+                        icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor) },
+                        action: { [weak self] _, _ in
+                            eliteStopTextSequence(context: component.context, peerId: peerId, threadId: sendMessage.threadId)
+                            self?.environment?.controller()?.dismiss()
+                        }
+                    )))
+                }
                 if !reminders {
                     items.append(.action(ContextMenuActionItem(
                         id: AnyHashable("silent"),

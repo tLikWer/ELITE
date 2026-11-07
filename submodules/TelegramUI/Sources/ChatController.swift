@@ -6445,7 +6445,20 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                     source = .reference(ChatControllerContextReferenceContentSource(controller: strongSelf, sourceView: node.view, insets: .zero))
                 }
                 
-                let contextController = makeContextController(presentationData: strongSelf.presentationData, source: source, items: items |> map { ContextController.Items(content: .list($0)) }, gesture: gesture)
+                let sequenceThreadId = strongSelf.chatLocation.threadId
+                let menuItems = items |> deliverOnMainQueue |> map { values -> ContextController.Items in
+                    var values = values
+                    if eliteTextSequenceIsRunning(context: context, peerId: peer.id, threadId: sequenceThreadId) {
+                        values.insert(.action(ContextMenuActionItem(text: eliteText(context, "Остановить серию", "Stop sequence"), textColor: .destructive, icon: { theme in
+                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Delete"), color: theme.contextMenu.destructiveColor)
+                        }, action: { _, finish in
+                            eliteStopTextSequence(context: context, peerId: peer.id, threadId: sequenceThreadId)
+                            finish(.default)
+                        })), at: 0)
+                    }
+                    return ContextController.Items(content: .list(values))
+                }
+                let contextController = makeContextController(presentationData: strongSelf.presentationData, source: source, items: menuItems, gesture: gesture)
                 contextController.dismissed = { [weak self] in
                     self?.canReadHistory.set(true)
                 }

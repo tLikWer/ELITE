@@ -27,12 +27,11 @@ final class EliteTextSequenceController: ViewController {
     private let startButton = UIButton(type: .system)
     private let styleButton = UIButton(type: .system)
     private let previewButton = UIButton(type: .system)
-    private let request = MetaDisposable()
     private var themeRequest: Disposable?
     private var previewTimer: Foundation.Timer?
     private var cards: [UIView] = []
     private var style: EliteTextAnimationStyle = .typing
-    private var running = false
+    private var started = false
     private var backgroundObserver: NSObjectProtocol?
 
     init(context: AccountContext, peerId: EnginePeer.Id, threadId: Int64?, replyToMessageId: EngineMessageReplySubject?, text: String, entities: [MessageTextEntity], animation: Bool) {
@@ -43,11 +42,11 @@ final class EliteTextSequenceController: ViewController {
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: data))
         self.title = animation ? self.l("Анимация", "Animation") : "Spam"
         self.navigationItem.leftBarButtonItem = UIBarButtonItem(title: data.strings.Common_Close, style: .plain, target: self, action: #selector(closePressed))
-        self.backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.stop() }
+        self.backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.stopPreview() }
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit {
-        self.request.dispose(); self.themeRequest?.dispose(); self.previewTimer?.invalidate()
+        self.themeRequest?.dispose(); self.previewTimer?.invalidate()
         if let observer = self.backgroundObserver { NotificationCenter.default.removeObserver(observer) }
     }
     private func l(_ ru: String, _ en: String) -> String {
@@ -95,15 +94,15 @@ final class EliteTextSequenceController: ViewController {
         self.addCard([self.delayLabel, self.delaySlider])
         self.statusLabel.font = .preferredFont(forTextStyle: .footnote)
         self.statusLabel.text = self.animation
-            ? self.l("Одно текстовое сообщение, затем его правки. Работает, пока открыт этот экран. Черновик сохраняется.", "One text message, then edits to it. Runs while this screen stays open. Your draft is kept.")
-            : self.l("Текстовая серия. Следующее сообщение — после доставки предыдущего. Работает, пока открыт этот экран. Черновик сохраняется.", "A text series. Each message waits for the previous delivery. Runs while this screen stays open. Your draft is kept.")
+            ? self.l("Раскрывает текст прямо в чате. Остановка — на плашке или в меню чата.", "Reveals text in the chat. Stop from the banner or chat menu.")
+            : self.l("Отправляет серию с выбранным интервалом. После запуска вы вернётесь в чат.", "Queues a series at the selected interval. Returns to the chat on start.")
         self.stack.addArrangedSubview(self.statusLabel)
         self.startButton.titleLabel?.font = Font.semibold(17)
         self.startButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 48).isActive = true
         self.startButton.layer.cornerRadius = 12
         self.startButton.addTarget(self, action: #selector(startPressed), for: .touchUpInside)
         self.stack.addArrangedSubview(self.startButton)
-        self.sliderChanged(); self.updateControls()
+        self.sliderChanged(); self.startButton.setTitle(self.l("Начать отправку", "Start sending"), for: .normal)
         self.themeRequest = (self.context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] data in
             guard let self else { return }
             self.displayNode.backgroundColor = data.theme.list.blocksBackgroundColor
@@ -130,8 +129,8 @@ final class EliteTextSequenceController: ViewController {
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
         self.scroll.frame = CGRect(x: layout.safeInsets.left, y: top, width: layout.size.width - layout.safeInsets.left - layout.safeInsets.right, height: max(0, layout.size.height - top - layout.insets(options: []).bottom))
     }
-    override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); self.stop() }
-    @objc private func closePressed() { self.stop(); self.dismiss() }
+    override func viewDidDisappear(_ animated: Bool) { super.viewDidDisappear(animated); self.stopPreview() }
+    @objc private func closePressed() { self.stopPreview(); self.dismiss() }
     @objc private func sliderChanged() {
         self.countSlider.value = self.countSlider.value.rounded()
         self.delaySlider.value = (self.delaySlider.value / 50).rounded() * 50
@@ -155,47 +154,31 @@ final class EliteTextSequenceController: ViewController {
     @objc private func playPreview() {
         self.previewTimer?.invalidate()
         let frames = self.style.frames(text: self.text)
-        var index = 0
-        self.preview.text = self.text
+        var index = 1
+        self.preview.text = frames.first ?? ""
         self.previewTimer = Foundation.Timer.scheduledTimer(withTimeInterval: max(0.05, Double(self.delaySlider.value) / 1000), repeats: true, block: { [weak self] timer in
             guard let self, index < frames.count else { timer.invalidate(); return }
             self.preview.text = frames[index]; index += 1
         })
     }
-    private func updateControls() {
-        self.countSlider.isEnabled = !self.running; self.delaySlider.isEnabled = !self.running
-        self.styleButton.isEnabled = !self.running; self.previewButton.isEnabled = !self.running
-        self.startButton.setTitle(self.running ? self.l("Остановить", "Stop") : self.l("Начать отправку", "Start sending"), for: .normal)
-    }
-    private func stop() {
+    private func stopPreview() {
         self.previewTimer?.invalidate(); self.previewTimer = nil
-        if self.running {
-            self.request.set(nil); self.running = false
-            self.statusLabel.text = self.l("Остановлено. Уже доставленное сообщение или последняя правка остаются в чате.", "Stopped. Delivered messages or the last edit stay in the chat.")
-            self.updateControls()
-        }
     }
     @objc private func startPressed() {
-        if self.running { self.stop(); return }
-        self.previewTimer?.invalidate(); self.previewTimer = nil
-        self.running = true; self.updateControls()
-        self.statusLabel.text = self.l("Ожидание Telegram…", "Waiting for Telegram…")
+        guard !self.started else { return }
+        guard let host = (self.navigationController as? NavigationController)?.viewControllers.dropLast().last as? ViewController else {
+            self.statusLabel.text = self.l("Откройте отправку из чата", "Open sending from the chat")
+            return
+        }
+        self.started = true
+        self.startButton.isEnabled = false
+        self.stopPreview()
         let configuration = EliteTextSequenceConfiguration(count: Int(self.countSlider.value), intervalMilliseconds: Int(self.delaySlider.value), animation: self.animation ? self.style : nil)
-        self.request.set((self.context.engine.messages.runEliteTextSequence(peerId: self.peerId, threadId: self.threadId, replyToMessageId: self.replyToMessageId, text: self.text, entities: self.entities, configuration: configuration) |> deliverOnMainQueue).start(next: { [weak self] progress in
-            self?.preview.text = progress.text
-            self?.statusLabel.text = "\(progress.completed) / \(progress.total)"
-        }, error: { [weak self] error in
-            guard let self else { return }
-            self.running = false; self.updateControls()
-            switch error {
-            case .deliveryMode: self.statusLabel.text = self.l("Сначала выберите обычную отправку вместо «После ответа» или «Когда онлайн».", "Select normal delivery instead of After reply or When online first.")
-            case .unavailable: self.statusLabel.text = self.l("Недоступно: нужен текст до 4096 символов и чат без оплаты за сообщения.", "Unavailable: use text up to 4096 characters in a chat without paid messages.")
-            case .timeout: self.statusLabel.text = self.l("Telegram не подтвердил доставку. Серия остановлена.", "Telegram did not confirm delivery. The series stopped.")
-            case .sendFailed, .editFailed: self.statusLabel.text = self.l("Telegram отклонил отправку или правку. Серия остановлена; проверьте ограничения чата.", "Telegram rejected a send or edit. The series stopped; check this chat's restrictions.")
-            }
-        }, completed: { [weak self] in
-            guard let self else { return }
-            self.running = false; self.statusLabel.text = self.l("Готово", "Done"); self.updateControls()
-        }))
+        // The retained session owns the job. Closing this screen only stops its
+        // local preview; it cannot dispose the actual send/edit operation.
+        self.dismiss()
+        EliteTextSequenceSession.start(context: self.context, peerId: self.peerId, threadId: self.threadId, replyToMessageId: self.replyToMessageId, text: self.text, entities: self.entities, configuration: configuration, present: { [weak host] overlay in
+            host?.present(overlay, in: .current)
+        })
     }
 }

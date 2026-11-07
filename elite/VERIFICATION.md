@@ -1,5 +1,15 @@
 # Verification record — 2026-10-26
 
+## 2026-11-07 — Sequence lifetime, delivery acknowledgements and first animation frame
+
+Start now removes the configuration controller and runs a retained session keyed by account, peer and topic. A nonmodal top banner shows queue/frame progress and Stop; Stop is also available in the chat header menu and send menu. Closing the editor only stops its preview. Backgrounding stops the session. Cancellation removes only its own unsent/failed local rows, ordered after any pending enqueue; delivered messages and requests already transmitted are not retracted.
+
+Repeated sends enqueue on their timer without requiring acknowledgement of each previous message. Delivery tracking runs independently and keeps cancellation available for the remaining local queue. Source tracing found that updateShortSentMessage was missing from the pending manager's correlation mapping; its cloud ID is now registered. Animation still waits for the first ID and committed cloud row before editing. Edits remain ordered and use elapsed time to skip stale intermediate frames after a slow response, avoiding a full extra interval after each response. Server limits and network latency remain applicable.
+
+The initial animation send uses a fragment/mask, never the complete draft. Reveal/erase/retype starts by revealing. Frame filtering precedes the initial-frame privacy check, covering leading whitespace, single graphemes and mask characters. Added native Swift assertions for all five styles and timeline catch-up; these have not executed locally. Preview starts with the same first frame. Existing formatting, reply and topic routing remain in place.
+
+Verified locally: **86 portable Python tests and 46 build-system tests passed**; `ci/elite.py validate`, the production Postbox import/access audit and `git diff --check` passed. These tests include source wiring and synthetic IPA fixtures, not a compiled app or real Apple signing. `ci/test_elite_swift.py` explicitly returned **NOT RUN: macOS and Xcode required**. No full iOS build, runtime interaction, two-client delivery checks or recorded simulator frames were possible on this Windows host. TOOLS.md records frame expectations before recording, including Start returning to an interactive chat, visible animation, accessible Stop and no initial full-text notification. No push, CI launch or publication.
+
 ## Follow-up — send-menu buttons hidden behind the global overlay
 
 The user reported Spam/Animation buttons appeared unresponsive on device. Source tracing found that the text composer presents its send menu in the global overlay on ordinary iPhone layouts, while the new actions presented their controllers at `.window(.root)` and left that overlay open. The overlay blocks background interaction, so the new screen could remain underneath it. The menu's own action dispatcher accepts a nil ContextController; changing that intentional upstream behavior is not the fix.
