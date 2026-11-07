@@ -16,6 +16,7 @@ import WebUI
 import AvatarNode
 import PeerNameColorItem
 import BoostLevelIconComponent
+import UndoUI
 
 private let enabledPublicBioEntities: EnabledEntityTypes = [.allUrl, .mention, .hashtag]
 private let enabledPrivateBioEntities: EnabledEntityTypes = [.internalUrl, .mention, .hashtag]
@@ -75,6 +76,23 @@ func infoItems(
     var items: [InfoSection: [PeerInfoScreenItem]] = [:]
     for section in InfoSection.allCases {
         items[section] = []
+    }
+
+    if let peer = data.peer, peer.id.namespace == Namespaces.Peer.CloudUser || peer.id.namespace == Namespaces.Peer.CloudGroup || peer.id.namespace == Namespaces.Peer.CloudChannel {
+        // Display the actual Telegram peer ID, not Postbox's namespace-packed ID.
+        let peerIdText = String(peer.id.id._internalGetInt64Value())
+        let copyId: () -> Void = { [weak interaction] in
+            UIPasteboard.general.string = peerIdText
+            let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+            interaction?.getController()?.present(UndoOverlayController(presentationData: presentationData, content: .copy(text: presentationData.strings.Conversation_TextCopied), elevatedLayout: false, animateInAsReplacement: false, action: { _ in false }), in: .current)
+        }
+        items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: "elitePeerId", label: "ID", text: peerIdText, textColor: .accent, action: { _, _ in
+            copyId()
+        }, longTapAction: { _ in
+            copyId()
+        }, requestLayout: { animated in
+            interaction.requestLayout(animated)
+        }))
     }
     
     let bioContextAction: (ASDisplayNode, ContextGesture?, CGPoint?) -> Void = { node, gesture, _ in

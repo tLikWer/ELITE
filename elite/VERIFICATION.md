@@ -1,5 +1,11 @@
 # Verification record — 2026-10-26
 
+## 2026-11-07 — Copyable profile ID
+
+Added one native labeled-value row at the start of the profile information section for cloud users/bots, legacy groups and channels/supergroups. It does not depend on username, phone visibility or cached description. Tap and long press copy the same raw Telegram peer number shown on screen, with the standard copy overlay. The value excludes Postbox namespace packing and Bot API marking. Existing row accessibility reads the ID label and value. Added the changed profile source to the macOS syntax preflight; UndoUI is already a direct Bazel dependency.
+
+All **86 existing portable Python tests**, configuration/source validation and diff checks passed. Native Swift preflight reported **NOT RUN: macOS and Xcode required**. No iOS binary or simulator frames were produced; native appearance/copy interaction is not verified on this Windows host. TOOLS.md records expected visual behavior and device cases before recording. No push, CI run or publication.
+
 ## 2026-11-07 — Sequence lifetime, delivery acknowledgements and first animation frame
 
 Start now removes the configuration controller and runs a retained session keyed by account, peer and topic. A nonmodal top banner shows queue/frame progress and Stop; Stop is also available in the chat header menu and send menu. Closing the editor only stops its preview. Backgrounding stops the session. Cancellation removes only its own unsent/failed local rows, ordered after any pending enqueue; delivered messages and requests already transmitted are not retracted.
