@@ -29,6 +29,7 @@ private final class EliteDeviceIdentityController: EliteListController {
     private let request = MetaDisposable()
     private var saving = false
     private var didSave = false
+    private var resetRequested = false
 
     init(context: AccountContext, updated: @escaping () -> Void, showSession: @escaping () -> Void) {
         let initial = context.account.network.eliteSettings.deviceIdentity
@@ -43,7 +44,7 @@ private final class EliteDeviceIdentityController: EliteListController {
     deinit { self.request.dispose() }
 
     override func navigationAction() -> ItemListNavigationButton? {
-        return ItemListNavigationButton(content: .text(self.l("Сохранить", "Save")), style: .bold, enabled: !self.saving && self.draft != self.saved, action: { [weak self] in
+        return ItemListNavigationButton(content: .text(self.l("Сохранить", "Save")), style: .bold, enabled: !self.saving && (self.draft != self.saved || self.resetRequested), action: { [weak self] in
             self?.save()
         })
     }
@@ -58,6 +59,7 @@ private final class EliteDeviceIdentityController: EliteListController {
                 self.push(EliteDeviceFieldController(context: self.context, field: field, value: self.draft.value(for: field), automatic: automatic.value(for: field), selected: { [weak self] value in
                     guard let self else { return }
                     self.draft.set(value ?? "", for: field)
+                    self.resetRequested = false
                     self.didSave = false
                     self.reloadEntries()
                 }))
@@ -67,6 +69,19 @@ private final class EliteDeviceIdentityController: EliteListController {
             "Выберите готовое значение или Custom. Пустое поле возвращает автоматическое значение. Изменения применяются кнопкой «Сохранить» только для этого аккаунта на этом устройстве.",
             "Choose a preset or Custom. An empty field restores its automatic value. Save applies changes only to this account on this device."
         )))
+        if let previous = self.context.account.network.eliteSettings.legacyDeviceIdentityDraft {
+            fields.append(.info(self.l("Для восстановления соединения включены автоматические данные. Предыдущие Custom-значения сохранены как черновик.", "Automatic details are active to recover the connection. Previous custom values are retained as a draft.")))
+            fields.append(.action(self.l("Открыть предыдущий черновик", "Open previous draft"), "", { [weak self] in
+                guard let self, !self.saving else { return }
+                self.draft = previous
+                self.resetRequested = false
+                self.didSave = false
+                self.reloadEntries()
+            }))
+        }
+        if self.saving {
+            fields.append(.info(self.l("Проверка соединения с новыми данными… До 20 секунд. При ошибке вернутся прежние значения.", "Checking the connection with these details… Up to 20 seconds. A failure restores the previous values.")))
+        }
         if self.didSave {
             fields.append(.info(self.l("Сохранено. Данные отправляются Telegram при инициализации соединения; список устройств может обновиться с задержкой.", "Saved. These details are sent to Telegram when the connection initializes; the device list may take time to update.")))
         }
@@ -74,6 +89,7 @@ private final class EliteDeviceIdentityController: EliteListController {
             .action(self.l("Сбросить всё на автоматическое", "Reset all to automatic"), "", { [weak self] in
                 guard let self, !self.saving else { return }
                 self.draft = EliteDeviceIdentity()
+                self.resetRequested = true
                 self.didSave = false
                 self.reloadEntries()
             }),
@@ -88,16 +104,23 @@ private final class EliteDeviceIdentityController: EliteListController {
     }
 
     private func save() {
-        guard !self.saving, self.draft != self.saved else { return }
+        guard !self.saving, self.draft != self.saved || self.resetRequested else { return }
         self.saving = true
         let value = self.draft
         self.reloadEntries()
         self.request.set((self.context.account.network.updateEliteDeviceIdentity(value)
-        |> deliverOnMainQueue).start(completed: { [weak self] in
+        |> deliverOnMainQueue).start(next: { [weak self] result in
             guard let self else { return }
-            self.saved = value
             self.saving = false
-            self.didSave = true
+            switch result {
+            case .saved:
+                self.saved = value
+                self.resetRequested = false
+                self.didSave = true
+            case .restored:
+                self.didSave = false
+                eliteAlert(self, context: self.context, title: self.l("Изменения не применены", "Changes not applied"), text: self.l("Telegram не ответил успешно с новыми данными. Восстановлены прежние настройки соединения; введённые значения остались черновиком. Это также может быть временной проблемой сети.", "Telegram did not respond successfully with these details. Previous connection settings were restored; your input remains a draft. This can also be a temporary network problem."))
+            }
             self.updated()
             self.reloadEntries()
         }))

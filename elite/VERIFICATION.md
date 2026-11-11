@@ -307,3 +307,19 @@ tests use synthetic credentials/IPA fixtures; their PASS text does not represent
 The native runner returned NOT RUN (macOS/Xcode unavailable). New native registration policy tests,
 full iOS build, UI frame review and live APNs/Telegram delivery remain unverified. See
 `elite/PUSH_DIAGNOSTICS.md` for exact evidence boundaries, visual expectations and device acceptance steps.
+
+## Follow-up: recovery from custom device metadata (2026-11-11)
+
+Reported versions 0/0 and model None, empty Devices, then persistent Updating after Clear Database and
+Cache; Debug Settings is still accessible. The RPC failure and installed Custom build number were not
+available, so the exact device/server cause is unconfirmed. Source inspection established that the old
+save path committed metadata before a server response, and that clearing Postbox leaves it in App Group
+defaults. The old v1 values are now retained only as a draft; initial connections use automatic metadata
+until the user successfully applies a new profile. No auth keys, chats, cache or other settings are reset.
+
+Added a serialized apply/probe/commit operation with rollback, cancellation, a 20-second probe timeout
+and an offline reset in Debug Settings. Native tests exercise the actual coordinator/SwiftSignalKit,
+late replies after reset, persistence migration and account isolation. 86/86 portable tests, source
+validation, Postbox import audit and diff checks passed. Native execution returned NOT RUN on Windows;
+full iOS compilation, device recovery and the required visual frame review remain unverified.
+See `elite/DEVICES.md` for expectations and the safe recovery/acceptance sequence.

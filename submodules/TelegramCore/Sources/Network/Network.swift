@@ -921,6 +921,7 @@ public final class Network: NSObject {
     let basePath: String
     public let eliteSettings: EliteReadReceiptSettings
     private let eliteDeviceIdentityDisposable = MetaDisposable()
+    private var eliteDeviceIdentityCoordinator: EliteDeviceIdentityCoordinator?
     private let mainSessionDelegate: NetworkMainSessionDelegate
     /// Records requests and failures of every session, whichever engine runs them. Nil unless
     /// `network_telemetry_enabled` was set when the network started (always set in Debug builds).
@@ -1179,9 +1180,26 @@ public final class Network: NSObject {
         self.webProxyCarrierDemandDisposable.set(webProxyCarrierDemand.start(next: { wanted in
             WebProxyTransport.shared.setCarrierDemand(leaseToken, wanted: wanted && !leaseIsAppExtension)
         }))
+        self.eliteDeviceIdentityCoordinator = EliteDeviceIdentityCoordinator(queue: queue, read: { [weak self] in
+            return self?.eliteSettings.deviceIdentity ?? EliteDeviceIdentity()
+        }, write: { [weak self] value in
+            self?.eliteSettings.deviceIdentity = value
+        }, apply: { [weak self] value, completion in
+            guard let self else { completion(); return }
+            self.applyEliteDeviceIdentity(value)
+            self.context.performBatchUpdates(completion)
+        }, probe: { [weak self] in
+            guard let self else { return .single(false) }
+            return self.request(Api.functions.account.getAuthorizations(), automaticFloodWait: false)
+            |> map { _ in true }
+            |> `catch` { error -> Signal<Bool, NoError> in
+                Logger.shared.log("EliteDeviceIdentity", "Connection metadata validation failed (RPC code=\(error.errorCode))")
+                return .single(false)
+            }
+        })
         self.eliteDeviceIdentityDisposable.set((self.eliteSettings.deviceIdentitySignal
-        |> deliverOn(queue)).start(next: { [weak self] value in
-            self?.applyEliteDeviceIdentity(value)
+        |> deliverOn(queue)).start(next: { [weak self] _ in
+            self?.eliteDeviceIdentityCoordinator?.storedIdentityDidChange()
         }))
     }
 
@@ -1207,17 +1225,9 @@ public final class Network: NSObject {
         }
     }
 
-    /// Persist and update this account's connection metadata without logging it out.
-    public func updateEliteDeviceIdentity(_ value: EliteDeviceIdentity) -> Signal<Never, NoError> {
-        return Signal { subscriber in
-            self.eliteSettings.deviceIdentity = value
-            self.applyEliteDeviceIdentity(value)
-            // Wait until the context has notified every network session before refreshing Devices.
-            self.context.performBatchUpdates {
-                subscriber.putCompletion()
-            }
-            return EmptyDisposable
-        }
+    /// Commit only after a real request succeeds with the new metadata; reset works offline.
+    public func updateEliteDeviceIdentity(_ value: EliteDeviceIdentity) -> Signal<EliteDeviceIdentityUpdateResult, NoError> {
+        return self.eliteDeviceIdentityCoordinator?.update(value) ?? .single(.restored)
     }
 
     func updateProxySettings(_ activeServer: ProxyServerSettings?) {

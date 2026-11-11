@@ -80,10 +80,20 @@ public final class EliteReadReceiptSettings {
     public var deviceIdentity: EliteDeviceIdentity {
         get {
             self.defaults?.synchronize()
-            let values = self.defaults?.dictionary(forKey: self.prefix + "deviceIdentity.v1") as? [String: String] ?? [:]
+            // v1 saved arbitrary metadata before checking whether Telegram accepted it.
+            // Keep it as a recoverable draft, but start upgraded installs with real metadata.
+            let values = self.defaults?.dictionary(forKey: self.prefix + "deviceIdentity.v2") as? [String: String] ?? [:]
             return EliteDeviceIdentity(values: values)
         }
-        set { self.set(newValue.values, key: "deviceIdentity.v1") }
+        set { self.set(newValue.values, key: "deviceIdentity.v2") }
+    }
+
+    public var legacyDeviceIdentityDraft: EliteDeviceIdentity? {
+        self.defaults?.synchronize()
+        guard self.defaults?.object(forKey: self.prefix + "deviceIdentity.v2") == nil,
+              let values = self.defaults?.dictionary(forKey: self.prefix + "deviceIdentity.v1") as? [String: String],
+              !values.isEmpty else { return nil }
+        return EliteDeviceIdentity(values: values)
     }
 
     public var confirmCalls: Bool {

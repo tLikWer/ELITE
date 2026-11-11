@@ -49,10 +49,20 @@ func testEliteDeviceIdentity() {
     expect(extensionAccount.deviceIdentity.values.isEmpty, "Reset reaches extensions and survives reload")
     expect(other.deviceIdentity.value(for: .deviceModel) == "Other device", "Reset is account-scoped")
 
-    defaults.set(["deviceModel": "Valid model", "systemVersion": "bad\nvalue", "unknown": "ignored"], forKey: "elite.account.101.deviceIdentity.v1")
+    defaults.set(["deviceModel": "Valid model", "systemVersion": "bad\nvalue", "unknown": "ignored"], forKey: "elite.account.101.deviceIdentity.v2")
     expect(account.deviceIdentity.values == ["deviceModel": "Valid model"], "Sanitize corrupt persisted fields independently")
-    defaults.set("invalid", forKey: "elite.account.101.deviceIdentity.v1")
+    defaults.set("invalid", forKey: "elite.account.101.deviceIdentity.v2")
     expect(account.deviceIdentity.values.isEmpty, "Invalid storage restores automatic values")
     expect(EliteReadReceiptSettings(accountId: 101, defaults: nil).deviceIdentity.values.isEmpty, "Missing store stays automatic")
+    let legacy = ["deviceModel": "None", "systemVersion": "0", "appVersion": "0"]
+    defaults.set(legacy, forKey: "elite.account.303.deviceIdentity.v1")
+    let recovered = EliteReadReceiptSettings(accountId: 303, defaults: defaults)
+    expect(recovered.deviceIdentity.values.isEmpty, "Unverified legacy metadata must not block the upgraded app's first connection")
+    expect(recovered.legacyDeviceIdentityDraft?.values == legacy, "Keep the exact old values as a recoverable draft")
+    expect(defaults.dictionary(forKey: "elite.account.303.deviceIdentity.v1") as? [String: String] == legacy, "Recovery does not delete old settings")
+    expect(other.deviceIdentity.value(for: .deviceModel) == "Other device", "Recovery leaves another account's verified metadata intact")
+    recovered.deviceIdentity = EliteDeviceIdentity()
+    expect(recovered.legacyDeviceIdentityDraft == nil, "Explicit reset dismisses the recovery draft offer")
+    expect(recovered.deviceIdentity.values.isEmpty, "Legacy values cannot reappear after restart or database cleanup")
     print("PASS device identity validation, account isolation, extension persistence, live updates and reset")
 }

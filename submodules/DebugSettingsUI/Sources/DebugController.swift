@@ -714,6 +714,7 @@ private enum DebugControllerEntry: ItemListNodeEntry {
     case fillLocalSavedMessageCache
     case resetDatabase(PresentationTheme)
     case resetDatabaseAndCache(PresentationTheme)
+    case resetEliteDeviceIdentity
     case resetHoles(PresentationTheme)
     case resetTagHoles
     case reindexUnread(PresentationTheme)
@@ -780,7 +781,7 @@ private enum DebugControllerEntry: ItemListNodeEntry {
             return DebugControllerSection.logs.rawValue
         case .logToFile, .logToConsole, .redactSensitiveData:
             return DebugControllerSection.logs.rawValue
-        case .resetAppHeader, .resetDatabase, .resetDatabaseAndCache, .clearTips, .resetNotifications, .fillLocalSavedMessageCache, .resetHoles, .resetTagHoles, .reindexUnread, .resetCacheIndex, .reindexCache, .optimizeDatabase, .restorePurchases:
+        case .resetAppHeader, .resetDatabase, .resetDatabaseAndCache, .resetEliteDeviceIdentity, .clearTips, .resetNotifications, .fillLocalSavedMessageCache, .resetHoles, .resetTagHoles, .reindexUnread, .resetCacheIndex, .reindexCache, .optimizeDatabase, .restorePurchases:
             return DebugControllerSection.resetApp.rawValue
         case .webViewInspection, .resetWebViewCache:
             return DebugControllerSection.web.rawValue
@@ -867,6 +868,8 @@ private enum DebugControllerEntry: ItemListNodeEntry {
             return 34
         case .resetDatabaseAndCache:
             return 35
+        case .resetEliteDeviceIdentity:
+            return 113
         case .resetHoles:
             return 36
         case .resetTagHoles:
@@ -983,6 +986,7 @@ private enum DebugControllerEntry: ItemListNodeEntry {
         case .reindexCache: return 10
         case .optimizeDatabase: return 11
         case .restorePurchases: return 12
+        case .resetEliteDeviceIdentity: return 13
         default: return self.stableId
         }
     }
@@ -1159,6 +1163,14 @@ private enum DebugControllerEntry: ItemListNodeEntry {
                 let _ = (_internal_fillSavedMessageHistory(accountPeerId: context.account.peerId, postbox: context.account.postbox, network: context.account.network)
                 |> deliverOnMainQueue).start(completed: {
                     controller.dismiss()
+                })
+            })
+        case .resetEliteDeviceIdentity:
+            return ItemListActionItem(presentationData: presentationData, systemStyle: .glass, title: "Reset Custom Device Details", kind: .generic, alignment: .natural, sectionId: self.section, style: .blocks, action: {
+                guard let context = arguments.context else { return }
+                let _ = (context.account.network.updateEliteDeviceIdentity(EliteDeviceIdentity())
+                |> deliverOnMainQueue).start(next: { _ in
+                    arguments.presentController(textAlertController(context: context, title: "Device Details Reset", text: "Automatic device details are active. Account authorization, chats and files were not cleared. Return to the chat list to check synchronization.", actions: [TextAlertAction(type: .defaultAction, title: "OK", action: {})]), nil)
                 })
             })
         case .resetDatabase:
@@ -1891,6 +1903,9 @@ private func debugControllerEntries(context: AccountContext?, sharedContext: Sha
     }
     entries.append(.resetDatabase(presentationData.theme))
     entries.append(.resetDatabaseAndCache(presentationData.theme))
+    if isMainApp, context != nil {
+        entries.append(.resetEliteDeviceIdentity)
+    }
     if isMainApp {
         entries.append(.resetNotifications)
     }

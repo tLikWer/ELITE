@@ -88,6 +88,15 @@ def main():
         subprocess.run([
             "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-warnings-as-errors",
             "-I", str(out), "-L", str(out), "-lSwiftSignalKit", "-Xlinker", "-rpath", "-Xlinker", str(out),
+            str(CORE / "Settings/EliteDeviceIdentity.swift"),
+            str(CORE / "Network/EliteDeviceIdentityCoordinator.swift"),
+            str(ROOT / "ci/tests/EliteDeviceIdentityCoordinatorTests.swift"),
+            "-o", str(out / "EliteDeviceIdentityCoordinatorTests"),
+        ], check=True)
+        subprocess.run([str(out / "EliteDeviceIdentityCoordinatorTests")], check=True, timeout=30)
+        subprocess.run([
+            "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-warnings-as-errors",
+            "-I", str(out), "-L", str(out), "-lSwiftSignalKit", "-Xlinker", "-rpath", "-Xlinker", str(out),
             str(CORE / "Network/NotificationTokenRegistrationResult.swift"),
             str(CORE / "Network/ElitePushDiagnostics.swift"),
             str(ROOT / "ci/tests/ElitePushRegistrationTests.swift"),
@@ -117,6 +126,7 @@ def main():
         subprocess.run([str(out / "EliteLocalOptionsTests")], check=True, timeout=30)
         # Parse the integration files too. This is syntax validation, not UIKit typechecking.
         integration = [
+            ROOT / "submodules/DebugSettingsUI/Sources/DebugController.swift",
             CORE / "TelegramEngine/AccountData/RegisterNotificationToken.swift",
             CORE / "TelegramEngine/AccountData/TelegramEngineAccountData.swift",
             ROOT / "submodules/TelegramUI/Sources/AppDelegate.swift",
