@@ -1,0 +1,186 @@
+import AccountContext
+import Display
+import Foundation
+import ItemListUI
+import SwiftSignalKit
+import TelegramCore
+import TelegramPresentationData
+import UIKit
+
+public func eliteDeviceIdentityController(context: AccountContext, updated: @escaping () -> Void, showSession: @escaping () -> Void) -> ViewController {
+    return EliteDeviceIdentityController(context: context, updated: updated, showSession: showSession)
+}
+
+private func deviceFieldTitle(_ context: AccountContext, _ field: EliteDeviceIdentity.Field) -> String {
+    switch field {
+    case .deviceModel: return eliteText(context, "Модель устройства", "Device model")
+    case .systemVersion: return eliteText(context, "Версия системы", "System version")
+    case .appVersion: return eliteText(context, "Версия приложения", "App version")
+    case .systemLangCode: return eliteText(context, "Язык системы", "System language")
+    case .langCode: return eliteText(context, "Язык соединения", "Connection language")
+    }
+}
+
+private final class EliteDeviceIdentityController: EliteListController {
+    private var draft: EliteDeviceIdentity
+    private var saved: EliteDeviceIdentity
+    private let updated: () -> Void
+    private let showSession: () -> Void
+    private let request = MetaDisposable()
+    private var saving = false
+    private var didSave = false
+
+    init(context: AccountContext, updated: @escaping () -> Void, showSession: @escaping () -> Void) {
+        let initial = context.account.network.eliteSettings.deviceIdentity
+        self.draft = initial
+        self.saved = initial
+        self.updated = updated
+        self.showSession = showSession
+        super.init(context: context, title: eliteText(context, "Моё устройство", "My device"))
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    deinit { self.request.dispose() }
+
+    override func navigationAction() -> ItemListNavigationButton? {
+        return ItemListNavigationButton(content: .text(self.l("Сохранить", "Save")), style: .bold, enabled: !self.saving && self.draft != self.saved, action: { [weak self] in
+            self?.save()
+        })
+    }
+
+    override func sections() -> [[EliteRow]] {
+        let automatic = self.context.account.network.eliteAutomaticDeviceIdentity
+        var fields: [EliteRow] = [.header(self.l("Данные этого устройства", "This device's details"))]
+        for field in EliteDeviceIdentity.Field.allCases {
+            let detail = self.draft.value(for: field) ?? self.l("Автоматически", "Automatic") + " · " + (automatic.value(for: field) ?? "—")
+            fields.append(.action(deviceFieldTitle(self.context, field), detail, { [weak self] in
+                guard let self, !self.saving else { return }
+                self.push(EliteDeviceFieldController(context: self.context, field: field, value: self.draft.value(for: field), automatic: automatic.value(for: field), selected: { [weak self] value in
+                    guard let self else { return }
+                    self.draft.set(value ?? "", for: field)
+                    self.didSave = false
+                    self.reloadEntries()
+                }))
+            }))
+        }
+        fields.append(.info(self.l(
+            "Выберите готовое значение или Custom. Пустое поле возвращает автоматическое значение. Изменения применяются кнопкой «Сохранить» только для этого аккаунта на этом устройстве.",
+            "Choose a preset or Custom. An empty field restores its automatic value. Save applies changes only to this account on this device."
+        )))
+        if self.didSave {
+            fields.append(.info(self.l("Сохранено. Данные отправляются Telegram при инициализации соединения; список устройств может обновиться с задержкой.", "Saved. These details are sent to Telegram when the connection initializes; the device list may take time to update.")))
+        }
+        return [fields, [
+            .action(self.l("Сбросить всё на автоматическое", "Reset all to automatic"), "", { [weak self] in
+                guard let self, !self.saving else { return }
+                self.draft = EliteDeviceIdentity()
+                self.didSave = false
+                self.reloadEntries()
+            }),
+            .info(self.l("Сброс также нужно сохранить. Выход без сохранения отменяет изменения.", "Save to apply the reset. Leaving without saving discards changes."))
+        ], [
+            .action(self.l("Сведения о сессии Telegram", "Telegram session details"), "", self.showSession),
+            .info(self.l(
+                "IP, страна, регион, время входа, название приложения и платформа в списке сессий приходят от Telegram. Здесь меняются передаваемые данные устройства. Реальная система, версия установленного приложения и язык интерфейса остаются прежними.",
+                "Telegram supplies the session's IP, country, region, login time, app name and platform. These settings change the device details sent to Telegram. They do not change the actual OS, installed app version or interface language."
+            ))
+        ]]
+    }
+
+    private func save() {
+        guard !self.saving, self.draft != self.saved else { return }
+        self.saving = true
+        let value = self.draft
+        self.reloadEntries()
+        self.request.set((self.context.account.network.updateEliteDeviceIdentity(value)
+        |> deliverOnMainQueue).start(completed: { [weak self] in
+            guard let self else { return }
+            self.saved = value
+            self.saving = false
+            self.didSave = true
+            self.updated()
+            self.reloadEntries()
+        }))
+    }
+}
+
+private final class EliteDeviceFieldController: EliteListController {
+    private let field: EliteDeviceIdentity.Field
+    private let automatic: String?
+    private let selected: (String?) -> Void
+    private var text: String
+
+    init(context: AccountContext, field: EliteDeviceIdentity.Field, value: String?, automatic: String?, selected: @escaping (String?) -> Void) {
+        self.field = field
+        self.automatic = automatic
+        self.selected = selected
+        self.text = value ?? ""
+        super.init(context: context, title: deviceFieldTitle(context, field))
+    }
+
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private var valid: Bool {
+        var value = EliteDeviceIdentity()
+        return value.set(self.text, for: self.field)
+    }
+
+    override func navigationAction() -> ItemListNavigationButton? {
+        return ItemListNavigationButton(content: .text(self.l("Готово", "Done")), style: .bold, enabled: self.valid, action: { [weak self] in
+            guard let self, self.valid else { return }
+            var value = EliteDeviceIdentity()
+            value.set(self.text, for: self.field)
+            self.selected(value.value(for: self.field))
+            (self.navigationController as? NavigationController)?.filterController(self, animated: true)
+        })
+    }
+
+    override func sections() -> [[EliteRow]] {
+        let selected = self.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let automatic = self.l("Автоматически", "Automatic") + " · " + (self.automatic ?? "—")
+        let hint: String
+        if self.field == .systemLangCode {
+            hint = self.l("Код языка: ru, en, uz или en-US. Язык iOS не меняется.", "Language code: ru, en, uz or en-US. This does not change the iOS language.")
+        } else if self.field == .langCode {
+            hint = self.l("Код языка или имя языкового пакета: ru, en, uz. Язык интерфейса не меняется.", "Language code or language pack name: ru, en, uz. This does not change the interface language.")
+        } else {
+            hint = self.l("До 128 символов и 256 байт UTF-8, без переносов строк. Можно ввести своё значение или выбрать ниже.", "Up to 128 characters and 256 UTF-8 bytes, without line breaks. Enter your own value or choose below.")
+        }
+        var sections: [[EliteRow]] = [[
+            .check(automatic, selected.isEmpty, { [weak self] in
+                self?.text = ""
+                self?.reloadEntries()
+            })
+        ], [
+            .header("Custom"),
+            .input(self.l("Своё значение", "Custom value"), self.text, { [weak self] text in
+                self?.text = text
+                self?.reloadEntries()
+            }),
+            .info(self.valid ? hint : self.l("Некорректное значение. ", "Invalid value. ") + hint)
+        ]]
+        var presets: [String]
+        switch self.field {
+        case .deviceModel:
+            presets = ["iPhone", "iPhone 18 Pro Max", "iPhone 18 Pro", "iPhone 18", "iPhone 17 Pro Max", "iPhone 17 Pro", "iPhone 17", "iPhone Air", "iPhone 16 Pro Max", "iPhone 16 Pro", "iPhone 16", "iPhone 15 Pro Max", "iPhone 15 Pro", "iPhone 15", "iPhone 14", "iPhone 13", "iPhone 12", "iPhone 11", "iPhone SE", "iPad Pro", "iPad Air", "iPad mini", "iPad", "MacBook Pro", "MacBook Air", "iMac", "Samsung Galaxy", "Google Pixel", "Android", "Desktop"]
+        case .systemVersion:
+            presets = ["27.0", "26.5", "26.0", "18.0", "17.0", "16.0", "15.0"]
+        case .appVersion:
+            presets = []
+        case .systemLangCode, .langCode:
+            presets = ["ru", "en", "uz", "uk", "kk", "de", "fr", "es", "it", "pt", "tr", "ar", "zh", "ja", "ko"]
+        }
+        if let automatic = self.automatic, !presets.contains(automatic) {
+            presets.insert(automatic, at: 0)
+        }
+        if !presets.isEmpty {
+            sections.append([.header(self.l("Выбрать значение", "Choose a value"))] + presets.map { preset in
+                .check(preset, selected == preset, { [weak self] in
+                    self?.text = preset
+                    self?.reloadEntries()
+                })
+            })
+        }
+        return sections
+    }
+}
