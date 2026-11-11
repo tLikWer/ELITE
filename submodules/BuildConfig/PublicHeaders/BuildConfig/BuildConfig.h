@@ -9,6 +9,9 @@
 
 @interface BuildConfig : NSObject
 
+// Uses the same provisioning-derived value as Telegram/BUILD's signed entitlements.
++ (NSString * _Nonnull)apsEnvironment;
+
 - (instancetype _Nonnull)initWithBaseAppBundleId:(NSString * _Nonnull)baseAppBundleId;
 
 @property (nonatomic, strong, readonly) NSString * _Nullable appCenterId;

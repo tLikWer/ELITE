@@ -85,6 +85,11 @@
 - (MTApiEnvironment * _Nonnull)withUpdatedNetworkSettings:(MTNetworkSettings * _Nullable)networkSettings;
 - (MTApiEnvironment * _Nonnull)withUpdatedSystemCode:(NSData * _Nullable)systemCode;
 
+// Optional deviceModel/systemVersion/appVersion/systemLangCode/langCode overrides.
+// Passing nil restores automatic values, including subsequent language changes.
+@property (nonatomic, copy, readonly) NSDictionary<NSString *, NSString *> * _Nonnull deviceIdentity;
+- (MTApiEnvironment * _Nonnull)withUpdatedDeviceIdentity:(NSDictionary<NSString *, NSString *> * _Nullable)deviceIdentity;
+
 -(id _Nonnull)initWithDeviceModelName:(NSString * _Nullable)deviceModelName;
 
 @end

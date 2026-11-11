@@ -98,6 +98,10 @@ API_AVAILABLE(ios(10))
 
 @implementation BuildConfig
 
++ (NSString *)apsEnvironment {
+    return @(APP_CONFIG_APS_ENVIRONMENT);
+}
+
 + (NSString *)bundleId {
     NSDictionary *query = [NSDictionary dictionaryWithObjectsAndKeys:
         (__bridge NSString *)kSecClassGenericPassword, (__bridge NSString *)kSecClass,

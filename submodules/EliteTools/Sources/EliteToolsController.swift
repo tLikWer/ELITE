@@ -115,6 +115,8 @@ final class EliteToolsController: EliteListController {
              .toggle(self.l("Подтверждать звонки", "Confirm calls"), settings.confirmCalls, { settings.confirmCalls = $0 })],
             [.header(self.l("Оформление", "Appearance")),
              .action(self.l("Аватарки", "Avatars"), "", { [weak self] in guard let self else { return }; self.push(EliteAvatarController(context: self.context)) })],
+            [.header(self.l("Уведомления", "Notifications")),
+             .action(self.l("Диагностика push", "Push diagnostics"), "", { [weak self] in guard let self else { return }; self.push(ElitePushDiagnosticsController(context: self.context)) })],
             [.header(self.l("История сообщений", "Message history")),
              .toggle(self.l("Сохранять историю правок", "Save edit history"), self.archive.saveEdits, { [weak self] in self?.updateArchive(edits: true, value: $0) }),
              .toggle(self.l("Сохранять удалённые сообщения", "Save deleted messages"), self.archive.saveDeleted, { [weak self] in self?.updateArchive(edits: false, value: $0) }),

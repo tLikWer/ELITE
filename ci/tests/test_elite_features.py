@@ -117,7 +117,7 @@ class EliteFeatureAuditTests(unittest.TestCase):
              patch.object(test_elite_swift.subprocess, "run", side_effect=lambda args, **kwargs: calls.append(args)), \
              patch("builtins.print"):
             test_elite_swift.main()
-        compile_command = next(args for args in calls if "-warnings-as-errors" in args)
+        compile_command = next(args for args in calls if str(ROOT / "ci/tests/EliteReadReceiptTests.swift") in args)
         for path in ["SyncCore/SyncCore_SecretChatLayer.swift", "State/EliteSecretChatReceiptPolicy.swift", "Settings/EliteVisibleReadTracker.swift"]:
             self.assertIn(str(ROOT / CORE / path), compile_command)
             self.assertTrue((ROOT / CORE / path).is_file())

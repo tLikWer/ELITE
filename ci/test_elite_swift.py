@@ -44,6 +44,25 @@ def main():
         raise SystemExit("NOT RUN: native Elite tests require macOS and Xcode (run in Codemagic).")
     with tempfile.TemporaryDirectory(prefix="elite-swift-tests-") as directory:
         out = Path(directory)
+        # Compile the real Objective-C environment and exercise its Swift-imported API.
+        mtproto = ROOT / "submodules/MtProtoKit"
+        module = out / "MtProtoKit"
+        module.mkdir()
+        header = mtproto / "PublicHeaders/MtProtoKit/MTApiEnvironment.h"
+        (module / "module.modulemap").write_text(
+            "module MtProtoKit { header " + json.dumps(str(header)) + " export * }\n", encoding="utf-8")
+        obj = out / "MTApiEnvironment.o"
+        subprocess.run([
+            "xcrun", "clang", "-fobjc-arc", "-fmodules", "-Werror", "-I", str(mtproto / "PublicHeaders"),
+            "-c", str(mtproto / "Sources/MTApiEnvironment.m"), "-o", str(obj),
+        ], check=True)
+        binary = out / "EliteDeviceEnvironmentTests"
+        subprocess.run([
+            "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-warnings-as-errors", "-I", str(module),
+            str(ROOT / "ci/tests/EliteDeviceEnvironmentTests.swift"), str(obj), "-framework", "Foundation",
+            "-o", str(binary),
+        ], check=True)
+        subprocess.run([str(binary)], check=True, timeout=30)
         signal_sources = sorted((ROOT / "submodules/SSignalKit/SwiftSignalKit/Source").rglob("*.swift"))
         subprocess.run([
             "xcrun", "swiftc", "-swift-version", "5", "-emit-library", "-emit-module",
@@ -54,6 +73,7 @@ def main():
             "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
             "-I", str(out), "-L", str(out), "-lSwiftSignalKit", "-Xlinker", "-rpath", "-Xlinker", str(out),
             str(CORE / "Settings/EliteAvatarStyle.swift"),
+            str(CORE / "Settings/EliteDeviceIdentity.swift"),
             str(CORE / "Network/EliteReadReceiptSettings.swift"),
             str(CORE / "Network/EliteReadReceiptGate.swift"),
             str(CORE / "Network/EliteSettingsUpdates.swift"),
@@ -61,9 +81,19 @@ def main():
             str(CORE / "Settings/EliteContentTools.swift"),
             str(CORE / "SyncCore/SyncCore_SecretChatLayer.swift"),
             str(CORE / "State/EliteSecretChatReceiptPolicy.swift"),
-            str(ROOT / "ci/tests/EliteReadReceiptTests.swift"), "-o", str(out / "EliteReadReceiptTests"),
+            str(ROOT / "ci/tests/EliteReadReceiptTests.swift"), str(ROOT / "ci/tests/EliteDeviceIdentityTests.swift"),
+            "-o", str(out / "EliteReadReceiptTests"),
         ], check=True)
         subprocess.run([str(out / "EliteReadReceiptTests")], check=True, timeout=30)
+        subprocess.run([
+            "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-warnings-as-errors",
+            "-I", str(out), "-L", str(out), "-lSwiftSignalKit", "-Xlinker", "-rpath", "-Xlinker", str(out),
+            str(CORE / "Network/NotificationTokenRegistrationResult.swift"),
+            str(CORE / "Network/ElitePushDiagnostics.swift"),
+            str(ROOT / "ci/tests/ElitePushRegistrationTests.swift"),
+            "-o", str(out / "ElitePushRegistrationTests"),
+        ], check=True)
+        subprocess.run([str(out / "ElitePushRegistrationTests")], check=True, timeout=30)
         subprocess.run([
             "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
             str(CORE / "Settings/EliteContentTools.swift"),
@@ -87,6 +117,11 @@ def main():
         subprocess.run([str(out / "EliteLocalOptionsTests")], check=True, timeout=30)
         # Parse the integration files too. This is syntax validation, not UIKit typechecking.
         integration = [
+            CORE / "TelegramEngine/AccountData/RegisterNotificationToken.swift",
+            CORE / "TelegramEngine/AccountData/TelegramEngineAccountData.swift",
+            ROOT / "submodules/TelegramUI/Sources/AppDelegate.swift",
+            ROOT / "submodules/TelegramUI/Sources/SharedAccountContext.swift",
+            ROOT / "submodules/SettingsUI/Sources/Privacy and Security/Recent Sessions/RecentSessionsController.swift",
             *sorted((ROOT / "submodules/EliteTools/Sources").glob("*.swift")),
             *sorted((CORE / "TelegramEngine/Messages").glob("Elite*.swift")),
             CORE / "State/AccountStateManagementUtils.swift",

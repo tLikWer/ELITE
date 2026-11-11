@@ -365,7 +365,37 @@ static NSData *base64_decode(NSString *str) {
 
 @end
 
-@implementation MTApiEnvironment
+@implementation MTApiEnvironment {
+    NSDictionary<NSString *, NSString *> *_deviceIdentity;
+}
+
+@synthesize deviceModel = _deviceModel;
+@synthesize systemVersion = _systemVersion;
+@synthesize appVersion = _appVersion;
+@synthesize systemLangCode = _systemLangCode;
+@synthesize langPackCode = _langPackCode;
+
+- (NSString *)deviceModel { return _deviceIdentity[@"deviceModel"] ?: _deviceModel; }
+- (NSString *)systemVersion { return _deviceIdentity[@"systemVersion"] ?: _systemVersion; }
+- (NSString *)appVersion { return _deviceIdentity[@"appVersion"] ?: _appVersion; }
+- (NSString *)systemLangCode { return _deviceIdentity[@"systemLangCode"] ?: _systemLangCode; }
+- (NSString *)langPackCode { return _deviceIdentity[@"langCode"] ?: _langPackCode; }
+- (NSDictionary<NSString *, NSString *> *)deviceIdentity { return _deviceIdentity ?: @{}; }
+
+- (MTApiEnvironment *)withUpdatedDeviceIdentity:(NSDictionary<NSString *, NSString *> *)deviceIdentity {
+    MTApiEnvironment *result = [self copy];
+    result.passwordInputHandler = self.passwordInputHandler;
+    NSMutableDictionary<NSString *, NSString *> *values = [[NSMutableDictionary alloc] init];
+    for (NSString *key in @[@"deviceModel", @"systemVersion", @"appVersion", @"systemLangCode", @"langCode"]) {
+        NSString *value = deviceIdentity[key];
+        if ([value isKindOfClass:[NSString class]] && value.length != 0) {
+            values[key] = value;
+        }
+    }
+    result->_deviceIdentity = [values copy];
+    [result _updateApiInitializationHash];
+    return result;
+}
 
 -(instancetype)init {
     self = [self initWithDeviceModelName:nil];
@@ -419,7 +449,7 @@ NSString *suffix = @"";
 }
 
 - (void)_updateApiInitializationHash {
-    _apiInitializationHash = [[NSString alloc] initWithFormat:@"apiId=%" PRId32 "&deviceModel=%@&systemVersion=%@&appVersion=%@&langCode=%@&layer=%@&langPack=%@&langPackCode=%@&proxy=%@&systemCode=%@", _apiId, _deviceModel, _systemVersion, _appVersion, _systemLangCode, _layer, _langPack, _langPackCode, _socksProxySettings, _systemCode];
+    _apiInitializationHash = [[NSString alloc] initWithFormat:@"apiId=%" PRId32 "&deviceModel=%@&systemVersion=%@&appVersion=%@&langCode=%@&layer=%@&langPack=%@&langPackCode=%@&proxy=%@&systemCode=%@", _apiId, self.deviceModel, self.systemVersion, self.appVersion, self.systemLangCode, _layer, _langPack, self.langPackCode, _socksProxySettings, _systemCode];
 }
 
 - (void)setLayer:(NSNumber *)layer {
@@ -826,9 +856,10 @@ NSString *suffix = @"";
 
 - (MTApiEnvironment *)withUpdatedLangPackCode:(NSString *)langPackCode {
     MTApiEnvironment *result = [[MTApiEnvironment alloc] initWithDeviceModelName:_deviceModelName];
+    result->_deviceIdentity = _deviceIdentity;
     
     result.apiId = self.apiId;
-    result.appVersion = self.appVersion;
+    result.appVersion = _appVersion;
     result.layer = self.layer;
     
     result.langPack = self.langPack;
@@ -850,14 +881,15 @@ NSString *suffix = @"";
 
 - (instancetype)copyWithZone:(NSZone *)__unused zone {
     MTApiEnvironment *result =  [[MTApiEnvironment alloc] initWithDeviceModelName:_deviceModelName];
+    result->_deviceIdentity = _deviceIdentity;
     
     result.apiId = self.apiId;
-    result.appVersion = self.appVersion;
+    result.appVersion = _appVersion;
     result.layer = self.layer;
     
     result.langPack = self.langPack;
     
-    result->_langPackCode = self.langPackCode;
+    result->_langPackCode = _langPackCode;
     result->_socksProxySettings = self.socksProxySettings;
     result->_networkSettings = self.networkSettings;
     result->_systemCode = self.systemCode;
@@ -874,14 +906,15 @@ NSString *suffix = @"";
 
 - (MTApiEnvironment *)withUpdatedSocksProxySettings:(MTSocksProxySettings *)socksProxySettings {
     MTApiEnvironment *result =  [[MTApiEnvironment alloc] initWithDeviceModelName:_deviceModelName];
+    result->_deviceIdentity = _deviceIdentity;
     
     result.apiId = self.apiId;
-    result.appVersion = self.appVersion;
+    result.appVersion = _appVersion;
     result.layer = self.layer;
     
     result.langPack = self.langPack;
     
-    result->_langPackCode = self.langPackCode;
+    result->_langPackCode = _langPackCode;
     result->_socksProxySettings = socksProxySettings;
     result->_networkSettings = self.networkSettings;
     result->_systemCode = self.systemCode;
@@ -898,14 +931,15 @@ NSString *suffix = @"";
 
 - (MTApiEnvironment *)withUpdatedNetworkSettings:(MTNetworkSettings *)networkSettings {
     MTApiEnvironment *result =  [[MTApiEnvironment alloc] initWithDeviceModelName:_deviceModelName];
+    result->_deviceIdentity = _deviceIdentity;
     
     result.apiId = self.apiId;
-    result.appVersion = self.appVersion;
+    result.appVersion = _appVersion;
     result.layer = self.layer;
     
     result.langPack = self.langPack;
     
-    result->_langPackCode = self.langPackCode;
+    result->_langPackCode = _langPackCode;
     result->_socksProxySettings = self.socksProxySettings;
     result->_networkSettings = networkSettings;
     result->_systemCode = self.systemCode;
@@ -922,14 +956,15 @@ NSString *suffix = @"";
 
 - (MTApiEnvironment *)withUpdatedSystemCode:(NSData *)systemCode {
     MTApiEnvironment *result =  [[MTApiEnvironment alloc] initWithDeviceModelName:_deviceModelName];
+    result->_deviceIdentity = _deviceIdentity;
     
     result.apiId = self.apiId;
-    result.appVersion = self.appVersion;
+    result.appVersion = _appVersion;
     result.layer = self.layer;
     
     result.langPack = self.langPack;
     
-    result->_langPackCode = self.langPackCode;
+    result->_langPackCode = _langPackCode;
     result->_socksProxySettings = self.socksProxySettings;
     result->_networkSettings = self.networkSettings;
     result->_systemCode = systemCode;

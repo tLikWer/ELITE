@@ -8,6 +8,7 @@ private func expect(_ value: @autoclosure () -> Bool, _ message: String) {
 @main
 struct EliteReadReceiptTests {
     static func main() {
+        testEliteDeviceIdentity()
         var reads = EliteVisibleReadTracker<Int, Int>()
         expect(reads.update(namespace: 0, index: 100, canRead: true, suppressed: true), "Initial local read applies")
         expect(!reads.update(namespace: 0, index: 100, canRead: true, suppressed: true), "Duplicate local read is deduplicated")

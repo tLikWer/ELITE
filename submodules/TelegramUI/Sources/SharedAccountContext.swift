@@ -1,4 +1,5 @@
 import Foundation
+import BuildConfig
 import UIKit
 import AsyncDisplayKit
 import TelegramCore
@@ -349,12 +350,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             guard let data else {
                 return nil
             }
-            let sandbox: Bool
-            #if DEBUG
-            sandbox = true
-            #else
-            sandbox = false
-            #endif
+            let sandbox = BuildConfig.apsEnvironment() == "development"
             return AuthorizationCodePushNotificationConfiguration(
                 token: hexString(data),
                 isSandbox: sandbox
@@ -1646,12 +1642,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
     }
     
     public func updateNotificationTokensRegistration() {
-        let sandbox: Bool
-        #if DEBUG
-        sandbox = true
-        #else
-        sandbox = false
-        #endif
+        let sandbox = BuildConfig.apsEnvironment() == "development"
         
         let settings = self.accountManager.sharedData(keys: [ApplicationSpecificSharedDataKeys.inAppNotificationSettings])
         |> map { sharedData -> (allAccounts: Bool, includeMuted: Bool) in
@@ -1669,13 +1660,25 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         })
         
         let updatedApsToken = self.apsNotificationToken |> distinctUntilChanged(isEqual: { $0 == $1 })
+        // Refresh on foreground entry and once per day while foregrounded. No background polling.
+        let foregroundRefresh = self.applicationBindings.applicationInForeground
+        |> distinctUntilChanged
+        |> mapToSignal { foreground -> Signal<Void, NoError> in
+            guard foreground else { return .never() }
+            return .single(()) |> then(Signal<Void, NoError>.single(()) |> delay(24.0 * 60.0 * 60.0, queue: .mainQueue()) |> restart)
+        }
+        let refresh = combineLatest(
+            Signal<Void, NoError>.single(()) |> then(foregroundRefresh),
+            Signal<Void, NoError>.single(()) |> then(ElitePushDiagnostics.shared.refreshRequested)
+        ) |> map { _, _ in () }
         self.registeredNotificationTokensDisposable.set((combineLatest(
             queue: .mainQueue(),
             settings,
             self.activeAccountContexts,
-            updatedApsToken
+            updatedApsToken,
+            refresh
         )
-        |> mapToSignal { settings, activeAccountsAndInfo, apsNotificationToken -> Signal<(Bool, Data?), NoError> in
+        |> mapToSignal { settings, activeAccountsAndInfo, apsNotificationToken, _ -> Signal<(Bool, Data?), NoError> in
             let (primary, activeAccounts, _) = activeAccountsAndInfo
             var appliedApsList: [Signal<Bool?, NoError>] = []
             var appliedVoipList: [Signal<Never, NoError>] = []
@@ -1725,6 +1728,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 } else {
                     if let apsNotificationToken {
                         appliedAps = account.engine.accountData.registerNotificationToken(token: apsNotificationToken, type: .aps(encrypt: true), sandbox: sandbox, otherAccountUserIds: (account.account.testingEnvironment ? activeTestingUserIds : activeProductionUserIds).filter({ $0 != account.account.peerId.id }), excludeMutedChats: !settings.includeMuted)
+                        |> map { !$0.requiresNewToken }
                     } else {
                         appliedAps = .single(true)
                     }
@@ -1743,7 +1747,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                 appliedVoipList.append(appliedVoip)
             }
             
-            let allApsSuccess = combineLatest(appliedApsList)
+            let noApsTokenInvalidated = combineLatest(appliedApsList)
             |> map { values -> Bool in
                 return !values.contains(false)
             }
@@ -1751,7 +1755,7 @@ public final class SharedAccountContextImpl: SharedAccountContext {
             let allVoipSuccess = combineLatest(appliedVoipList)
             
             return combineLatest(
-                allApsSuccess,
+                noApsTokenInvalidated,
                 Signal<Void, NoError>.single(Void())
                 |> then(
                     allVoipSuccess
@@ -1760,15 +1764,15 @@ public final class SharedAccountContextImpl: SharedAccountContext {
                     }
                 )
             )
-            |> map { allApsSuccess, _ -> (Bool, Data?) in
-                return (allApsSuccess, apsNotificationToken)
+            |> map { noApsTokenInvalidated, _ -> (Bool, Data?) in
+                return (noApsTokenInvalidated, apsNotificationToken)
             }
         }
-        |> deliverOnMainQueue).start(next: { [weak self] allApsSuccess, apsToken in
+        |> deliverOnMainQueue).start(next: { [weak self] noApsTokenInvalidated, apsToken in
             guard let self, let appDelegate = self.appDelegate else {
                 return
             }
-            if !allApsSuccess {
+            if !noApsTokenInvalidated {
                 if self.invalidatedApsToken != apsToken {
                     self.invalidatedApsToken = apsToken
                     

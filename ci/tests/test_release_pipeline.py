@@ -49,6 +49,8 @@ class IpaGateTests(unittest.TestCase):
         self.bad_cloud_services = False
         self.missing_store_icon = False
         self.embedded_apple_font = False
+        self.sandbox_signature = False
+        self.wrong_signed_bundle = False
         self.store_info, self.icon_folders = source_contract()
         for name, value in (("PRIVATE", self.private), ("ARTIFACTS", self.artifacts)):
             p = patch.object(elite, name, value)
@@ -114,6 +116,10 @@ class IpaGateTests(unittest.TestCase):
         suffix = info["CFBundleIdentifier"][len(self.config["bundle_id"]):]
         ent = self.entitlements(suffix)
         if args[0] == "codesign":
+            if self.sandbox_signature and not suffix:
+                ent["aps-environment"] = "development"
+            if self.wrong_signed_bundle and not suffix:
+                ent["application-identifier"] = self.config["team_id"] + ".another.app"
             if self.bad_cloud_services and not suffix:
                 ent["com.apple.developer.icloud-services"] = ["*"]
             return plistlib.dumps(ent)
@@ -130,11 +136,19 @@ class IpaGateTests(unittest.TestCase):
         elite.verify_ipa()
         self.assertEqual((self.artifacts / "Elite.ipa").read_bytes(), b"TEST IPA")
         self.assertFalse((self.artifacts / "Elite.ipa.pending").exists())
-        self.assertEqual(len(elite.read_json(self.artifacts / "verification.json")["signed_bundles"]), 7)
+        report = elite.read_json(self.artifacts / "verification.json")
+        self.assertEqual(len(report["signed_bundles"]), 7)
+        self.assertEqual(report["push_identity"]["build_number"], "100006")
+        self.assertEqual(report["push_identity"]["aps_environment"], "production")
+        self.assertEqual(report["push_identity"]["bundle_id"], self.config["bundle_id"])
+        self.assertEqual(report["push_identity"]["telegram_api_id_from_configuration"], self.config["api_id"])
+        self.assertEqual(report["ipa_sha256"], elite.hashlib.sha256(b"TEST IPA").hexdigest())
+        self.assertFalse(report["telegram_push_delivery_tested"])
+        self.assertNotIn("api_hash", report["push_identity"])
         self.host.assert_called_once_with(require_build_space=False)
 
     def test_verification_failures_never_expose_an_ipa_to_publishing(self):
-        for flag in ("fail_signature", "missing_extension", "bad_cloud_services", "missing_store_icon", "embedded_apple_font"):
+        for flag in ("fail_signature", "missing_extension", "bad_cloud_services", "missing_store_icon", "embedded_apple_font", "sandbox_signature", "wrong_signed_bundle"):
             with self.subTest(flag=flag):
                 setattr(self, flag, True)
                 with self.assertRaises(elite.ConfigError):

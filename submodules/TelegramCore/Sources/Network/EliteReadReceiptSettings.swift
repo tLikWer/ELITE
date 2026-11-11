@@ -77,6 +77,15 @@ public final class EliteReadReceiptSettings {
         set { self.set(newValue.rawValue, key: "activityMode") }
     }
 
+    public var deviceIdentity: EliteDeviceIdentity {
+        get {
+            self.defaults?.synchronize()
+            let values = self.defaults?.dictionary(forKey: self.prefix + "deviceIdentity.v1") as? [String: String] ?? [:]
+            return EliteDeviceIdentity(values: values)
+        }
+        set { self.set(newValue.values, key: "deviceIdentity.v1") }
+    }
+
     public var confirmCalls: Bool {
         get {
             self.defaults?.synchronize()

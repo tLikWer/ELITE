@@ -264,3 +264,46 @@ Added optional per-account confirmation of outgoing personal voice/video calls t
 Verification: 54/54 portable Elite Python tests passed, including new source mutation checks for account binding, missing secret-chat policy arguments, background activity and transport bypass. `ci/elite.py validate`, the real Postbox import audit and `git diff --check` passed. Existing icon/font/purpose-string and IPA-pipeline tests remain green; their synthetic IPA fixtures are not a newly built iOS artifact. Native preflight now includes real account-isolation/migration/extension-persistence/live-update/activity-gate tests and parses all changed integration files. It was invoked here and explicitly returned **NOT RUN: macOS and Xcode required**. No native tests, full Bazel build, device/server test or simulator frame review for this revision has run on Windows.
 
 Expected visual behavior and the two-device/account acceptance sequence are in `elite/READ_RECEIPTS.md`. In particular, changing account A must leave B unchanged, including when replying to B from notifications while A is selected. The owner must push, run the manual Codemagic build, and verify the new binary on devices. No push, CI run, publication or deployment was performed.
+
+## Follow-up: custom device identity (2026-11-11)
+
+Added Devices → current device → My device, with automatic/preset/custom device model, system version,
+app version, system language and connection language. Changes are drafts until Save; one-field and full
+reset restore automatic values. The existing server session details remain accessible. Settings use the
+owning account's App Group storage and apply to the initial network and live app/extension networks.
+MTApiEnvironment keeps overrides separate from automatic values, preserves them across all copy paths,
+and uses effective values in its initialization hash. Equal effective strings still retain the distinction
+between automatic and explicit choices, so a later language change/reset behaves correctly.
+
+Windows validation: 86/86 existing portable Python tests passed; `ci/elite.py validate`,
+`build-system/Make/PostboxImportCheck.py`, `git diff --check` passed. A dependency traversal found no
+SettingsUI cycle through the new EliteTools dependency (357 packages inspected). The portable suite's
+synthetic IPA/signing fixtures do not represent an iOS build of this revision.
+
+Added native tests for the actual Objective-C MTApiEnvironment through its Swift bridge, all environment
+copy/reset paths, and Swift identity validation, persistence, account isolation and update notifications.
+The native runner was invoked and returned **NOT RUN: macOS and Xcode required**. No full iOS build,
+server/device acceptance test or simulator frame recording was possible here; those remain unverified.
+The pre-recording visual expectations and acceptance sequence are in `elite/DEVICES.md`.
+
+## Follow-up: direct APNs diagnosis (2026-11-11)
+
+User reports TestFlight 13.1.1 (100020), no pushes both when locked and after force quit.
+No IPA or Codemagic artifacts for that build were available. Provider configuration in Telegram is
+unverified; official Telegram docs require configuring the application's APNs certificate separately
+from registering the device. The owner confirmed that their portal only exposes FCM/WNS, with no APNs
+section. Historical upload reports do not establish a working current onboarding route; this is an
+external blocker to claiming direct delivery is configured. No relay/backend or second user session was created.
+
+Registration now exposes boolFalse/RPC failures, preserves TOKEN_WAS_INVALIDATED behavior, retries escaped
+transient errors with bounded backoff, and supports foreground/daily/manual refresh. APNs environment
+comes from the provisioning-derived build variable used by the entitlements. Added an in-memory diagnostic
+screen and removed direct token logging in AppDelegate. The IPA verification report now identifies the
+signed build and its SHA-256 without claiming Telegram delivery. Native notification encryption and
+NotificationService were not changed.
+
+86/86 portable Elite Python tests, 46/46 Make tests, source validation, Postbox import audit and diff checks passed. Pipeline
+tests use synthetic credentials/IPA fixtures; their PASS text does not represent an actual IPA build.
+The native runner returned NOT RUN (macOS/Xcode unavailable). New native registration policy tests,
+full iOS build, UI frame review and live APNs/Telegram delivery remain unverified. See
+`elite/PUSH_DIAGNOSTICS.md` for exact evidence boundaries, visual expectations and device acceptance steps.

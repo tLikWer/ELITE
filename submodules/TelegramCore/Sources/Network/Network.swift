@@ -556,6 +556,7 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             
             apiEnvironment = apiEnvironment.withUpdatedNetworkSettings((networkSettings ?? NetworkSettings.defaultSettings).mtNetworkSettings)
             apiEnvironment.accessHostOverride = networkSettings?.backupHostOverride
+            apiEnvironment = apiEnvironment.withUpdatedDeviceIdentity(EliteReadReceiptSettings(accountId: accountId.int64).deviceIdentity.values)
             
             var appDataUpdatedImpl: ((Data?) -> Void)?
             let syncValue = Atomic<Data?>(value: nil)
@@ -919,6 +920,7 @@ public final class Network: NSObject {
     let requestService: NetworkEngineRequestService
     let basePath: String
     public let eliteSettings: EliteReadReceiptSettings
+    private let eliteDeviceIdentityDisposable = MetaDisposable()
     private let mainSessionDelegate: NetworkMainSessionDelegate
     /// Records requests and failures of every session, whichever engine runs them. Nil unless
     /// `network_telemetry_enabled` was set when the network started (always set in Debug builds).
@@ -1177,6 +1179,45 @@ public final class Network: NSObject {
         self.webProxyCarrierDemandDisposable.set(webProxyCarrierDemand.start(next: { wanted in
             WebProxyTransport.shared.setCarrierDemand(leaseToken, wanted: wanted && !leaseIsAppExtension)
         }))
+        self.eliteDeviceIdentityDisposable.set((self.eliteSettings.deviceIdentitySignal
+        |> deliverOn(queue)).start(next: { [weak self] value in
+            self?.applyEliteDeviceIdentity(value)
+        }))
+    }
+
+    public var eliteAutomaticDeviceIdentity: EliteDeviceIdentity {
+        let environment = self.context.apiEnvironment.withUpdatedDeviceIdentity(nil)
+        return EliteDeviceIdentity(values: [
+            "deviceModel": environment.deviceModel ?? "",
+            "systemVersion": environment.systemVersion ?? "",
+            "appVersion": environment.appVersion ?? "",
+            "systemLangCode": environment.systemLangCode ?? "",
+            "langCode": environment.langPackCode ?? ""
+        ])
+    }
+
+    private func applyEliteDeviceIdentity(_ value: EliteDeviceIdentity) {
+        self.context.updateApiEnvironment { environment in
+            guard let environment else { return nil }
+            // Equal wire values can still switch automatic <-> custom. Preserve that
+            // choice so a later language change or reset uses the correct baseline.
+            guard environment.deviceIdentity != value.values else { return nil }
+            let updated = environment.withUpdatedDeviceIdentity(value.values)
+            return updated
+        }
+    }
+
+    /// Persist and update this account's connection metadata without logging it out.
+    public func updateEliteDeviceIdentity(_ value: EliteDeviceIdentity) -> Signal<Never, NoError> {
+        return Signal { subscriber in
+            self.eliteSettings.deviceIdentity = value
+            self.applyEliteDeviceIdentity(value)
+            // Wait until the context has notified every network session before refreshing Devices.
+            self.context.performBatchUpdates {
+                subscriber.putCompletion()
+            }
+            return EmptyDisposable
+        }
     }
 
     func updateProxySettings(_ activeServer: ProxyServerSettings?) {
@@ -1221,6 +1262,7 @@ public final class Network: NSObject {
         self.shouldKeepConnectionDisposable.dispose()
         self.isUserOnlineDisposable.dispose()
         self.webProxyCarrierDemandDisposable.dispose()
+        self.eliteDeviceIdentityDisposable.dispose()
         WebProxyTransport.shared.setCarrierDemand(self.webProxyLeaseToken, wanted: false)
         self.appDataDisposable.dispose()
     }

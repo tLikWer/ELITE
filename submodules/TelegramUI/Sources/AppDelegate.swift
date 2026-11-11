@@ -582,6 +582,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         let apiId: Int32 = buildConfig.apiId
         let apiHash: String = buildConfig.apiHash
         let languagesCategory = "ios"
+        ElitePushDiagnostics.shared.configure(environment: BuildConfig.apsEnvironment(), apiId: apiId)
         
         let autolockDeadine: Signal<Int32?, NoError>
         if #available(iOS 10.0, *) {
@@ -606,12 +607,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 CallSessionManagerImplementationVersion(version: version, supportsVideo: supportsVideo)
             },
             appData: self.regularDeviceToken.get() |> map { token in
-                let tokenEnvironment: String
-                #if DEBUG
-                tokenEnvironment = "sandbox"
-                #else
-                tokenEnvironment = "production"
-                #endif
+                let tokenEnvironment = BuildConfig.apsEnvironment() == "development" ? "sandbox" : "production"
                 
                 let data = buildConfig.bundleData(withAppToken: token, tokenType: "apns", tokenEnvironment: tokenEnvironment, signatureDict: signatureDict)
                 if let data = data, let _ = String(data: data, encoding: .utf8) {
@@ -2181,12 +2177,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
     
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        Logger.shared.log("App \(self.episodeId)", "register for notifications: didRegisterForRemoteNotificationsWithDeviceToken (deviceToken: \(hexString(deviceToken)))")
+        Logger.shared.log("App \(self.episodeId)", "APNs token received (\(deviceToken.count) bytes, environment=\(BuildConfig.apsEnvironment()))")
+        ElitePushDiagnostics.shared.receivedToken(deviceToken)
         self.notificationTokenPromise.set(.single(deviceToken))
     }
     
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
-        Logger.shared.log("App \(self.episodeId)", "register for notifications: didFailToRegisterForRemoteNotificationsWithError (error: \(error))")
+        ElitePushDiagnostics.shared.failedToReceiveToken(code: (error as NSError).code)
+        Logger.shared.log("App \(self.episodeId)", "APNs token registration failed (code=\((error as NSError).code))")
     }
     
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {

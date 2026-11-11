@@ -16,6 +16,7 @@ import AlertComponent
 import AlertCheckComponent
 import AppBundle
 import ContextUI
+import EliteTools
 
 private final class RecentSessionsControllerArguments {
     let context: AccountContext
@@ -839,6 +840,24 @@ public func recentSessionsController(context: AccountContext, activeSessionsCont
             presentControllerImpl?(controller, nil)
         }
     }, openSession: { session in
+        if session.hash == 0 {
+            pushControllerImpl?(eliteDeviceIdentityController(context: context, updated: {
+                activeSessionsContext.loadMore()
+            }, showSession: {
+                // Read fresh server data; never paint local overrides over a server session.
+                updateSessionDisposable.set((activeSessionsContext.state
+                |> take(1)
+                |> deliverOnMainQueue).start(next: { state in
+                    let current = state.sessions.first(where: { $0.hash == 0 }) ?? session
+                    pushControllerImpl?(RecentSessionScreen(context: context, subject: .session(current), updateAcceptSecretChats: { value in
+                        updateSessionDisposable.set(activeSessionsContext.updateSessionAcceptsSecretChats(current, accepts: value).start())
+                    }, updateAcceptIncomingCalls: { value in
+                        updateSessionDisposable.set(activeSessionsContext.updateSessionAcceptsIncomingCalls(current, accepts: value).start())
+                    }, remove: { completion in completion() }))
+                }))
+            }))
+            return
+        }
         let controller = RecentSessionScreen(context: context, subject: .session(session), updateAcceptSecretChats: { value in
             updateSessionDisposable.set(activeSessionsContext.updateSessionAcceptsSecretChats(session, accepts: value).start())
         }, updateAcceptIncomingCalls: { value in

@@ -395,9 +395,27 @@ def verify_ipa():
                 require(info.get("MinimumOSVersion") == "15.0", "Unexpected iOS deployment target")
                 schemes = [scheme for item in info.get("CFBundleURLTypes", []) for scheme in item.get("CFBundleURLSchemes", [])]
                 require(project()["url_scheme"] in schemes, "Elite URL scheme missing")
+                push_identity = {
+                    "bundle_id": bid,
+                    "application_identifier": ent["application-identifier"],
+                    "aps_environment": ent["aps-environment"],
+                    "profile_aps_environment": profile["Entitlements"]["aps-environment"],
+                    "version": info["CFBundleShortVersionString"],
+                    "build_number": info["CFBundleVersion"],
+                    "telegram_api_id_from_configuration": config["api_id"],
+                }
             checked.append(bid)
         require(set(checked) == set(expected) and len(checked) == len(expected), "Required extension or Watch app missing/duplicated in IPA")
-    write_json(ARTIFACTS / "verification.json", {"signed_bundles": checked, "production_apns": True, "codesign_verified": True, "app_store_resource_checks": True, "runtime_tested": False, "apple_upload_validated": False})
+    with (PRIVATE / "output/Telegram.ipa").open("rb") as ipa_file:
+        ipa_hash = hashlib.sha256()
+        for block in iter(lambda: ipa_file.read(1024 * 1024), b""):
+            ipa_hash.update(block)
+    write_json(ARTIFACTS / "verification.json", {
+        "signed_bundles": checked, "production_apns": True, "codesign_verified": True,
+        "app_store_resource_checks": True, "push_identity": push_identity,
+        "ipa_sha256": ipa_hash.hexdigest(), "runtime_tested": False,
+        "telegram_push_delivery_tested": False, "apple_upload_validated": False,
+    })
     shutil.copyfile(PRIVATE / "output/Telegram.DSYMs.zip", ARTIFACTS / "Elite.DSYMs.zip")
     # Expose the IPA last, only after signature/entitlement verification succeeds.
     pending = ARTIFACTS / "Elite.ipa.pending"
