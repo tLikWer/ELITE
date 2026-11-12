@@ -1,5 +1,11 @@
 # Verification record — 2026-10-26
 
+## 2026-11-12 — Message signature, local content access and Metadata
+
+Added literal author-signature copying and a selectable JSON Metadata screen to the long-press message menu. Local copy/capture restrictions now use one policy across chat presentation, text/media renderers, galleries, shared media, file/audio viewers and existing Elite export/archive tools. Raw server flags remain unchanged and visible in metadata; server forwarding, ephemeral media lifetime and unpaid media access remain separate. Details, JSON limits and pre-recording visual expectations: [MESSAGE_MENU.md](MESSAGE_MENU.md).
+
+**91 portable Python tests passed**, as did `ci/elite.py validate`, the production Postbox import/access audit and `git diff --check`. New real Swift JSON tests and affected UI syntax inputs are wired into the native preflight. The native runner explicitly reported **NOT RUN: macOS and Xcode required**. No Swift/UIKit compilation, simulator installation, runtime acceptance, recorded frames, CI launch or publication is claimed on this Windows host. Synthetic IPA-fixture test output is not a newly built IPA.
+
 ## 2026-11-07 — Copyable profile ID
 
 Added one native labeled-value row at the start of the profile information section for cloud users/bots, legacy groups and channels/supergroups. It does not depend on username, phone visibility or cached description. Tap and long press copy the same raw Telegram peer number shown on screen, with the standard copy overlay. The value excludes Postbox namespace packing and Bot API marking. Existing row accessibility reads the ID label and value. Added the changed profile source to the macOS syntax preflight; UndoUI is already a direct Bazel dependency.

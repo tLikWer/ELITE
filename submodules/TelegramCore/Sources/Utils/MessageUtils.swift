@@ -535,6 +535,10 @@ public extension Message {
         }
     }
     
+    func isCopyProtectedLocally() -> Bool {
+        return EliteContentAccess.restrictsCopying(self.isCopyProtected())
+    }
+
     func isCopyProtected() -> Bool {
         if self.flags.contains(.CopyProtected) {
             return true

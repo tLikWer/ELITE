@@ -401,7 +401,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
     /// than captured once: `isCopyProtectionEnabled` is a peer setting that can flip while the
     /// bubble is on screen.
     private static func isCaptureProtected(item: ChatMessageBubbleContentItem) -> Bool {
-        return item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtected()
+        return item.associatedData.isCopyProtectionEnabled || item.message.isCopyProtectedLocally()
     }
 
     /// Builds (or reuses) the V2View. Same-message stableVersion bumps (streamed AI chunks) reuse
@@ -2409,7 +2409,7 @@ public class ChatMessageRichDataBubbleContentNode: ChatMessageBubbleContentNode 
             self.textSelectionState?.set(.single(state))
         }
 
-        let enableCopy = (!messageItem.associatedData.isCopyProtectionEnabled && !messageItem.message.isCopyProtected()) || messageItem.message.id.peerId.isVerificationCodes
+        let enableCopy = (!messageItem.associatedData.isCopyProtectionEnabled && !messageItem.message.isCopyProtectedLocally()) || messageItem.message.id.peerId.isVerificationCodes
         textSelectionNode.enableCopy = enableCopy
 
         var enableOtherActions = true

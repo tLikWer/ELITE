@@ -15,7 +15,7 @@ def validate(root=ROOT):
 
     for filename in ["EliteMessageArchiveEngine.swift", "EliteMessageExportEngine.swift"]:
         source = read(CORE / "TelegramEngine/Messages" / filename)
-        for guard in ["Namespaces.Peer.SecretChat", "isCopyProtected()", "AutoremoveTimeoutMessageAttribute",
+        for guard in ["Namespaces.Peer.SecretChat", "isCopyProtectedLocally()", "AutoremoveTimeoutMessageAttribute",
                       "AutoclearTimeoutMessageAttribute", "TelegramMediaExpiredContent",
                       "isCopyProtectionEnabled", "cached.flags.contains(.copyProtectionEnabled)",
                       "cached.flags.contains(.myCopyProtectionEnabled)"]:

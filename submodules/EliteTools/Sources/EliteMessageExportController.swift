@@ -47,7 +47,7 @@ final class EliteMessageExportController: EliteListController {
             guard let self else { return }
             defer { self.working = false; self.reloadEntries() }
             guard let messages else {
-                eliteAlert(self, context: self.context, title: self.l("Экспорт недоступен", "Export unavailable"), text: self.l("Выберите до 100 обычных сообщений без защиты копирования и таймера удаления.", "Select up to 100 ordinary messages without copy protection or a deletion timer.")); return
+                eliteAlert(self, context: self.context, title: self.l("Экспорт недоступен", "Export unavailable"), text: self.l("Выберите до 100 сообщений без таймера удаления.", "Select up to 100 messages without a deletion timer.")); return
             }
             do { try self.render(messages) } catch {
                 self.cleanup(); eliteAlert(self, context: self.context, title: self.l("Не удалось создать файл", "Could not create file"), text: error.localizedDescription)

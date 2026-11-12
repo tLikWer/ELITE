@@ -111,6 +111,13 @@ def main():
             "-o", str(out / "EliteContentToolsTests"),
         ], check=True)
         subprocess.run([str(out / "EliteContentToolsTests")], check=True, timeout=60)
+        subprocess.run([
+            "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
+            str(CORE / "Settings/EliteContentAccess.swift"),
+            str(CORE / "Settings/EliteJSONSnapshot.swift"),
+            str(ROOT / "ci/tests/EliteMessageMetadataTests.swift"), "-o", str(out / "EliteMessageMetadataTests"),
+        ], check=True)
+        subprocess.run([str(out / "EliteMessageMetadataTests")], check=True, timeout=30)
         test_archive_postbox(out)
         subprocess.run([
             "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
@@ -212,8 +219,42 @@ def main():
             ROOT / 'submodules/TelegramUI/Sources/ChatControllerOpenAttachmentMenu.swift',
             ROOT / 'submodules/TelegramUI/Sources/ContactSelectionController.swift',
         ])
+        # Local copy/capture policy spans renderers, gallery and export consumers.
+        integration.extend([
+            ROOT / 'submodules/ChatPresentationInterfaceState/Sources/ChatPresentationInterfaceState.swift',
+            ROOT / 'submodules/GalleryUI/Sources/ChatItemGalleryFooterContentNode.swift',
+            ROOT / 'submodules/GalleryUI/Sources/GalleryController.swift',
+            ROOT / 'submodules/GalleryUI/Sources/Items/ChatImageGalleryItem.swift',
+            ROOT / 'submodules/GalleryUI/Sources/Items/UniversalVideoGalleryItem.swift',
+            ROOT / 'submodules/PeerAvatarGalleryUI/Sources/AvatarGalleryItemFooterContentNode.swift',
+            ROOT / 'submodules/TelegramCore/Sources/Utils/MessageUtils.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageAnimatedStickerItemNode/Sources/ChatMessageAnimatedStickerItemNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageBubbleItemNode/Sources/ChatMessageBubbleItemNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageGiftBubbleContentNode/Sources/ChatMessageGiftBubbleContentNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageInstantVideoItemNode/Sources/ChatMessageInstantVideoItemNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageInteractiveFileNode/Sources/ChatMessageInteractiveFileNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageInteractiveInstantVideoNode/Sources/ChatMessageInteractiveInstantVideoNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageInteractiveMediaNode/Sources/ChatMessageInteractiveMediaNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageReplyInfoNode/Sources/ChatMessageReplyInfoNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageRichDataBubbleContentNode/Sources/ChatMessageRichDataBubbleContentNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageStickerItemNode/Sources/ChatMessageStickerItemNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift',
+            ROOT / 'submodules/TelegramUI/Components/MediaManager/PeerMessagesMediaPlaylist/Sources/PeerMessagesMediaPlaylist.swift',
+            ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoData.swift',
+            ROOT / 'submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreen.swift',
+            ROOT / 'submodules/TelegramUI/Sources/Chat/ChatControllerOpenPollContextMenu.swift',
+            ROOT / 'submodules/TelegramUI/Sources/Chat/ChatControllerOpenTodoContextMenu.swift',
+            ROOT / 'submodules/TelegramUI/Sources/ChatInterfaceStateContextMenus.swift',
+            ROOT / 'submodules/TelegramUI/Sources/ChatPinnedMessageTitlePanelNode.swift',
+            ROOT / 'submodules/TelegramUI/Sources/OpenChatMessage.swift',
+            ROOT / 'submodules/TelegramUI/Sources/OverlayAudioPlayerControllerNode.swift',
+            ROOT / 'submodules/TelegramUI/Sources/StoreDownloadedMedia.swift',
+        ])
         integration = sorted(set(integration))
         subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", *map(str, integration)], check=True)
+        # Swift rejects duplicate basenames in one invocation (TelegramUI has ChatController.swift too).
+        subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", str(ROOT / "submodules/AccountContext/Sources/ChatController.swift")], check=True)
         print("PASS native Elite receipt/content/archive tests, real Postbox persistence and integration syntax checks (UIKit typechecking requires full Bazel build)")
 
 

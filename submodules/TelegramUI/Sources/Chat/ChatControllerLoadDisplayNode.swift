@@ -2041,7 +2041,7 @@ extension ChatControllerImpl {
                         choices.addAction(UIAlertAction(title: eliteText(strongSelf.context, "Обычная отправка", "Standard sharing"), style: .default, handler: { [weak strongSelf] _ in
                             strongSelf?.present(shareController, in: .window(.root))
                         }))
-                        if !strongSelf.presentationInterfaceState.copyProtectionEnabled && !strongSelf.presentationInterfaceState.myCopyProtectionEnabled {
+                        if !strongSelf.presentationInterfaceState.isCopyProtectionEnforced {
                             choices.addAction(UIAlertAction(title: "PNG / JPEG / PDF / TXT", style: .default, handler: { [weak strongSelf] _ in
                                 guard let strongSelf else { return }
                                 strongSelf.push(eliteMessageExportController(context: strongSelf.context, ids: messages.map { $0.id }))

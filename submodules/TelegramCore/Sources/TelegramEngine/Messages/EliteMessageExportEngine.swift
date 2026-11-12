@@ -11,7 +11,7 @@ public struct EliteExportMessage {
 }
 
 public extension TelegramEngine.Messages {
-    /// Re-read authoritative storage at export time; reject the entire selection on any protected item.
+    /// Re-read storage at export time; local copy flags are policy-controlled, lifetime checks remain.
     func eliteExportMessages(ids: [EngineMessage.Id]) -> Signal<[EliteExportMessage]?, NoError> {
         return self.account.postbox.transaction { transaction -> [EliteExportMessage]? in
             guard !ids.isEmpty, ids.count <= 100 else { return nil }
@@ -19,13 +19,13 @@ public extension TelegramEngine.Messages {
             for id in Set(ids) {
                 guard let message = transaction.getMessage(id),
                     message.id.peerId.namespace != Namespaces.Peer.SecretChat,
-                    !message.isCopyProtected(), !message.containsSecretMedia,
+                    !message.isCopyProtectedLocally(), !message.containsSecretMedia,
                     message.adAttribute == nil,
                     !message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute }),
                     !message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) else { return nil }
-                if let peer = transaction.getPeer(id.peerId), peer.isCopyProtectionEnabled { return nil }
+                if let peer = transaction.getPeer(id.peerId), EliteContentAccess.restrictsCopying(peer.isCopyProtectionEnabled) { return nil }
                 if let cached = transaction.getPeerCachedData(peerId: id.peerId) as? CachedUserData,
-                    cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled) { return nil }
+                    EliteContentAccess.restrictsCopying(cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled)) { return nil }
                 messages.append(message)
             }
             return messages.sorted { $0.index < $1.index }.map { message in

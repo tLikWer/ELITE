@@ -21,6 +21,38 @@ import PresentationDataUtils
 import ChatPresentationInterfaceState
 
 extension ChatControllerImpl {
+    private func eliteMessageMetadataMenuItems(message: EngineMessage) -> [ContextMenuItem] {
+        var items: [ContextMenuItem] = []
+        if let signature = message.eliteAuthorSignature {
+            items.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Скопировать имя автора", "Copy author name"), textLayout: .secondLineWithValue(signature), icon: { theme in
+                generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor)
+            }, action: { [weak self] _, finish in
+                UIPasteboard.general.string = signature
+                finish(.default)
+                if let self {
+                    self.controllerInteraction?.displayUndo(.copy(text: eliteText(self.context, "Имя автора скопировано", "Author name copied")))
+                }
+            })))
+        }
+        items.append(.action(ContextMenuActionItem(text: "Metadata", icon: { theme in
+            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Info"), color: theme.contextMenu.primaryColor)
+        }, action: { [weak self] menu, finish in
+            guard let self else { finish(.default); return }
+            let peerCopyProtectionEnabled = self.presentationInterfaceState.copyProtectionEnabled || self.presentationInterfaceState.myCopyProtectionEnabled
+            let open = { [weak self] in
+                guard let self else { return }
+                self.push(eliteMessageMetadataController(context: self.context, message: message, peerCopyProtectionEnabled: peerCopyProtectionEnabled))
+            }
+            if let menu {
+                menu.dismiss(completion: open)
+            } else {
+                finish(.default)
+                open()
+            }
+        })))
+        return items
+    }
+
     func openMessageContextMenu(message: EngineMessage, selectAll: Bool, node: ASDisplayNode, frame: CGRect, anyRecognizer: UIGestureRecognizer?, location: CGPoint?) -> Void {
         if self.presentationInterfaceState.interfaceState.selectionState != nil {
             return
@@ -67,10 +99,8 @@ extension ChatControllerImpl {
                 var actions = actions
                 switch actions.content {
                 case let .list(itemList):
-                    if itemList.isEmpty {
-                        return
-                    }
                     var eliteItems = itemList
+                    eliteItems.append(contentsOf: self.eliteMessageMetadataMenuItems(message: EngineMessage(topMessage)))
                     if self.context.account.network.eliteSettings.isEnabled,
                        topMessage.flags.contains(.Incoming), topMessage.id.peerId != self.context.account.peerId,
                        topMessage.id.namespace == Namespaces.Message.Cloud || topMessage.id.namespace == Namespaces.Message.SecretIncoming {
@@ -104,7 +134,9 @@ extension ChatControllerImpl {
                         })))
                     }
                     actions.content = .list(eliteItems)
-                case .custom, .twoLists:
+                case let .twoLists(first, second):
+                    actions.content = .twoLists(first, second + self.eliteMessageMetadataMenuItems(message: EngineMessage(topMessage)))
+                case .custom:
                     break
                 }
                 
@@ -126,9 +158,9 @@ extension ChatControllerImpl {
                             break
                         }
                     }
-                    if self.presentationInterfaceState.myCopyProtectionEnabled && !isAction && !isAd {
+                    if EliteContentAccess.restrictsCopying(self.presentationInterfaceState.myCopyProtectionEnabled) && !isAction && !isAd {
                         tip = .messageCopyProtection(text: self.presentationData.strings.Conversation_CopyProtectionInfoPrivateYou)
-                    } else if self.presentationInterfaceState.copyProtectionEnabled && !isAction && !isAd {
+                    } else if EliteContentAccess.restrictsCopying(self.presentationInterfaceState.copyProtectionEnabled) && !isAction && !isAd {
                         if case .scheduledMessages = self.subject {
                         } else {
                             if let peer = self.presentationInterfaceState.renderedPeer?.peer {
@@ -371,7 +403,7 @@ extension ChatControllerImpl {
                     }
                 }
                 
-                let isSecret = self.presentationInterfaceState.copyProtectionEnabled || self.presentationInterfaceState.myCopyProtectionEnabled || self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat
+                let isSecret = EliteContentAccess.restrictsCopying(self.presentationInterfaceState.isCopyProtectionEnforced || self.chatLocation.peerId?.namespace == Namespaces.Peer.SecretChat)
                 let controller = makeContextController(presentationData: self.presentationData, source: source, items: actionsSignal, recognizer: recognizer, gesture: gesture, disableScreenshots: isSecret, hideReactionPanelTail: hideReactionPanelTail)
                 controller.dismissed = { [weak self] in
                     self?.canReadHistory.set(true)

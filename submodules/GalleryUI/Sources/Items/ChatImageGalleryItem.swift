@@ -143,7 +143,7 @@ class ChatImageGalleryItem: GalleryItem {
         self.mediaSubject = mediaSubject
         self.location = location
         self.translateToLanguage = translateToLanguage
-        self.peerIsCopyProtected = peerIsCopyProtected
+        self.peerIsCopyProtected = EliteContentAccess.restrictsCopying(peerIsCopyProtected)
         self.isSecret = isSecret
         self.displayInfoOnTop = displayInfoOnTop
         self.performAction = performAction
@@ -363,7 +363,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
     }
     
     private func setupImageRecognition(_ generate: @escaping (TransformImageArguments) -> DrawingContext?, dimensions: PixelDimensions) {
-        guard let message = self.message, !message.isCopyProtected() && message.paidContent == nil else {
+        guard let message = self.message, !message.isCopyProtectedLocally() && message.paidContent == nil else {
             return
         }
         let displaySize = dimensions.cgSize.fitted(CGSize(width: 1280.0, height: 1280.0)).dividedByScreenScale().integralFloor
@@ -462,9 +462,9 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
         self.mediaSubject = mediaSubject
         self.displayInfo = displayInfo
         self.translateToLanguage = translateToLanguage
-        self.peerIsCopyProtected = peerIsCopyProtected
+        self.peerIsCopyProtected = EliteContentAccess.restrictsCopying(peerIsCopyProtected)
         self.isSecret = isSecret
-        self.imageNode.captureProtected = message.id.peerId.namespace == Namespaces.Peer.SecretChat || message.isCopyProtected() || peerIsCopyProtected || isSecret || message.paidContent != nil
+        self.imageNode.captureProtected = EliteContentAccess.restrictsCopying(message.id.peerId.namespace == Namespaces.Peer.SecretChat || peerIsCopyProtected) || message.isCopyProtectedLocally() || isSecret || message.paidContent != nil
         self.updateFooter(animated: false)
         
         var title: String?
@@ -738,7 +738,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
                     f(.default)
                 })))
                 
-                if !message.isCopyProtected() && !self.peerIsCopyProtected && message.paidContent == nil, let media = self.contextAndMedia?.1 {
+                if !message.isCopyProtectedLocally() && !self.peerIsCopyProtected && message.paidContent == nil, let media = self.contextAndMedia?.1 {
                     items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Gallery_CreateSticker, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Sticker"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
                         f(.default)
                         guard let self else {

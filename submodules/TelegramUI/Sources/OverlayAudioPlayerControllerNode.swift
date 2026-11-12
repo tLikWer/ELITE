@@ -575,8 +575,8 @@ final class OverlayAudioPlayerControllerNode: ViewControllerTracingNode, ASGestu
             let isFirstTime = self.savedIds == nil
             self.savedIds = savedIds
             self.savedIdsPromise.set(.single(savedIds))
-            self.copyProtectionEnabled = copyProtectionEnabled
-            self.controlsNode.forceCopyProtected.set(copyProtectionEnabled)
+            self.copyProtectionEnabled = EliteContentAccess.restrictsCopying(copyProtectionEnabled)
+            self.controlsNode.forceCopyProtected.set(self.copyProtectionEnabled)
             self.peer = peer
             
             let transition: ContainedViewLayoutTransition = isFirstTime ? .immediate : .animated(duration: 0.5, curve: .spring)

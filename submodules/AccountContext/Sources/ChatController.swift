@@ -127,7 +127,7 @@ public final class ChatMessageItemAssociatedData: Equatable {
         self.tonGiftStickers = tonGiftStickers
         self.forcedResourceStatus = forcedResourceStatus
         self.currentlyPlayingMessageId = currentlyPlayingMessageId
-        self.isCopyProtectionEnabled = isCopyProtectionEnabled
+        self.isCopyProtectionEnabled = EliteContentAccess.restrictsCopying(isCopyProtectionEnabled)
         self.availableReactions = availableReactions
         self.availableMessageEffects = availableMessageEffects
         self.savedMessageTags = savedMessageTags

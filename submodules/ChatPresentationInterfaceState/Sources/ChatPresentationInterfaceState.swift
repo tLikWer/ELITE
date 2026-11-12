@@ -557,6 +557,10 @@ public final class ChatPresentationInterfaceState: Equatable {
     public let currentSendAsPeerId: PeerId?
     public let copyProtectionEnabled: Bool
     public let myCopyProtectionEnabled: Bool
+
+    public var isCopyProtectionEnforced: Bool {
+        return EliteContentAccess.restrictsCopying(self.copyProtectionEnabled || self.myCopyProtectionEnabled)
+    }
     public let hasAtLeast3Messages: Bool
     public let hasPlentyOfMessages: Bool
     public let isPremium: Bool

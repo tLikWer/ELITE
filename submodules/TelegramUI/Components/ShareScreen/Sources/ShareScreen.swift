@@ -394,7 +394,7 @@ public final class ShareScreen: ViewControllerComponentContainer {
         case let .url(url): self.copyText = url; self.copyIsLink = true
         case let .text(text): self.copyText = text.isEmpty ? nil : text
         case let .messages(messages):
-            if let message = messages.first, messages.allSatisfy({ !$0.isCopyProtected() }) {
+            if let message = messages.first, messages.allSatisfy({ !$0.isCopyProtectedLocally() }) {
                 let text = messages.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
                 let fallbackText = text.isEmpty ? nil : text
                 let sameGroup = message.groupingKey != nil && messages.allSatisfy { $0.groupingKey == message.groupingKey }

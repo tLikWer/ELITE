@@ -28,7 +28,7 @@ class ToolsBoundaryTests(unittest.TestCase):
         for engine in ["EliteMessageArchiveEngine.swift", "EliteMessageExportEngine.swift"]:
             path = f"submodules/TelegramCore/Sources/TelegramEngine/Messages/{engine}"
             source = (ROOT / path).read_text(encoding="utf-8")
-            for guard in ["Namespaces.Peer.SecretChat", "AutoclearTimeoutMessageAttribute", "isCopyProtected()", "myCopyProtectionEnabled"]:
+            for guard in ["Namespaces.Peer.SecretChat", "AutoclearTimeoutMessageAttribute", "isCopyProtectedLocally()", "myCopyProtectionEnabled"]:
                 with self.subTest(engine=engine, guard=guard), self.assertRaises(ValueError):
                     checks.validate(OverlayPath(path, source.replace(guard, "REMOVED")))
 

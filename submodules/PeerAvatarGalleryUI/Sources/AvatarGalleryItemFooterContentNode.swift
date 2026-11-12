@@ -75,7 +75,7 @@ final class AvatarGalleryItemFooterContentNode: GalleryFooterContentNode {
                 }
             
                 if let peer = peer {
-                    canShare = !peer.isCopyProtectionEnabled
+                    canShare = !EliteContentAccess.restrictsCopying(peer.isCopyProtectionEnabled)
                 }
             default:
                 break

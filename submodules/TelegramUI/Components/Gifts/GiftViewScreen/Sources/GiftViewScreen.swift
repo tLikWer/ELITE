@@ -3197,7 +3197,7 @@ private final class GiftViewSheetContent: CombinedComponent {
 
             let canCopyGiftMessageText: Bool
             if case let .message(message) = subject {
-                canCopyGiftMessageText = !message._asMessage().isCopyProtected()
+                canCopyGiftMessageText = !message._asMessage().isCopyProtectedLocally()
             } else {
                 canCopyGiftMessageText = true
             }

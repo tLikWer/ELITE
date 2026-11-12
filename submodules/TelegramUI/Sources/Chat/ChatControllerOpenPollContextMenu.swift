@@ -94,7 +94,7 @@ extension ChatControllerImpl {
             }
             
             var canReply = canReplyInChat(self.presentationInterfaceState, accountPeerId: self.context.account.peerId)
-            if !canSendMessagesToChat(self.presentationInterfaceState) && (self.presentationInterfaceState.copyProtectionEnabled || message.isCopyProtected()) {
+            if !canSendMessagesToChat(self.presentationInterfaceState) && (self.presentationInterfaceState.isCopyProtectionEnforced || message.isCopyProtectedLocally()) {
                 canReply = false
             }
             

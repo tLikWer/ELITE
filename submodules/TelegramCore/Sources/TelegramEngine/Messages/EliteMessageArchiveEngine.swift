@@ -25,12 +25,12 @@ func eliteMessageContentWasEdited(_ previous: Message, _ updated: StoreMessage) 
 func eliteCaptureMessage(_ message: Message?, kind: EliteArchivedMessage.Kind, transaction: Transaction, archive: inout EliteMessageArchiveCaptureState) {
     guard let message, message.id.namespace == Namespaces.Message.Cloud,
         message.id.peerId.namespace != Namespaces.Peer.SecretChat,
-        message.flags.contains(.Incoming), !message.isCopyProtected(),
+        message.flags.contains(.Incoming), !message.isCopyProtectedLocally(),
         !message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute }),
         !message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) else { return }
-    if let peer = transaction.getPeer(message.id.peerId), peer.isCopyProtectionEnabled { return }
+    if let peer = transaction.getPeer(message.id.peerId), EliteContentAccess.restrictsCopying(peer.isCopyProtectionEnabled) { return }
     if let cached = transaction.getPeerCachedData(peerId: message.id.peerId) as? CachedUserData,
-        cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled) { return }
+        EliteContentAccess.restrictsCopying(cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled)) { return }
     // Avoid decoding megabytes of history for ordinary incoming/typing/presence updates.
     if archive.value == nil {
         archive.value = transaction.getPreferencesEntry(key: PreferencesKeys.eliteMessageArchive)?.get(EliteMessageArchive.self) ?? EliteMessageArchive()
@@ -52,9 +52,9 @@ public extension TelegramEngine.Messages {
         return self.account.postbox.preferencesView(keys: [PreferencesKeys.eliteMessageArchive])
         |> mapToSignal { _ in
             return self.account.postbox.transaction { transaction -> [EliteMessageHistoryItem] in
-                if transaction.getPeer(peerId)?.isCopyProtectionEnabled == true { return [] }
+                if EliteContentAccess.restrictsCopying(transaction.getPeer(peerId)?.isCopyProtectionEnabled == true) { return [] }
                 if let cached = transaction.getPeerCachedData(peerId: peerId) as? CachedUserData,
-                   cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled) { return [] }
+                   EliteContentAccess.restrictsCopying(cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled)) { return [] }
                 let archive = transaction.getPreferencesEntry(key: PreferencesKeys.eliteMessageArchive)?.get(EliteMessageArchive.self) ?? EliteMessageArchive()
                 let records = archive.records.filter { record in
                     guard record.peerId == peerId.toInt64() else { return false }
@@ -75,7 +75,7 @@ public extension TelegramEngine.Messages {
                     let message = Message(stableId: UInt32(index + 1), stableVersion: 0, id: id, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: record.threadId, timestamp: record.sentAt, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: author, text: record.text, attributes: attributes, media: media, peers: peers, associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
                     return EliteMessageHistoryItem(message: EngineMessage(message), date: record.capturedAt, author: record.author, isCurrent: false)
                 }
-                if let messageId, !items.isEmpty, let message = transaction.getMessage(messageId), !message.isCopyProtected() {
+                if let messageId, !items.isEmpty, let message = transaction.getMessage(messageId), !message.isCopyProtectedLocally() {
                     items.append(EliteMessageHistoryItem(message: EngineMessage(message), date: Int32(Date().timeIntervalSince1970), author: message.author.map { EnginePeer($0).debugDisplayTitle } ?? "", isCurrent: true))
                 }
                 return items
