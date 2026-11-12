@@ -329,3 +329,29 @@ late replies after reset, persistence migration and account isolation. 86/86 por
 validation, Postbox import audit and diff checks passed. Native execution returned NOT RUN on Windows;
 full iOS compilation, device recovery and the required visual frame review remain unverified.
 See `elite/DEVICES.md` for expectations and the safe recovery/acceptance sequence.
+
+## Follow-up: Codemagic build 24 bootstrap (2026-11-12)
+
+Inspected the live log for build `6af55e129679c85ac0aef307`, branch `elite`, commit
+`aad7df0de928c54d6b0d24e7695c1f800a1774a8`. The bootstrap step exited 70 before app
+compilation: `xcodebuild -downloadComponent MetalToolchain` failed fetching Apple's
+component catalog (`RequestedBuild = 27A266a`) on the selected Xcode 27.1 image.
+The earlier Git keychain diagnostic did not stop the step; source validation completed.
+
+Bootstrap now first compiles an iPhoneOS Metal shader and links a nonempty metallib.
+Working installed tools skip the optional download. Missing/broken tools invoke Apple's
+installer with up to three attempts, clearing xcrun's lookup cache and repeating the
+compile/link probe each time. An installer success alone never passes the check. A
+persistent catalog outage with no usable compiler still fails explicitly; this patch
+does not establish that Apple's catalog is available or the CI image has working Metal.
+
+Also included the seven message-menu files left untracked when the preceding source
+changes were committed: the metadata viewer, engine snapshot adapter, JSON serializer,
+local content-access policy, portable/native tests and acceptance notes. The previous
+commit referenced these missing sources and native test inputs.
+
+Validation: 99/99 portable CI tests passed, including eight tests running the real Bash
+helper against simulated Apple tools. Source validation, the Postbox import audit,
+Bash syntax and diff checks passed. The native runner returned **NOT RUN: macOS and
+Xcode required**. These tests do not compile real Metal or the iOS app. No new Codemagic
+run, IPA, device test or simulator frame recording is claimed by this local verification.

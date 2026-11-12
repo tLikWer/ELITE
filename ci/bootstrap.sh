@@ -22,9 +22,6 @@ python3 ci/elite.py validate
 xcrun --find clang
 xcrun --find swiftc
 xcrun --find actool
-# Metal is an optional Xcode component and may be absent on fresh CI machines.
-# Download the component for the selected Xcode using Apple's installer.
-xcodebuild -downloadComponent MetalToolchain
-# Finding the launcher succeeds even when the actual toolchain is missing.
-# Execute the compiler so bootstrap fails before the expensive Bazel build.
-xcrun metal -v
+# Probe installed Metal before depending on Apple's component catalog. A catalog
+# outage must not fail a machine that can already compile and link iOS shaders.
+bash ci/ensure_metal_toolchain.sh
