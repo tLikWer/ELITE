@@ -25,7 +25,10 @@ class CacheArchiveTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
+        # Match elite.ROOT's canonical path. macOS TMPDIR commonly starts with
+        # /var, which resolves through a symlink to /private/var; cleanup compares
+        # resolved descendants against ROOT to prevent deleting outside it.
+        self.root = Path(self.tmp.name).resolve()
         self.disk = self.root / "build-input/bazel-cache"
         (self.root / "elite").mkdir()
         (self.root / "elite-private").mkdir()

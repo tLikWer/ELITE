@@ -54,6 +54,20 @@ The first successful run seeds Codemagic's cache; compare the next run on the
 same toolchain using both build-performance.json and the total Codemagic time
 (including cache download/upload). No speedup percentage has been measured yet.
 
+## Build 27 follow-up
+
+Build `6af8a9b690e83b09c4fa4cd4` at commit `ef89cc884a` stopped in the Python
+test stage after 3m 40s, before native compilation. The cache cleanup test patched
+`elite.ROOT` with an unresolved temporary path. On macOS, `/var` resolves through
+`/private/var`, so the cleanup containment guard correctly rejected the mismatch.
+The fixture now resolves its temporary root, matching the production ROOT setup;
+the production cleanup guard is unchanged.
+
+Reproduced the identical exception on Windows using a junction as the temporary
+directory root before the fix. After the fix, all 108 CI tests passed with that
+same aliased temporary root (28.827s); `git diff --check` also passed. This verifies
+the reported test failure, not a new native iOS/Codemagic build.
+
 References:
 
 - [Codemagic caching](https://docs.codemagic.io/knowledge-codemagic/caching/):
