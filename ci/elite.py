@@ -298,6 +298,35 @@ def check_identity():
     print("PASS: all profiles match a usable Distribution identity")
 
 
+def check_publishing():
+    """Check the API key's app access before compiling, then pin altool's target."""
+    config = make_configuration(os.environ, project())
+    app_id = config["appstore_id"]
+    try:
+        response = capture(["app-store-connect", "apps", "get", app_id, "--json"])
+    except ConfigError:
+        raise ConfigError("App Store Connect cannot read APP_STORE_APPLE_ID with the selected integration. "
+                          "Check the app ID, API key access and Apple team before building.") from None
+    try:
+        app = json.loads(response)
+    except json.JSONDecodeError:
+        raise ConfigError("App Store Connect returned invalid app metadata") from None
+    if isinstance(app, dict) and "data" in app:
+        app = app["data"]
+    require(isinstance(app, dict) and app.get("id") == app_id,
+            "App Store Connect returned a different application ID")
+    attributes = app.get("attributes", {})
+    require(isinstance(attributes, dict) and attributes.get("bundleId") == config["bundle_id"],
+            "APP_STORE_APPLE_ID belongs to a different Bundle ID; correct elite_credentials")
+    env_path = os.environ.get("CM_ENV")
+    require(env_path, "CM_ENV is required to configure the Codemagic publishing step")
+    # This is the numeric app record ID, NOT publish --apple-id (the login email).
+    # The built-in publisher forwards this documented environment option to altool.
+    with Path(env_path).open("a", encoding="utf-8") as env_file:
+        env_file.write(f"\nAPP_STORE_CONNECT_ALTOOL_ADDITIONAL_ARGUMENTS=--apple-id {app_id}\n")
+    print("PASS: App Store Connect app ID and Bundle ID match; explicit altool app ID configured")
+
+
 def build_number(env):
     explicit = env.get("ELITE_BUILD_NUMBER", "").strip()
     if explicit:
@@ -448,7 +477,7 @@ def cleanup():
 
 
 def main():
-    commands = {"validate": validate, "check-host": check_host, "prepare": prepare, "check-identity": check_identity, "build": build, "verify-ipa": verify_ipa, "cleanup": cleanup}
+    commands = {"validate": validate, "check-host": check_host, "prepare": prepare, "check-identity": check_identity, "check-publishing": check_publishing, "build": build, "verify-ipa": verify_ipa, "cleanup": cleanup}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=commands)
     args = parser.parse_args()

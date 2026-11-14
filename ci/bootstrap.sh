@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 python3 ci/elite.py check-host
+python3 ci/elite.py check-publishing
 command -v git-lfs >/dev/null
 # A personal fork need not contain Telegram's tags; only the pinned commit matters.
 # Restore ancestry when the CI checkout is shallow before checking source provenance.

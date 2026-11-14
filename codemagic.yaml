@@ -29,7 +29,7 @@ workflows:
         # Only authenticated ciphertext. Never cache the workspace or raw Bazel outputs.
         - $CM_BUILD_DIR/build-input/elite-ci-cache
     scripts:
-      - name: Check Xcode and fetch pinned source dependencies
+      - name: Check publishing access, Xcode and pinned source dependencies
         script: bash ci/bootstrap.sh
       - name: Validate Elite configuration and run portable tests
         script: |
