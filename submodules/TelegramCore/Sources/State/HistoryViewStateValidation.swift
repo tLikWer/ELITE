@@ -43,6 +43,7 @@ private enum HistoryState {
     }
     
     func isMessageValid(_ message: Message) -> Bool {
+        if message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) { return true }
         switch self {
         case let .channel(_, state):
             if let invalidatedPts = state.invalidatedPts {
@@ -856,10 +857,10 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                                         return Set(maybeRemovedMessageIds).subtracting(ids)
                                     }
                                     |> `catch` { _ -> Signal<Set<MessageId>, NoError> in
-                                        return .single(Set(maybeRemovedMessageIds))
+                                        return .single(Set())
                                     }
                                 }
-                                return .single(Set(maybeRemovedMessageIds))
+                                return .single(Set())
                             } |> switchToLatest
                         default:
                             actuallyRemovedMessagesSignal = .single(Set(maybeRemovedMessageIds))
@@ -869,6 +870,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                 return actuallyRemovedMessagesSignal
                 |> mapToSignal { removedMessageIds -> Signal<Void, NoError> in
                     return postbox.transaction { transaction -> Void in
+                        eliteCaptureMessageUpdates(storeMessages, transaction: transaction)
                         var validMessageIds = Set<MessageId>()
                         for message in storeMessages {
                             if case let .Id(id) = message.id {
@@ -893,7 +895,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                                     }
                                     
                                     transaction.updateMessage(id, update: { currentMessage in
-                                        if updatedTimestamp != timestamp {
+                                        if updatedTimestamp != timestamp || eliteMessageContentWasEdited(currentMessage, message) {
                                             var updatedLocalTags = message.localTags
                                             if currentMessage.localTags.contains(.OutgoingLiveLocation) {
                                                 updatedLocalTags.insert(.OutgoingLiveLocation)
@@ -992,7 +994,7 @@ private func validateBatch(postbox: Postbox, network: Network, transaction: Tran
                                         return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: updatedTags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: attributes, media: currentMessage.media))
                                     })
                                 } else {
-                                    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
+                                    eliteDeleteMessagesFromServer([id], transaction: transaction, mediaBox: postbox.mediaBox)
                                     Logger.shared.log("HistoryValidation", "deleting message \(id) in \(id.peerId)")
                                 }
                             }
@@ -1102,10 +1104,10 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
                             return Set(maybeRemovedMessageIds).subtracting(ids)
                         }
                         |> `catch` { _ -> Signal<Set<MessageId>, NoError> in
-                            return .single(Set(maybeRemovedMessageIds))
+                            return .single(Set())
                         }
                     }
-                    return .single(Set(maybeRemovedMessageIds))
+                    return .single(Set())
                 }
                 |> switchToLatest
             }
@@ -1113,6 +1115,7 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
             return actuallyRemovedMessagesSignal
             |> mapToSignal { removedMessageIds -> Signal<Void, NoError> in
                 return postbox.transaction { transaction -> Void in
+                    eliteCaptureMessageUpdates(storeMessages, transaction: transaction)
                     var validMessageIds = Set<MessageId>()
                     for message in storeMessages {
                         if case let .Id(id) = message.id {
@@ -1137,7 +1140,7 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
                                 }
                                 
                                 transaction.updateMessage(id, update: { currentMessage in
-                                    if updatedTimestamp != timestamp {
+                                    if updatedTimestamp != timestamp || eliteMessageContentWasEdited(currentMessage, message) {
                                         var updatedLocalTags = message.localTags
                                         if currentMessage.localTags.contains(.OutgoingLiveLocation) {
                                             updatedLocalTags.insert(.OutgoingLiveLocation)
@@ -1175,7 +1178,7 @@ private func validateReplyThreadBatch(postbox: Postbox, network: Network, transa
                 
                     for id in removedMessageIds {
                         if !validMessageIds.contains(id) {
-                            _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: [id])
+                            eliteDeleteMessagesFromServer([id], transaction: transaction, mediaBox: postbox.mediaBox)
                             Logger.shared.log("HistoryValidation", "deleting thread message \(id) in \(id.peerId)")
                         }
                     }

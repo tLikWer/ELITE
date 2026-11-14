@@ -5,6 +5,70 @@ import SwiftSignalKit
 struct EliteMessageArchiveCaptureState {
     var value: EliteMessageArchive?
     var changed = false
+
+    func save(transaction: Transaction) {
+        if self.changed, let value = self.value {
+            transaction.updatePreferencesEntry(key: PreferencesKeys.eliteMessageArchive, { _ in PreferencesEntry(value) })
+        }
+    }
+}
+
+/// A local tombstone: the server no longer has this ordinary cloud message.
+public final class EliteDeletedMessageAttribute: MessageAttribute {
+    public let deletedAt: Int32
+    public init(deletedAt: Int32) { self.deletedAt = deletedAt }
+    public init(decoder: PostboxDecoder) { self.deletedAt = decoder.decodeInt32ForKey("at", orElse: 0) }
+    public func encode(_ encoder: PostboxEncoder) { encoder.encodeInt32(self.deletedAt, forKey: "at") }
+}
+
+private func eliteArchivedResourceIds(_ media: Media, into ids: inout Set<MediaResourceId>, depth: Int = 0) {
+    guard depth < 8 else { return }
+    if let image = media as? TelegramMediaImage {
+        for representation in image.representations { ids.insert(representation.resource.id) }
+    } else if let file = media as? TelegramMediaFile {
+        ids.insert(file.resource.id)
+        for preview in file.previewRepresentations { ids.insert(preview.resource.id) }
+        for thumbnail in file.videoThumbnails { ids.insert(thumbnail.resource.id) }
+        for alternative in file.alternativeRepresentations { eliteArchivedResourceIds(alternative, into: &ids, depth: depth + 1) }
+    } else if let webpage = media as? TelegramMediaWebpage, case let .Loaded(content) = webpage.content {
+        if let image = content.image { eliteArchivedResourceIds(image, into: &ids, depth: depth + 1) }
+        if let file = content.file { eliteArchivedResourceIds(file, into: &ids, depth: depth + 1) }
+    } else if let game = media as? TelegramMediaGame {
+        if let image = game.image { eliteArchivedResourceIds(image, into: &ids, depth: depth + 1) }
+        if let file = game.file { eliteArchivedResourceIds(file, into: &ids, depth: depth + 1) }
+    }
+}
+
+/// Protect already downloaded archive attachments from automatic cache eviction.
+/// Recreate the leases on account startup; release them when records are cleared or evicted.
+func managedEliteArchiveResources(postbox: Postbox) -> Signal<Never, NoError> {
+    return Signal { _ in
+        let queue = Queue(name: "EliteArchiveResources")
+        var leases: [MediaResourceId: Disposable] = [:]
+        let disposable = (postbox.preferencesView(keys: [PreferencesKeys.eliteMessageArchive]) |> deliverOn(queue)).start(next: { view in
+            let archive = view.values[PreferencesKeys.eliteMessageArchive]?.get(EliteMessageArchive.self) ?? EliteMessageArchive()
+            var ids = Set<MediaResourceId>()
+            for record in archive.records {
+                guard let snapshot = record.snapshot else { continue }
+                let decoder = PostboxDecoder(buffer: MemoryBuffer(data: snapshot))
+                let media: [PostboxCoding] = decoder.decodeObjectArrayForKey("media")
+                for case let item as Media in media { eliteArchivedResourceIds(item, into: &ids) }
+                let attributes: [PostboxCoding] = decoder.decodeObjectArrayForKey("attributes")
+                for case let rich as RichTextMessageAttribute in attributes {
+                    for item in (rich.fullInstantPage ?? rich.instantPage).rawMedia.values { eliteArchivedResourceIds(item, into: &ids) }
+                }
+            }
+            for id in Array(leases.keys) where !ids.contains(id) { leases.removeValue(forKey: id)?.dispose() }
+            for id in ids where leases[id] == nil { leases[id] = postbox.mediaBox.keepResource(id: id).start() }
+        })
+        return ActionDisposable {
+            disposable.dispose()
+            queue.async {
+                for lease in leases.values { lease.dispose() }
+                leases.removeAll()
+            }
+        }
+    }
 }
 
 private func eliteArchiveContentAttributes(_ attributes: [MessageAttribute]) -> Data {
@@ -22,32 +86,100 @@ func eliteMessageContentWasEdited(_ previous: Message, _ updated: StoreMessage) 
     return after != nil && after != before && !areMediaArraysSemanticallyEqual(previous.media, updated.media)
 }
 
-func eliteCaptureMessage(_ message: Message?, kind: EliteArchivedMessage.Kind, transaction: Transaction, archive: inout EliteMessageArchiveCaptureState) {
+@discardableResult
+func eliteCaptureMessage(_ message: Message?, kind: EliteArchivedMessage.Kind, transaction: Transaction, archive: inout EliteMessageArchiveCaptureState) -> Bool {
     guard let message, message.id.namespace == Namespaces.Message.Cloud,
         message.id.peerId.namespace != Namespaces.Peer.SecretChat,
-        message.flags.contains(.Incoming), !message.isCopyProtectedLocally(),
+        !message.isCopyProtectedLocally(),
         !message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute }),
-        !message.media.contains(where: { $0 is TelegramMediaAction || $0 is TelegramMediaExpiredContent }) else { return }
-    if let peer = transaction.getPeer(message.id.peerId), EliteContentAccess.restrictsCopying(peer.isCopyProtectionEnabled) { return }
+        !message.media.contains(where: {
+            if let action = $0 as? TelegramMediaAction, case .historyCleared = action.action { return true }
+            return $0 is TelegramMediaExpiredContent || $0 is TelegramMediaPaidContent
+        }) else { return false }
+    if let peer = transaction.getPeer(message.id.peerId), EliteContentAccess.restrictsCopying(peer.isCopyProtectionEnabled) { return false }
     if let cached = transaction.getPeerCachedData(peerId: message.id.peerId) as? CachedUserData,
-        EliteContentAccess.restrictsCopying(cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled)) { return }
+        EliteContentAccess.restrictsCopying(cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled)) { return false }
+    if message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) { return kind == .deleted }
     // Avoid decoding megabytes of history for ordinary incoming/typing/presence updates.
     if archive.value == nil {
         archive.value = transaction.getPreferencesEntry(key: PreferencesKeys.eliteMessageArchive)?.get(EliteMessageArchive.self) ?? EliteMessageArchive()
     }
+    guard (kind == .edited ? archive.value?.saveEdits : archive.value?.saveDeleted) == true else { return false }
     let snapshot = PostboxEncoder()
     snapshot.encodeGenericObjectArray(message.media, forKey: "media")
     snapshot.encodeGenericObjectArray(message.attributes.filter { $0 is TextEntitiesMessageAttribute || $0 is RichTextMessageAttribute }, forKey: "attributes")
-    if archive.value?.append(EliteArchivedMessage(
+    let record = EliteArchivedMessage(
         peerId: message.id.peerId.toInt64(), namespace: message.id.namespace, messageId: message.id.id,
         sentAt: message.timestamp, capturedAt: Int32(Date().timeIntervalSince1970),
         chat: transaction.getPeer(message.id.peerId).map { EnginePeer($0).debugDisplayTitle } ?? "",
         author: message.author.map { EnginePeer($0).debugDisplayTitle } ?? "",
-        text: message.text, kind: kind, authorId: message.author?.id.toInt64(), threadId: message.threadId, snapshot: snapshot.makeData()
-    )) == true { archive.changed = true }
+        text: message.text, kind: kind, authorId: message.author?.id.toInt64(), threadId: message.threadId, snapshot: snapshot.makeData(),
+        versionAt: message.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.first ?? message.timestamp,
+        incoming: message.flags.contains(.Incoming)
+    )
+    guard !record.text.isEmpty || record.snapshot != nil else { return false }
+    if archive.value?.append(record) == true { archive.changed = true }
+    return true
+}
+
+/// Used before server pages and successful local edits overwrite a stored version.
+func eliteCaptureMessageUpdates(_ messages: [StoreMessage], transaction: Transaction) {
+    var archive = EliteMessageArchiveCaptureState()
+    for message in messages {
+        if case let .Id(id) = message.id, let previous = transaction.getMessage(id), eliteMessageContentWasEdited(previous, message) {
+            eliteCaptureMessage(previous, kind: .edited, transaction: transaction, archive: &archive)
+        }
+    }
+    archive.save(transaction: transaction)
+}
+
+/// Returns true only when deletion can be represented by a retained local copy.
+/// TTL expiry and explicit removal of the local copy do not call this function.
+func eliteRetainDeletedMessage(_ id: MessageId, transaction: Transaction, archive: inout EliteMessageArchiveCaptureState) -> Bool {
+    guard eliteCaptureMessage(transaction.getMessage(id), kind: .deleted, transaction: transaction, archive: &archive) else { return false }
+    transaction.updateMessage(id, update: { message in
+        if message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) { return .skip }
+        var attributes = message.attributes.filter { !($0 is ReplyMarkupMessageAttribute) && !($0 is ReactionsMessageAttribute) }
+        attributes.append(EliteDeletedMessageAttribute(deletedAt: Int32(Date().timeIntervalSince1970)))
+        var tags = message.tags
+        tags.remove(.unseenPersonalMessage)
+        tags.remove(.unseenReaction)
+        tags.remove(.unseenPollVote)
+        tags.remove(.pinned)
+        return .update(StoreMessage(id: message.id, customStableId: nil, globallyUniqueId: message.globallyUniqueId, groupingKey: message.groupingKey, threadId: message.threadId, timestamp: message.timestamp, flags: StoreMessageFlags(message.flags), tags: tags, globalTags: message.globalTags, localTags: message.localTags, forwardInfo: message.forwardInfo.map { StoreMessageForwardInfo(authorId: $0.author?.id, sourceId: $0.source?.id, sourceMessageId: $0.sourceMessageId, date: $0.date, authorSignature: $0.authorSignature, psaType: $0.psaType, flags: $0.flags) }, authorId: message.author?.id, text: message.text, attributes: attributes, media: message.media))
+    })
+    return true
+}
+
+@discardableResult
+func eliteDeleteMessagesFromServer(_ ids: [MessageId], transaction: Transaction, mediaBox: MediaBox) -> [MessageId] {
+    var archive = EliteMessageArchiveCaptureState()
+    let removedIds = ids.filter { id in
+        let previous = transaction.getMessage(id)
+        guard eliteRetainDeletedMessage(id, transaction: transaction, archive: &archive) else { return true }
+        if let previous, !previous.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }),
+           id.peerId.namespace == Namespaces.Peer.CloudChannel, let threadId = previous.threadId {
+            updateMessageThreadStats(transaction: transaction, threadKey: MessageThreadKey(peerId: id.peerId, threadId: threadId), removedCount: 1, addedMessagePeers: [])
+        }
+        return false
+    }
+    archive.save(transaction: transaction)
+    _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: removedIds)
+    return removedIds
 }
 
 public extension TelegramEngine.Messages {
+    func eliteRemoveDeletedMessage(id: EngineMessage.Id) -> Signal<Void, NoError> {
+        return self.account.postbox.transaction { transaction in
+            guard let message = transaction.getMessage(id), message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) else { return }
+            // Local removal only; the server has already deleted this message.
+            transaction.deleteMessages([id], forEachMedia: nil)
+            var archive = transaction.getPreferencesEntry(key: PreferencesKeys.eliteMessageArchive)?.get(EliteMessageArchive.self) ?? EliteMessageArchive()
+            archive.records.removeAll { $0.peerId == id.peerId.toInt64() && $0.namespace == id.namespace && $0.messageId == id.id }
+            transaction.updatePreferencesEntry(key: PreferencesKeys.eliteMessageArchive, { _ in PreferencesEntry(archive) })
+        }
+    }
+
     func eliteMessageHistory(peerId: EnginePeer.Id, messageId: EngineMessage.Id? = nil, threadId: Int64? = nil) -> Signal<[EliteMessageHistoryItem], NoError> {
         return self.account.postbox.preferencesView(keys: [PreferencesKeys.eliteMessageArchive])
         |> mapToSignal { _ in
@@ -58,7 +190,7 @@ public extension TelegramEngine.Messages {
                 let archive = transaction.getPreferencesEntry(key: PreferencesKeys.eliteMessageArchive)?.get(EliteMessageArchive.self) ?? EliteMessageArchive()
                 let records = archive.records.filter { record in
                     guard record.peerId == peerId.toInt64() else { return false }
-                    if let messageId { return record.namespace == messageId.namespace && record.messageId == messageId.id && record.kind == .edited }
+                    if let messageId { return record.namespace == messageId.namespace && record.messageId == messageId.id }
                     return record.kind == .deleted && (threadId == nil || record.threadId == threadId)
                 }
                 var items: [EliteMessageHistoryItem] = records.enumerated().map { index, record in
@@ -72,11 +204,18 @@ public extension TelegramEngine.Messages {
                     var peers = SimpleDictionary<PeerId, Peer>()
                     if let peer = transaction.getPeer(peerId) { peers[peerId] = peer }
                     if let author { peers[author.id] = author }
-                    let message = Message(stableId: UInt32(index + 1), stableVersion: 0, id: id, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: record.threadId, timestamp: record.sentAt, flags: [.Incoming], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: author, text: record.text, attributes: attributes, media: media, peers: peers, associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
-                    return EliteMessageHistoryItem(message: EngineMessage(message), date: record.capturedAt, author: record.author, isCurrent: false)
+                    let message = Message(stableId: UInt32(index + 1), stableVersion: 0, id: id, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: record.threadId, timestamp: record.versionAt ?? record.sentAt, flags: record.incoming ? [.Incoming] : [], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: author, text: record.text, attributes: attributes, media: media, peers: peers, associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
+                    return EliteMessageHistoryItem(message: EngineMessage(message), date: record.kind == .deleted ? record.capturedAt : (record.versionAt ?? record.sentAt), author: record.author, isCurrent: false, isDeleted: record.kind == .deleted)
                 }
-                if let messageId, !items.isEmpty, let message = transaction.getMessage(messageId), !message.isCopyProtectedLocally() {
-                    items.append(EliteMessageHistoryItem(message: EngineMessage(message), date: Int32(Date().timeIntervalSince1970), author: message.author.map { EnginePeer($0).debugDisplayTitle } ?? "", isCurrent: true))
+                if let messageId, let message = transaction.getMessage(messageId), !message.isCopyProtectedLocally(),
+                   !message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute }) {
+                    let deletedAt = message.attributes.compactMap { ($0 as? EliteDeletedMessageAttribute)?.deletedAt }.first
+                    // The history's size bound may evict a snapshot, but a retained
+                    // chat message must still be openable from its history menu.
+                    if (!items.isEmpty || deletedAt != nil) && (deletedAt == nil || !records.contains(where: { $0.kind == .deleted })) {
+                        let date = deletedAt ?? message.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.first ?? message.timestamp
+                        items.append(EliteMessageHistoryItem(message: EngineMessage(message), date: date, author: message.author.map { EnginePeer($0).debugDisplayTitle } ?? "", isCurrent: deletedAt == nil, isDeleted: deletedAt != nil))
+                    }
                 }
                 return items
             }
@@ -103,4 +242,5 @@ public struct EliteMessageHistoryItem {
     public let date: Int32
     public let author: String
     public let isCurrent: Bool
+    public let isDeleted: Bool
 }

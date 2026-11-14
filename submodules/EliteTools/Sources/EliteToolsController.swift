@@ -129,6 +129,19 @@ final class EliteToolsController: EliteListController {
              .toggle(self.l("Очищать открываемые ссылки", "Clean links when opening"), settings.cleanLinks, { settings.cleanLinks = $0 }),
              .action(self.l("Проверить ссылки", "Inspect links"), "", { [weak self] in guard let self else { return }; self.push(eliteLinkToolsController(context: self.context)) })]
         ]
+        let quickActionTitles: [(EliteChatQuickAction, String)] = [
+            (.deleteIncoming, self.l("Удалить последнее входящее", "Delete last incoming message")),
+            (.deleteOutgoing, self.l("Удалить последнее своё", "Delete my last message")),
+            (.clearForEveryone, self.l("Очистить чат для всех", "Clear chat for everyone")),
+            (.toggleBlock, self.l("Блокировка собеседника", "Block or unblock contact"))
+        ]
+        result.insert([.header(self.l("Кнопки в личных чатах", "Private chat buttons"))] + quickActionTitles.map { action, title -> EliteRow in
+            .toggle(title, settings.chatQuickActions.contains(action), { enabled in
+                var actions = settings.chatQuickActions.filter { $0 != action }
+                if enabled { actions.append(action) }
+                settings.chatQuickActions = actions
+            })
+        }, at: 2)
         if let peerId = self.peerId {
             let mode = settings.nextDelivery(peerId: peerId.toInt64())
             let title = mode == "online" ? self.l("Когда онлайн", "When online") : (mode == "reply" ? self.l("После ответа", "After reply") : self.l("Обычная отправка", "Normal"))

@@ -1051,6 +1051,7 @@ func fetchMessageHistoryHole(accountPeerId: PeerId, source: FetchMessageHistoryH
                     
                     /// Stores the fetched messages, closes the hole and reports what was filled.
                     let storeAndCloseHole: (Transaction) -> FetchMessageHistoryHoleResult? = { transaction in
+                        eliteCaptureMessageUpdates(storeMessages, transaction: transaction)
                         let _ = transaction.addMessages(storeMessages, location: .Random)
                         var storedIds = Set<MessageId>()
                         for message in storeMessages {

@@ -37,7 +37,7 @@ func _internal_deleteMessagesInteractively(account: Account, messageIds: [Messag
             }
         }
 
-        deleteMessagesInteractively(transaction: transaction, stateManager: account.stateManager, postbox: account.postbox, messageIds: messageIds, type: type, removeIfPossiblyDelivered: true)
+        deleteMessagesInteractively(transaction: transaction, stateManager: account.stateManager, postbox: account.postbox, messageIds: messageIds, type: type, removeIfPossiblyDelivered: true, retainHistory: true)
         return ephemeralRequests
     }
     |> mapToSignal { ephemeralRequests -> Signal<Void, NoError> in
@@ -67,7 +67,7 @@ func _internal_deleteMessagesInteractively(account: Account, messageIds: [Messag
     }
 }
     
-func deleteMessagesInteractively(transaction: Transaction, stateManager: AccountStateManager?, postbox: Postbox, messageIds initialMessageIds: [MessageId], type: InteractiveMessagesDeletionType, deleteAllInGroup: Bool = false, removeIfPossiblyDelivered: Bool) {
+func deleteMessagesInteractively(transaction: Transaction, stateManager: AccountStateManager?, postbox: Postbox, messageIds initialMessageIds: [MessageId], type: InteractiveMessagesDeletionType, deleteAllInGroup: Bool = false, removeIfPossiblyDelivered: Bool, retainHistory: Bool = false) {
     var messageIds: [MessageAndThreadId] = []
     if deleteAllInGroup {
         var tempIds: [MessageId] = initialMessageIds
@@ -162,9 +162,14 @@ func deleteMessagesInteractively(transaction: Transaction, stateManager: Account
             }
         }
     }
-    _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: messageIds.map(\.messageId))
-    
-    stateManager?.notifyDeletedMessages(messageIds: messageIds.map(\.messageId))
+    let physicallyRemovedIds: [MessageId]
+    if retainHistory {
+        physicallyRemovedIds = eliteDeleteMessagesFromServer(messageIds.map(\.messageId), transaction: transaction, mediaBox: postbox.mediaBox)
+    } else {
+        physicallyRemovedIds = messageIds.map(\.messageId)
+        _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: physicallyRemovedIds)
+    }
+    stateManager?.notifyDeletedMessages(messageIds: physicallyRemovedIds)
     
     if !uniqueIds.isEmpty && removeIfPossiblyDelivered {
         stateManager?.removePossiblyDeliveredMessages(uniqueIds: uniqueIds)

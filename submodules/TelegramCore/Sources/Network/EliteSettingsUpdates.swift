@@ -2,6 +2,15 @@ import Foundation
 import SwiftSignalKit
 
 extension EliteReadReceiptSettings {
+    public var chatQuickActionsSignal: Signal<[EliteChatQuickAction], NoError> {
+        return Signal { subscriber in
+            let emit = { subscriber.putNext(self.chatQuickActions) }
+            let observer = Self.observeChanges(emit)
+            emit()
+            return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
+        } |> distinctUntilChanged
+    }
+
     public var deviceIdentitySignal: Signal<EliteDeviceIdentity, NoError> {
         return Signal { subscriber in
             let emit = { subscriber.putNext(self.deviceIdentity) }

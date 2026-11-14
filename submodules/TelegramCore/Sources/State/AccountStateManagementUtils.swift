@@ -2545,6 +2545,7 @@ func resolveForumThreads(accountPeerId: PeerId, postbox: Postbox, source: FetchM
                         let parsedPeers = AccumulatedPeers(transaction: transaction, chats: chats, users: users)
                         updatePeers(transaction: transaction, accountPeerId: accountPeerId, peers: parsedPeers)
                         
+                        eliteCaptureMessageUpdates(storeMessages, transaction: transaction)
                         let _ = transaction.addMessages(storeMessages, location: .Random)
                     }
                 }
@@ -4437,6 +4438,11 @@ func replayFinalState(
                     }
                 }
             
+                for message in messages {
+                    if case let .Id(id) = message.id, let previous = transaction.getMessage(id), eliteMessageContentWasEdited(previous, message) {
+                        eliteCaptureMessage(previous, kind: .edited, transaction: transaction, archive: &eliteArchive)
+                    }
+                }
                 let _ = transaction.addMessages(messages, location: location)
                 if case .UpperHistoryBlock = location {
                     for message in messages {
@@ -4624,31 +4630,49 @@ func replayFinalState(
             case let .DeleteEphemeralMessages(peerId, ids):
                 deleteEphemeralMessages(transaction: transaction, peerId: peerId, ids: ids)
             case let .DeleteMessagesWithGlobalIds(ids):
+                var retainedGlobalIds = Set<Int32>()
                 for id in transaction.messageIdsForGlobalIds(ids) {
-                    eliteCaptureMessage(transaction.getMessage(id), kind: .deleted, transaction: transaction, archive: &eliteArchive)
+                    if eliteRetainDeletedMessage(id, transaction: transaction, archive: &eliteArchive) {
+                        retainedGlobalIds.insert(id.id)
+                    }
                 }
+                let removedIds = ids.filter { !retainedGlobalIds.contains($0) }
                 var resourceIds: [MediaResourceId] = []
-                transaction.deleteMessagesWithGlobalIds(ids, forEachMedia: { media in
+                transaction.deleteMessagesWithGlobalIds(removedIds, forEachMedia: { media in
                     addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
                 })
                 if !resourceIds.isEmpty {
                     let _ = mediaBox.removeCachedResources(Array(Set(resourceIds)), force: true).start()
                 }
-                deletedMessageIds.append(contentsOf: ids.map { .global($0) })
+                deletedMessageIds.append(contentsOf: removedIds.map { .global($0) })
             case let .DeleteMessages(ids):
+                var removedIds: [MessageId] = []
                 for id in ids {
-                    eliteCaptureMessage(transaction.getMessage(id), kind: .deleted, transaction: transaction, archive: &eliteArchive)
+                    let wasRetained = transaction.getMessage(id)?.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) == true
+                    if eliteRetainDeletedMessage(id, transaction: transaction, archive: &eliteArchive) {
+                        if !wasRetained, let threadId = transaction.getMessage(id)?.threadId, id.peerId.namespace == Namespaces.Peer.CloudChannel {
+                            addMessageThreadStatsDifference(threadKey: MessageThreadKey(peerId: id.peerId, threadId: threadId), remove: 1, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
+                        }
+                    } else {
+                        removedIds.append(id)
+                    }
                 }
-                _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, manualAddMessageThreadStatsDifference: { id, add, remove in
+                _internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: removedIds, manualAddMessageThreadStatsDifference: { id, add, remove in
                     addMessageThreadStatsDifference(threadKey: id, remove: remove, addedMessagePeer: nil, addedMessageId: nil, isOutgoing: false)
                 })
-                deletedMessageIds.append(contentsOf: ids.map { .messageId($0) })
+                deletedMessageIds.append(contentsOf: removedIds.map { .messageId($0) })
             case let .UpdateMinAvailableMessage(id):
                 if let message = transaction.getMessage(id) {
                     updatePeerChatInclusionWithMinTimestamp(transaction: transaction, id: id.peerId, minTimestamp: message.timestamp, forceRootGroupIfNotExists: false)
                 }
+                var storedIds: [MessageId] = []
+                transaction.withAllMessages(peerId: id.peerId, namespace: id.namespace, { message in
+                    if message.id.id >= 1 && message.id.id <= id.id { storedIds.append(message.id) }
+                    return true
+                })
+                let removedIds = storedIds.filter { !eliteRetainDeletedMessage($0, transaction: transaction, archive: &eliteArchive) }
                 var resourceIds: [MediaResourceId] = []
-                transaction.deleteMessagesInRange(peerId: id.peerId, namespace: id.namespace, minId: 1, maxId: id.id, forEachMedia: { media in
+                transaction.deleteMessages(removedIds, forEachMedia: { media in
                     addMessageMediaResourceIdsToRemove(media: media, resourceIds: &resourceIds)
                 })
                 if !resourceIds.isEmpty {

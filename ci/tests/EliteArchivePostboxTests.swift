@@ -18,6 +18,12 @@ private func persisted(_ archive: EliteMessageArchive) -> EliteMessageArchive {
     return decoded
 }
 
+private struct LegacyArchiveSettings: Codable {
+    let saveEdits: Bool
+    let saveDeleted: Bool
+    let records: [EliteArchivedMessage]
+}
+
 @main
 struct EliteArchivePostboxTests {
     static func main() throws {
@@ -37,6 +43,13 @@ struct EliteArchivePostboxTests {
             expect(persisted(first).records.first?.kind == kind, "First edit and first deletion both persist")
         }
         var archive = persisted(EliteMessageArchive())
+        expect(archive.saveEdits && archive.saveDeleted, "Retention is enabled on first launch")
+        let legacyEncoder = PostboxEncoder()
+        legacyEncoder.encode(LegacyArchiveSettings(saveEdits: false, saveDeleted: false, records: [record(42, text: "keep legacy history", kind: .edited)]), forKey: "_")
+        let migrated = PostboxDecoder(buffer: MemoryBuffer(data: legacyEncoder.makeData())).decode(EliteMessageArchive.self, forKey: "_")!
+        expect(migrated.saveEdits && migrated.saveDeleted && migrated.records.count == 1, "Upgrade enables retention once without dropping saved history")
+        let emptySettings = try JSONDecoder().decode(EliteMessageArchive.self, from: Data("{}".utf8))
+        expect(emptySettings.saveEdits && emptySettings.saveDeleted && emptySettings.records.isEmpty, "Missing settings migrate to enabled")
         archive.append(record(1, text: "Before first edit", kind: .edited))
         archive = persisted(archive) // First nonempty save crashed in the old implementation.
         archive.append(record(1, text: "Before second edit\n🙂 e\u{301}", kind: .edited))
@@ -68,9 +81,10 @@ struct EliteArchivePostboxTests {
         expect(fromJSON.snapshot == nil && fromJSON.authorId == nil && fromJSON.threadId == nil, "Old records migrate without new fields")
         var mediaArchive = EliteMessageArchive()
         let snapshot = Data([0, 1, 2, 128, 255])
-        let attachment = EliteArchivedMessage(peerId: 123, namespace: 0, messageId: 10, sentAt: 20, capturedAt: 30, chat: "Group", author: "Author", text: "", kind: .deleted, authorId: 456, threadId: 789, snapshot: snapshot)
+        let attachment = EliteArchivedMessage(peerId: 123, namespace: 0, messageId: 10, sentAt: 20, capturedAt: 30, chat: "Group", author: "Author", text: "", kind: .deleted, authorId: 456, threadId: 789, snapshot: snapshot, versionAt: 25, incoming: false)
         expect(mediaArchive.append(attachment), "A captionless attachment is retained")
         mediaArchive = persisted(mediaArchive)
+        expect(mediaArchive.records.first?.versionAt == 25 && mediaArchive.records.first?.incoming == false, "Own versions retain their actual date and bubble direction")
         expect(mediaArchive.records.first?.snapshot == snapshot && mediaArchive.records.first?.threadId == 789, "Real Postbox preserves media snapshot bytes and topic routing")
         expect(!mediaArchive.append(attachment), "Repeated media deletion update is deduplicated")
         let changed = EliteArchivedMessage(peerId: 123, namespace: 0, messageId: 10, sentAt: 20, capturedAt: 31, chat: "Group", author: "Author", text: "", kind: .deleted, snapshot: Data([5]))

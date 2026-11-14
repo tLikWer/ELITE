@@ -60,6 +60,16 @@ struct EliteReadReceiptTests {
         let accountA = EliteReadReceiptSettings(accountId: 101, defaults: defaults)
         let accountB = EliteReadReceiptSettings(accountId: -202, defaults: defaults)
         let extensionA = EliteReadReceiptSettings(accountId: 101, defaults: UserDefaults(suiteName: suite))
+        expect(accountA.chatQuickActions == EliteChatQuickAction.allCases, "All four private-chat buttons start enabled")
+        var quickActionEmissions: [[EliteChatQuickAction]] = []
+        let quickActionsSubscription = accountA.chatQuickActionsSignal.start(next: { quickActionEmissions.append($0) })
+        accountA.chatQuickActions = [.toggleBlock, .deleteOutgoing, .deleteOutgoing]
+        expect(extensionA.chatQuickActions == [.deleteOutgoing, .toggleBlock], "Button selection persists, deduplicates and keeps canonical order")
+        expect(accountB.chatQuickActions == EliteChatQuickAction.allCases, "Button preferences belong to one account")
+        accountA.chatQuickActions = []
+        expect(extensionA.chatQuickActions.isEmpty, "Hiding every button survives a fresh settings reader")
+        expect(quickActionEmissions == [EliteChatQuickAction.allCases, [.deleteOutgoing, .toggleBlock], []], "Open chats receive each button selection change")
+        quickActionsSubscription.dispose()
         expect(!accountA.filterEnabled && accountA.filterWords.isEmpty && accountA.cleanLinks && accountA.stopAfterVoice, "Tools defaults")
         accountA.filterWords = "  SALE  \n\n lottery \n"
         accountA.filterEnabled = true

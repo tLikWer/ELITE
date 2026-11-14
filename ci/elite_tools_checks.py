@@ -28,9 +28,16 @@ def validate(root=ROOT):
     replay = replay[start:end]
     for branch in ["case let .DeleteMessagesWithGlobalIds(ids):", "case let .DeleteMessages(ids):", "case let .EditMessage(id, message):"]:
         block = replay.split(branch, 1)[1].split("\n            case ", 1)[0]
-        capture = block.find("eliteCaptureMessage(")
+        capture = block.find("eliteCaptureMessage(" if ".EditMessage(" in branch else "eliteRetainDeletedMessage(")
         mutations = [block.find(token) for token in ["_internal_deleteMessages(", "transaction.deleteMessagesWithGlobalIds(", "transaction.updateMessage("] if token in block]
         require(capture >= 0 and mutations and capture < min(mutations), f"Snapshot must precede mutation: {branch}")
+        if ".EditMessage(" not in branch:
+            require("ids: removedIds" in block or "deleteMessagesWithGlobalIds(removedIds" in block,
+                    f"Retained messages must not enter the physical deletion batch: {branch}")
+    retention = read(CORE / "TelegramEngine/Messages/EliteMessageArchiveEngine.swift")
+    retain = retention.split("func eliteRetainDeletedMessage(", 1)[1].split("\nfunc ", 1)[0]
+    require(retain.index("eliteCaptureMessage(") < retain.index("transaction.updateMessage("),
+            "Snapshot must precede marking a retained message")
 
     for path in ["submodules/TelegramUI/BUILD", "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD"]:
         require('"//submodules/EliteTools"' in read(path), f"Missing tools Bazel dependency in {path}")

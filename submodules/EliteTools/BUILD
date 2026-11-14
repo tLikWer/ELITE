@@ -15,6 +15,7 @@ swift_library(
         "//submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen",
         "//submodules/TelegramCore",
         "//submodules/TelegramPresentationData",
+        "//submodules/WallpaperBackgroundNode",
         "//submodules/SSignalKit/SwiftSignalKit",
     ],
     visibility = ["//visibility:public"],

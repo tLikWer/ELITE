@@ -14,18 +14,22 @@ public struct EliteArchivedMessage: Codable, Equatable {
     public let authorId: Int64?
     public let threadId: Int64?
     public let snapshot: Data?
+    public let versionAt: Int32?
+    public let incoming: Bool
 
-    public init(peerId: Int64, namespace: Int32, messageId: Int32, sentAt: Int32, capturedAt: Int32, chat: String, author: String, text: String, kind: Kind, authorId: Int64? = nil, threadId: Int64? = nil, snapshot: Data? = nil) {
+    public init(peerId: Int64, namespace: Int32, messageId: Int32, sentAt: Int32, capturedAt: Int32, chat: String, author: String, text: String, kind: Kind, authorId: Int64? = nil, threadId: Int64? = nil, snapshot: Data? = nil, versionAt: Int32? = nil, incoming: Bool = true) {
         self.peerId = peerId; self.namespace = namespace; self.messageId = messageId
         self.sentAt = sentAt; self.capturedAt = capturedAt
         self.chat = String(chat.prefix(256)); self.author = String(author.prefix(256))
         self.text = String(text.prefix(16_384)); self.kind = kind
         self.authorId = authorId; self.threadId = threadId
         self.snapshot = snapshot.flatMap { $0.count <= 2 * 1024 * 1024 ? $0 : nil }
+        self.versionAt = versionAt
+        self.incoming = incoming
     }
 
     private enum CodingKeys: String, CodingKey {
-        case peerId, namespace, messageId, sentAt, capturedAt, chat, author, text, kind, authorId, threadId, snapshot
+        case peerId, namespace, messageId, sentAt, capturedAt, chat, author, text, kind, authorId, threadId, snapshot, versionAt, incoming
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,7 +49,9 @@ public struct EliteArchivedMessage: Codable, Equatable {
             text: try container.decode(String.self, forKey: .text), kind: kind,
             authorId: try container.decodeIfPresent(Int64.self, forKey: .authorId),
             threadId: try container.decodeIfPresent(Int64.self, forKey: .threadId),
-            snapshot: try container.decodeIfPresent(Data.self, forKey: .snapshot)
+            snapshot: try container.decodeIfPresent(Data.self, forKey: .snapshot),
+            versionAt: try container.decodeIfPresent(Int32.self, forKey: .versionAt),
+            incoming: try container.decodeIfPresent(Bool.self, forKey: .incoming) ?? true
         )
     }
 
@@ -66,15 +72,30 @@ public struct EliteArchivedMessage: Codable, Equatable {
         try container.encodeIfPresent(self.authorId, forKey: .authorId)
         try container.encodeIfPresent(self.threadId, forKey: .threadId)
         try container.encodeIfPresent(self.snapshot, forKey: .snapshot)
+        try container.encodeIfPresent(self.versionAt, forKey: .versionAt)
+        try container.encode(self.incoming, forKey: .incoming)
     }
 }
 
 /// Stored in the owning account's Postbox preferences, not the disposable media cache.
 public struct EliteMessageArchive: Codable, Equatable {
+    private var settingsVersion: Int32 = 1
     public var saveEdits: Bool = true
     public var saveDeleted: Bool = true
     public var records: [EliteArchivedMessage] = []
     public init() {}
+
+    private enum CodingKeys: String, CodingKey { case settingsVersion, saveEdits, saveDeleted, records }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let version = try container.decodeIfPresent(Int32.self, forKey: .settingsVersion) ?? 0
+        // Enable automatic retention once for existing installations too. A later
+        // explicit opt-out is encoded with v1 and remains an opt-out after relaunch.
+        self.saveEdits = version < 1 ? true : (try container.decodeIfPresent(Bool.self, forKey: .saveEdits) ?? true)
+        self.saveDeleted = version < 1 ? true : (try container.decodeIfPresent(Bool.self, forKey: .saveDeleted) ?? true)
+        self.records = try container.decodeIfPresent([EliteArchivedMessage].self, forKey: .records) ?? []
+    }
 
     @discardableResult
     public mutating func append(_ record: EliteArchivedMessage) -> Bool {

@@ -124,6 +124,15 @@ public final class EliteReadReceiptSettings {
         set { self.set(newValue, key: "stopAfterVoice") }
     }
 
+    public var chatQuickActions: [EliteChatQuickAction] {
+        get {
+            self.defaults?.synchronize()
+            guard let values = self.defaults?.stringArray(forKey: self.prefix + "chatQuickActions") else { return EliteChatQuickAction.allCases }
+            return EliteChatQuickAction.allCases.filter { values.contains($0.rawValue) }
+        }
+        set { self.set(EliteChatQuickAction.allCases.filter { newValue.contains($0) }.map(\.rawValue), key: "chatQuickActions") }
+    }
+
     public var avatarStyle: EliteAvatarStyle {
         get {
             guard let data = self.defaults?.data(forKey: self.prefix + "avatars"), let value = try? JSONDecoder().decode(EliteAvatarStyle.self, from: data) else { return EliteAvatarStyle() }
@@ -185,4 +194,8 @@ public final class EliteReadReceiptSettings {
 public enum EliteActivityMode: String, CaseIterable {
     case normal, hidden, typing, recordingVoice, uploadingPhoto, uploadingVideo
     case uploadingFile, playingGame, recordingVideoMessage, uploadingVideoMessage, choosingSticker
+}
+
+public enum EliteChatQuickAction: String, CaseIterable {
+    case deleteIncoming, deleteOutgoing, clearForEveryone, toggleBlock
 }

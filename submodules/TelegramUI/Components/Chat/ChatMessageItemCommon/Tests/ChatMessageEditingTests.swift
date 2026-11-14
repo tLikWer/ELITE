@@ -87,6 +87,15 @@ final class ChatMessageEditingTests: XCTestCase {
         XCTAssertFalse(self.canEdit(message))
     }
 
+    func testRetainedDeletedMessageCannotBeEditedOrReactedTo() {
+        let group = self.makeGroup(adminRights: [.canPinMessages])
+        let message = self.makeAnonymousMessage(in: group, timestamp: self.recentTimestamp, isOutgoing: true)
+        XCTAssertTrue(self.canEdit(message))
+        let deleted = message.withUpdatedAttributes(message.attributes + [EliteDeletedMessageAttribute(deletedAt: self.now)])
+        XCTAssertFalse(self.canEdit(deleted))
+        XCTAssertFalse(canAddMessageReactions(message: EngineMessage(deleted)))
+    }
+
     func testAnonymousAdminServiceMessageIsNotEditable() {
         let group = self.makeGroup(adminRights: [.canChangeInfo, .canBeAnonymous])
         let message = makeMessage(peer: group, author: group, timestamp: self.recentTimestamp, isOutgoing: true, media: [TelegramMediaAction(action: .titleUpdated(title: "Renamed"))])

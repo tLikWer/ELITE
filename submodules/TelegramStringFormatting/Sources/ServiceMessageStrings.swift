@@ -115,6 +115,14 @@ private func peerDisplayTitles(_ peers: [EnginePeer], strings: PresentationStrin
 }
 
 public func universalServiceMessageString(presentationData: (PresentationTheme, TelegramWallpaper)?, strings: PresentationStrings, nameDisplayOrder: PresentationPersonNameOrder, dateTimeFormat: PresentationDateTimeFormat, message: EngineMessage, messageCount: Int? = nil, accountPeerId: EnginePeer.Id, forChatList: Bool, forForumOverview: Bool, forAdditionalServiceMessage: Bool = false) -> NSAttributedString? {
+    if message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) {
+        let unmarked = EngineMessage(message._asMessage().withUpdatedAttributes(message.attributes.filter { !($0 is EliteDeletedMessageAttribute) }))
+        guard let original = universalServiceMessageString(presentationData: presentationData, strings: strings, nameDisplayOrder: nameDisplayOrder, dateTimeFormat: dateTimeFormat, message: unmarked, messageCount: messageCount, accountPeerId: accountPeerId, forChatList: forChatList, forForumOverview: forForumOverview, forAdditionalServiceMessage: forAdditionalServiceMessage) else { return nil }
+        let result = NSMutableAttributedString(attributedString: original)
+        let label = strings.baseLanguageCode.hasPrefix("ru") ? "Удалено" : "Deleted"
+        result.append(NSAttributedString(string: " · " + label, attributes: original.length > 0 ? original.attributes(at: 0, effectiveRange: nil) : [:]))
+        return result
+    }
     var attributedString: NSAttributedString?
     
     let primaryTextColor: UIColor

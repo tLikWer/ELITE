@@ -274,6 +274,7 @@ public func messageIsEligibleForLargeCustomEmoji(_ message: EngineMessage) -> Bo
 }
 
 public func canAddMessageReactions(message: EngineMessage) -> Bool {
+    if message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) { return false }
     if message.id.namespace != Namespaces.Message.Cloud {
         return false
     }

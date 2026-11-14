@@ -37,7 +37,7 @@ class ToolsBoundaryTests(unittest.TestCase):
         source = (ROOT / path).read_text(encoding="utf-8")
         # A deletion before the first snapshot destroys the only locally available text.
         original = source
-        source = source.replace("case let .DeleteMessages(ids):\n                for id in ids", "case let .DeleteMessages(ids):\n                _internal_deleteMessages()\n                for id in ids")
+        source = source.replace("case let .DeleteMessages(ids):\n                var removedIds", "case let .DeleteMessages(ids):\n                _internal_deleteMessages()\n                var removedIds")
         self.assertNotEqual(original, source)
         with self.assertRaises(ValueError):
             checks.validate(OverlayPath(path, source))

@@ -328,6 +328,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     var interfaceInteraction: ChatPanelInterfaceInteraction?
     
     let messageContextDisposable = MetaDisposable()
+    let eliteQuickActionDisposable = MetaDisposable()
     let controllerNavigationDisposable = MetaDisposable()
     let sentMessageEventsDisposable = MetaDisposable()
     let failedMessageEventsDisposable = MetaDisposable()
@@ -7161,6 +7162,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.historyStateDisposable?.dispose()
         self.messageIndexDisposable.dispose()
         self.navigationActionDisposable.dispose()
+        self.eliteQuickActionDisposable.dispose()
         self.galleryHiddenMesageAndMediaDisposable.dispose()
         self.temporaryHiddenGalleryMediaDisposable.dispose()
         self.messageContextDisposable.dispose()

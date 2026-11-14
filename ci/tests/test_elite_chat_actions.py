@@ -18,7 +18,7 @@ class EliteChatActionsTests(unittest.TestCase):
         self.assertIn("if !eliteHistory.isEmpty", source)
         self.assertIn("messageId: topMessage.id", source)
         engine = (CORE / "TelegramEngine/Messages/EliteMessageArchiveEngine.swift").read_text(encoding="utf-8")
-        for scope in ["record.peerId == peerId.toInt64()", "record.messageId == messageId.id", "record.kind == .edited", "record.threadId == threadId"]:
+        for scope in ["record.peerId == peerId.toInt64()", "record.messageId == messageId.id", "record.namespace == messageId.namespace", "record.threadId == threadId"]:
             self.assertIn(scope, engine)
 
     def test_native_history_opens_snapshot_not_current_database_message(self):

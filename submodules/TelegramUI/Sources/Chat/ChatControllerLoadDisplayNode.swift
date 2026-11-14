@@ -1596,6 +1596,10 @@ extension ChatControllerImpl {
             }
             
             if let messageId = messageId {
+                if strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(messageId)?.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) == true {
+                    completion(.immediate, {})
+                    return
+                }
                 let intrinsicCanSendMessagesHere = canSendMessagesToChat(strongSelf.presentationInterfaceState)
                 var canSendMessagesHere = intrinsicCanSendMessagesHere
                 if case .standard(.embedded) = strongSelf.presentationInterfaceState.mode {

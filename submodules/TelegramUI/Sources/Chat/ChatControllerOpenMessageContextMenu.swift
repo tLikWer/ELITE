@@ -3,6 +3,7 @@ import EliteTools
 import UIKit
 import SwiftSignalKit
 import TelegramCore
+import TelegramPresentationData
 import AsyncDisplayKit
 import Display
 import TelegramNotices
@@ -55,6 +56,32 @@ extension ChatControllerImpl {
 
     func openMessageContextMenu(message: EngineMessage, selectAll: Bool, node: ASDisplayNode, frame: CGRect, anyRecognizer: UIGestureRecognizer?, location: CGPoint?) -> Void {
         if self.presentationInterfaceState.interfaceState.selectionState != nil {
+            return
+        }
+        if message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) {
+            let sheet = ActionSheetController(presentationData: self.presentationData)
+            var items: [ActionSheetItem] = [
+                ActionSheetButtonItem(title: eliteText(self.context, "История изменений", "Edit History"), color: .accent, action: { [weak self, weak sheet] in
+                    sheet?.dismissAnimated()
+                    guard let self else { return }
+                    self.push(eliteMessageHistoryController(context: self.context, peerId: message.id.peerId, messageId: message.id))
+                })
+            ]
+            if !message.text.isEmpty {
+                items.append(ActionSheetButtonItem(title: self.presentationData.strings.Conversation_ContextMenuCopy, color: .accent, action: { [weak sheet] in
+                    sheet?.dismissAnimated()
+                    UIPasteboard.general.string = message.text
+                }))
+            }
+            items.append(ActionSheetButtonItem(title: eliteText(self.context, "Удалить локальную копию", "Remove local copy"), color: .destructive, action: { [weak self, weak sheet] in
+                sheet?.dismissAnimated()
+                guard let self else { return }
+                self.messageContextDisposable.set(self.context.engine.messages.eliteRemoveDeletedMessage(id: message.id).start())
+            }))
+            sheet.setItemGroups([ActionSheetItemGroup(items: items), ActionSheetItemGroup(items: [
+                ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, color: .accent, action: { [weak sheet] in sheet?.dismissAnimated() })
+            ])])
+            self.present(sheet, in: .window(.root))
             return
         }
         let presentationData = self.presentationData

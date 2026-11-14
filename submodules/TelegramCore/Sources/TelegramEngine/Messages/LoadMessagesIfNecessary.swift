@@ -107,6 +107,7 @@ func _internal_getMessagesLoadIfNecessary(_ messageIds: [MessageId], postbox: Po
                                     storeMessages.append(message)
                                 }
                             }
+                            eliteCaptureMessageUpdates(storeMessages, transaction: transaction)
                             _ = transaction.addMessages(storeMessages, location: .Random)
                         }
                         
