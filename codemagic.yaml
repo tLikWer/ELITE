@@ -24,6 +24,10 @@ workflows:
         ELITE_SIGNING_SOURCE: codemagic
         ELITE_BUILD_NUMBER_OFFSET: "100000"
         PYTHONUNBUFFERED: "1"
+    cache:
+      cache_paths:
+        # Only authenticated ciphertext. Never cache the workspace or raw Bazel outputs.
+        - $CM_BUILD_DIR/build-input/elite-ci-cache
     scripts:
       - name: Check Xcode and fetch pinned source dependencies
         script: bash ci/bootstrap.sh
@@ -43,6 +47,7 @@ workflows:
       - artifacts/build-metadata.json
       - artifacts/verification.json
       - artifacts/build.log
+      - artifacts/build-performance.json
     publishing:
       app_store_connect:
         auth: integration
@@ -50,4 +55,5 @@ workflows:
         submit_to_testflight: false
         submit_to_app_store: false
     # Manual runs only; upload follows successful IPA signature verification.
-    # No compiled-output cache: it can contain embedded API credentials.
+    # Compiled outputs may embed API credentials; ci/bazel_cache.py encrypts them
+    # before Codemagic persists them. Plaintext is still removed by release cleanup.

@@ -1,0 +1,2 @@
+# Only used by the optional encrypted Codemagic cache, not the app or CI driver.
+cryptography==50.0.2

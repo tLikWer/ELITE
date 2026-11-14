@@ -1,5 +1,6 @@
 """Exercise release failure paths without real credentials or an Apple toolchain."""
 import datetime as dt
+import io
 from pathlib import Path
 import plistlib
 import shutil
@@ -11,6 +12,43 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import elite
 from app_store_checks import PURPOSE_KEYS, source_contract
+
+
+class BuildFailureTests(unittest.TestCase):
+    def test_compile_failure_is_fail_fast_sanitized_and_records_timing_without_stale_ipa(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            private = root / "private"
+            artifacts = root / "artifacts"
+            artifacts.mkdir()
+            elite.write_json(private / "configuration.json", {"api_hash": "a" * 32})
+            for diagnostic in (False, True):
+                (artifacts / "Elite.ipa").write_bytes(b"PREVIOUS IPA")
+                env = {"ELITE_BUILD_NUMBER": "100027", "TELEGRAM_API_HASH": "a" * 32}
+                if diagnostic:
+                    env["ELITE_CONTINUE_ON_ERROR"] = "1"
+                process = SimpleNamespace(stdout=io.StringIO(
+                    "error: " + "a" * 32 + "\nINFO: Elapsed time: 2s, Critical Path: 1s\n"
+                    "INFO: 10 processes: 7 disk cache hit, 3 local.\n"), wait=lambda: 1)
+                with patch.object(elite, "ROOT", root), patch.object(elite, "PRIVATE", private), \
+                     patch.object(elite, "ARTIFACTS", artifacts), patch.object(elite, "check_host"), \
+                     patch.object(elite, "project", return_value={"embed_watch_app": False}), \
+                     patch.dict(elite.os.environ, env, clear=True), \
+                     patch.object(elite.subprocess, "Popen", return_value=process) as popen:
+                    with self.assertRaisesRegex(elite.ConfigError, "Official Bazel build failed"):
+                        elite.build()
+                command = popen.call_args.args[0]
+                self.assertEqual("--continueOnError" in command, diagnostic)
+                self.assertIn("--configuration=release_arm64", command)
+                self.assertIn("build-system/Make/Make.py", command)
+                self.assertNotIn("--target", command)
+                self.assertFalse((artifacts / "Elite.ipa").exists())
+                self.assertNotIn("a" * 32, (artifacts / "build.log").read_text())
+                metrics = elite.read_json(artifacts / "build-performance.json")
+                self.assertEqual(metrics["exit_code"], 1)
+                self.assertGreaterEqual(metrics["elapsed_seconds"], 0)
+                self.assertEqual(len(metrics["bazel_summary"]), 2)
 
 
 class HostTests(unittest.TestCase):

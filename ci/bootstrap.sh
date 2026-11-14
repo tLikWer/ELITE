@@ -16,6 +16,13 @@ git lfs pull
 git submodule foreach --recursive 'git lfs pull'
 python3 ci/elite.py validate
 
+# Cache support is optional: a package download failure must not break an iOS build.
+# Keep the pinned wheel in a private CI-only location, outside Codemagic cache_paths.
+if ! python3 -m pip install --disable-pip-version-check --only-binary=:all: \
+  --target build-input/cache-python -r ci/requirements-cache.txt; then
+  echo "Encrypted build cache unavailable; continuing with a clean build."
+fi
+
 # Make.py downloads the exact SHA256-checked Bazel in versions.json.
 # MODULE.bazel pins/fetches Rust, CMake, Meson, Ninja and the remaining archives.
 # Apple SDKs, clang, Swift and actool come from the selected Xcode image.

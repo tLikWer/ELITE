@@ -9,5 +9,7 @@ if [[ "${ELITE_SIGNING_SOURCE:-}" != "codemagic" ]]; then
   keychain add-certificates --silent --certificate elite-private/signing/certs/distribution.p12 --certificate-password @env:ELITE_P12_PASSWORD
 fi
 python3 ci/elite.py check-identity
+python3 ci/bazel_cache.py restore
 python3 ci/elite.py build
 python3 ci/elite.py verify-ipa
+python3 ci/bazel_cache.py save

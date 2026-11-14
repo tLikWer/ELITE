@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -326,23 +327,35 @@ def build():
     settings = project()
     ARTIFACTS.mkdir(exist_ok=True)
     # Never leave a previous successful IPA beside a failed build.
-    for name in ("Elite.ipa", "Elite.DSYMs.zip", "verification.json", "build-metadata.json"):
+    for name in ("Elite.ipa", "Elite.DSYMs.zip", "verification.json", "build-metadata.json", "build-performance.json"):
         (ARTIFACTS / name).unlink(missing_ok=True)
     args = [sys.executable, "build-system/Make/Make.py", "--cacheDir=" + str(ROOT / "build-input/bazel-cache"),
             "build", "--configurationPath=" + str(PRIVATE / "configuration.json"),
             "--codesigningInformationPath=" + str(PRIVATE / "signing"), "--buildNumber=" + number,
-            "--configuration=release_arm64", "--continueOnError",
+            "--configuration=release_arm64",
             "--outputBuildArtifactsPath=" + str(PRIVATE / "output")]
+    # Fail fast for routine releases. Opt in when collecting several independent errors.
+    if os.environ.get("ELITE_CONTINUE_ON_ERROR") == "1":
+        args.append("--continueOnError")
     if settings["embed_watch_app"]:
         args += ["--embedWatchApp", "--watchApiId=" + config["api_id"], "--watchApiHash=" + config["api_hash"],
                  "--watchProvisioningProfile=" + str(PRIVATE / "signing/profiles/WatchApp.mobileprovision")]
+    started = time.monotonic()
+    bazel_summary = []
     with (ARTIFACTS / "build.log").open("w", encoding="utf-8") as log:
         proc = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
         for line in proc.stdout:
             safe = redact(line, os.environ).replace(config["api_hash"], "[REDACTED]")
             print(safe, end="", flush=True)
             log.write(safe)
-        require(proc.wait() == 0, "Official Bazel build failed; see sanitized artifacts/build.log")
+            if safe.startswith("INFO:") and ("Elapsed time:" in safe or " processes:" in safe):
+                bazel_summary.append(safe.strip())
+        status = proc.wait()
+    write_json(ARTIFACTS / "build-performance.json", {
+        "elapsed_seconds": round(time.monotonic() - started, 2),
+        "exit_code": status, "bazel_summary": bazel_summary,
+    })
+    require(status == 0, "Official Bazel build failed; see sanitized artifacts/build.log")
     # Leave uploadable files private until verify_ipa has checked every bundle.
     # Codemagic publishing can run after a failed script.
     write_json(ARTIFACTS / "build-metadata.json", {
