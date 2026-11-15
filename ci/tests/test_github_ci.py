@@ -2,7 +2,9 @@
 import copy
 import datetime as dt
 import hashlib
+import importlib.util
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -73,6 +75,29 @@ class GitHubProfiles(unittest.TestCase):
 
 
 class GitHubPublishing(unittest.TestCase):
+    @unittest.skipUnless(importlib.util.find_spec("codemagic"), "Requires the pinned release CLI")
+    def test_keychain_commands_are_accepted_by_the_pinned_cli(self):
+        # Exercise the real parser without touching a macOS keychain. In particular,
+        # --path belongs after the subcommand, not before it.
+        def parse_command(command):
+            if command[0] == "keychain":
+                result = subprocess.run([
+                    sys.executable, "-c", "from codemagic.tools.keychain import Keychain; Keychain.invoke_cli()",
+                    *map(str, command[1:]), "--help",
+                ], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+            return ""
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "elite-signing.keychain-db"
+            with patch.object(github_ci, "keychain_path", return_value=path), \
+                 patch.object(elite, "capture", side_effect=parse_command), \
+                 patch.dict(elite.os.environ, {"ELITE_P12_PASSWORD": "test-only"}), \
+                 patch.object(elite, "cleanup"):
+                github_ci.import_certificate()
+                path.touch()
+                github_ci.cleanup()
+
     def test_github_environment_receives_validated_numeric_apple_id(self):
         with tempfile.TemporaryDirectory() as directory:
             env_path = Path(directory) / "github-env"

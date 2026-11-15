@@ -106,8 +106,8 @@ def import_certificate():
     os.environ["ELITE_KEYCHAIN_PASSWORD"] = secrets.token_hex(32)
     path = keychain_path()
     elite.require(not path.exists(), "Elite signing keychain already exists")
-    elite.capture(["keychain", "--path", path, "initialize", "--password", "@env:ELITE_KEYCHAIN_PASSWORD"])
-    elite.capture(["keychain", "--path", path, "add-certificates", "--silent",
+    elite.capture(["keychain", "initialize", "--path", path, "--password", "@env:ELITE_KEYCHAIN_PASSWORD"])
+    elite.capture(["keychain", "add-certificates", "--path", path, "--silent",
                    "--certificate", elite.PRIVATE / "signing/certs/distribution.p12",
                    "--certificate-password", "@env:ELITE_P12_PASSWORD"])
     elite.capture(["security", "set-key-partition-list", "-S", "apple-tool:,apple:,codesign:",
@@ -120,7 +120,7 @@ def cleanup():
         path = keychain_path()
         if path.exists():
             elite.capture(["keychain", "use-login"])
-            elite.capture(["keychain", "--path", path, "delete"])
+            elite.capture(["keychain", "delete", "--path", path])
     finally:
         elite.cleanup()
 
