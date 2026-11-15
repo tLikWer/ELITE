@@ -19,8 +19,9 @@ def preflight():
                 "APP_STORE_CONNECT_ISSUER_ID", "APP_STORE_CONNECT_PRIVATE_KEY"):
         elite.required(os.environ, key)
     elite.require("ELITE_P12_PASSWORD" in os.environ, "Set ELITE_P12_PASSWORD (may be empty for an unencrypted P12)")
+    distribution_certificate(elite.decode_secret(os.environ, "ELITE_P12_BASE64"), os.environ["ELITE_P12_PASSWORD"])
     elite.build_number(os.environ)
-    print("PASS: required GitHub build inputs are present")
+    print("PASS: required GitHub build inputs are present and P12 private key is usable")
 
 
 def select_xcode():
@@ -55,14 +56,20 @@ def choose_profiles(candidates, config, certificate_der):
     return {name: item[1] for name, item in chosen.items()}
 
 
-def download_profiles(config, p12, destination):
-    from cryptography.hazmat.primitives.serialization import Encoding, pkcs12
+def distribution_certificate(data, password):
+    from cryptography.hazmat.primitives.serialization import pkcs12
     try:
         key, certificate, _ = pkcs12.load_key_and_certificates(
-            p12.read_bytes(), os.environ.get("ELITE_P12_PASSWORD", "").encode() or None)
+            data, password.encode() or None)
     except ValueError:
         raise elite.ConfigError("Cannot open ELITE_P12_BASE64; check ELITE_P12_PASSWORD") from None
     elite.require(key is not None and certificate is not None, "P12 must contain a certificate and its private key")
+    return certificate
+
+
+def download_profiles(config, p12, destination):
+    from cryptography.hazmat.primitives.serialization import Encoding
+    certificate = distribution_certificate(p12.read_bytes(), os.environ.get("ELITE_P12_PASSWORD", ""))
     # Read existing profiles only: never create/revoke certificates or regenerate profiles.
     response = json.loads(elite.capture([
         "app-store-connect", "profiles", "list", "--type", "IOS_APP_STORE", "--state", "ACTIVE", "--json",
