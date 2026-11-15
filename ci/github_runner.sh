@@ -22,5 +22,22 @@ for candidate in /Applications/Xcode*.app; do
     sudo rm -rf -- "$resolved"
   fi
 done
+
+# This job builds a device IPA and runs host Swift tests, so simulator runtimes
+# and the preinstalled Android SDK are unused. Leave all Xcode platform SDKs.
+# Ask CoreSimulator to remove its own managed images rather than deleting them.
+xcrun simctl shutdown all || true
+xcrun simctl delete all || true
+if ! xcrun simctl runtime delete all; then
+  echo 'Some runner simulator images could not be reclaimed; checking actual free space below.'
+fi
+android_sdk="$HOME/Library/Android/sdk"
+if [[ -d "$android_sdk" && ! -L "$android_sdk" ]]; then
+  resolved="$(cd "$android_sdk" && pwd -P)"
+  if [[ "$resolved" == "$HOME/Library/Android/sdk" ]]; then
+    echo "Removing unused runner Android SDK: $resolved"
+    sudo rm -rf -- "$resolved"
+  fi
+fi
 df -h .
 python3 ci/elite.py check-host

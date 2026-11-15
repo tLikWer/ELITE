@@ -31,7 +31,7 @@ Open [Elite iOS - Bazel IPA](https://github.com/tLikWer/ELITE/actions/workflows/
 
 The automatic build number is `200000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT`, so a retry gets a different number. The optional input overrides it when needed; always use a number greater than the last uploaded build. If switching back to Codemagic after a GitHub upload, also override Codemagic's number (its default range starts at 100000).
 
-The runner needs at least 45 GiB free after checkout. Setup removes only unused Xcode app bundles from the disposable GitHub VM, preserving the pinned Xcode and its SDKs. A build stops early if the image is incompatible or still has insufficient space. No paid larger runner or billing change is enabled by these workflows. GitHub's private-repository usage limits and macOS rates apply.
+The runner needs at least 45 GiB free after checkout. Setup removes unused Xcode app bundles, simulator runtimes (through `simctl`) and the Android SDK from the disposable GitHub VM, preserving the pinned Xcode and its platform SDKs. This job uses host Swift tests and a device IPA, so it does not need simulators. A build stops early if the image is incompatible or still has insufficient space. No paid larger runner or billing change is enabled by these workflows. GitHub's private-repository usage limits and macOS rates apply.
 
 The Bazel cache is encrypted before GitHub stores it; raw outputs, configuration files and signing keys are excluded. Artifacts retain only the verified IPA, symbols, metadata and sanitized diagnostics for seven days. Temporary signing files and the runner keychain are cleaned in an `always()` step. The downloaded IPA can still contain the API credentials required by the app, as any distributable client does.
 
