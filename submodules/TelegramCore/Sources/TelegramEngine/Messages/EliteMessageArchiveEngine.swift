@@ -100,6 +100,7 @@ func eliteCaptureMessage(_ message: Message?, kind: EliteArchivedMessage.Kind, t
     if let cached = transaction.getPeerCachedData(peerId: message.id.peerId) as? CachedUserData,
         EliteContentAccess.restrictsCopying(cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled)) { return false }
     if message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) { return kind == .deleted }
+    if message.attributes.contains(where: { $0 is ElitePreservedMessageAttribute }) { return kind == .deleted }
     // Avoid decoding megabytes of history for ordinary incoming/typing/presence updates.
     if archive.value == nil {
         archive.value = transaction.getPreferencesEntry(key: PreferencesKeys.eliteMessageArchive)?.get(EliteMessageArchive.self) ?? EliteMessageArchive()
@@ -136,6 +137,9 @@ func eliteCaptureMessageUpdates(_ messages: [StoreMessage], transaction: Transac
 /// Returns true only when deletion can be represented by a retained local copy.
 /// TTL expiry and explicit removal of the local copy do not call this function.
 func eliteRetainDeletedMessage(_ id: MessageId, transaction: Transaction, archive: inout EliteMessageArchiveCaptureState) -> Bool {
+    if let message = transaction.getMessage(id) {
+        elitePreserveExpiringMessage(message, transaction: transaction)
+    }
     guard eliteCaptureMessage(transaction.getMessage(id), kind: .deleted, transaction: transaction, archive: &archive) else { return false }
     transaction.updateMessage(id, update: { message in
         if message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) { return .skip }

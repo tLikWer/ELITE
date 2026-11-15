@@ -1544,6 +1544,27 @@ final class MessageHistoryTable: Table {
     
     private func justUpdate(_ index: MessageIndex, message: InternalStoreMessage, keepLocalTags: Bool, sharedKey: ValueBoxKey, sharedBuffer: WriteBuffer, sharedEncoder: PostboxEncoder, unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], updatedGroupInfos: inout [MessageId: MessageGroupInfo], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation], updatedMedia: inout [MediaId: Media?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation]) -> (IntermediateMessage, MessageTags, Int64?)? {
         if let previousMessage = self.getMessage(index) {
+            var previousAttributes: [MessageAttribute] = []
+            let attributesData = previousMessage.attributesData.sharedBufferNoCopy()
+            if attributesData.length > 4 {
+                var attributeCount: Int32 = 0
+                attributesData.read(&attributeCount, offset: 0, length: 4)
+                for _ in 0 ..< attributeCount {
+                    var attributeLength: Int32 = 0
+                    attributesData.read(&attributeLength, offset: 0, length: 4)
+                    if let attribute = PostboxDecoder(buffer: MemoryBuffer(memory: attributesData.memory + attributesData.offset, capacity: Int(attributeLength), length: Int(attributeLength), freeWhenDone: false)).decodeRootObject() as? MessageAttribute {
+                        previousAttributes.append(attribute)
+                    }
+                    attributesData.skip(Int(attributeLength))
+                }
+            }
+
+            var updatedAttributes = message.attributes
+            self.seedConfiguration.mergeMessageAttributes(previousAttributes, &updatedAttributes)
+
+            // Apply the content before computing media references, tags and timer indexes.
+            let message = messageWithContentOverride(message, attributes: updatedAttributes)
+
             var mediaToUpdate: [Media] = []
             
             var previousEmbeddedMediaWithIds: [(MediaId, Media)] = []
@@ -1594,24 +1615,6 @@ final class MessageHistoryTable: Table {
                     let _ = self.messageMediaTable.removeReference(mediaId)
                 }
             }
-            
-            var previousAttributes: [MessageAttribute] = []
-            let attributesData = previousMessage.attributesData.sharedBufferNoCopy()
-            if attributesData.length > 4 {
-                var attributeCount: Int32 = 0
-                attributesData.read(&attributeCount, offset: 0, length: 4)
-                for _ in 0 ..< attributeCount {
-                    var attributeLength: Int32 = 0
-                    attributesData.read(&attributeLength, offset: 0, length: 4)
-                    if let attribute = PostboxDecoder(buffer: MemoryBuffer(memory: attributesData.memory + attributesData.offset, capacity: Int(attributeLength), length: Int(attributeLength), freeWhenDone: false)).decodeRootObject() as? MessageAttribute {
-                        previousAttributes.append(attribute)
-                    }
-                    attributesData.skip(Int(attributeLength))
-                }
-            }
-            
-            var updatedAttributes = message.attributes
-            self.seedConfiguration.mergeMessageAttributes(previousAttributes, &updatedAttributes)
             
             self.valueBox.remove(self.table, key: self.key(index), secure: true)
             

@@ -49,6 +49,38 @@ def validate(root=ROOT):
     require("removeDeliveredNotifications(withIdentifiers: removeIdentifiers)" in push_delete,
             "Retaining local history must still dismiss deleted-message notifications")
 
+    expiring = read(CORE / "TelegramEngine/Messages/EliteExpiringMessages.swift")
+    for token in ["AutoclearTimeoutMessageAttribute", "AutoremoveTimeoutMessageAttribute", "Namespaces.Peer.SecretChat",
+                  "TelegramMediaExpiredContent", "TelegramMediaPaidContent", "pendingSave", "consumeOnSave",
+                  "peerId: account.peerId", "disableAutoremove: true", "ElitePersistentMediaStore.copy",
+                  'appendingPathComponent("elite-preserved-media")']:
+        require(token in expiring, f"Expiring-message preservation missing: {token}")
+    finish = expiring.split("private func eliteFinishPreserving(", 1)[1]
+    require(finish.index("eliteCopyPreservedMedia(") < finish.index("enqueueMessages(transaction:")
+            < finish.index("state.pendingSave = false") < finish.index("markMessageContentAsConsumedInteractively("),
+            "Copy and enqueue atomically before acknowledging ViewOnce consumption")
+    consume = read(CORE / "TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift")
+    require("consumeOnSave: true" in consume and "preserved.state.pendingSave" in consume,
+            "Viewer consumption must wait for the durable media save")
+    remote_consume = consume.split("func markMessageContentAsConsumedRemotely(", 1)[1]
+    require("elitePreserveExpiringMessage(message, transaction: transaction)" in remote_consume,
+            "Remote consume updates must preserve the original content")
+    expiry = read(CORE / "State/ManagedAutoremoveMessageOperations.swift")
+    require(expiry.index("elitePreserveExpiringMessage(") < expiry.index("_internal_deleteMessages("),
+            "Both timer kinds must preserve content before deleting/replacing it")
+    require("elitePreserveExpiringMessage(message, transaction: transaction)" in retain,
+            "Deletion pushes must freeze timed messages too")
+    require("managedEliteExpiringMessages(account: self).start()" in read(CORE / "Account/Account.swift"),
+            "Preservation queue must resume with its owning account")
+    require("declareEncodable(ElitePreservedMessageAttribute.self" in read(CORE / "Account/AccountManager.swift"),
+            "Preserved content marker must survive database decoding")
+    require("eliteMergePreservedMessageAttributes(previous: previous, updated: &updated)" in read(CORE / "SyncCore/SyncCore_StandaloneAccountTransaction.swift"),
+            "History refreshes must preserve the local content marker and remove expiry attributes")
+    storage = read("submodules/Postbox/Sources/MessageHistoryTable.swift").split("private func justUpdate(", 1)[1]
+    require(storage.index("messageWithContentOverride(message, attributes: updatedAttributes)") < storage.index("var updatedMediaIds:"),
+            "Content override must precede media-reference accounting")
+    require("python3 ci/test_elite_storage.py" in read("ci/release.sh"), "Release must run real storage regression tests")
+
     for path in ["submodules/TelegramUI/BUILD", "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD"]:
         require('"//submodules/EliteTools"' in read(path), f"Missing tools Bazel dependency in {path}")
     media = read(CORE / "TelegramEngine/Messages/EliteMediaEngine.swift")
@@ -61,7 +93,7 @@ def validate(root=ROOT):
     history = read("submodules/TelegramUI/Sources/ChatHistoryListNode.swift")
     require("eliteSettings.filterSignal" in history, "Open chats must update when rules change")
     native = read("ci/test_elite_swift.py")
-    for name in ["EliteContentTools.swift", "EliteMessageArchive.swift", "EliteContentToolsTests.swift", "EliteArchivePostboxTests.swift", "Coding.swift", "ValueBoxKey.swift", "Utils/Encoder", "Utils/Decoder", "MurMurHash32.m", "test_archive_postbox(out)"]:
+    for name in ["EliteContentTools.swift", "EliteMessageArchive.swift", "EliteContentToolsTests.swift", "EliteArchivePostboxTests.swift", "EliteExpiringMessageState.swift", "EliteExpiringMessageTests.swift", "Coding.swift", "ValueBoxKey.swift", "Utils/Encoder", "Utils/Decoder", "MurMurHash32.m", "test_archive_postbox(out)"]:
         require(name in native, f"Native preflight misses {name}")
     archive = read(CORE / "Settings/EliteMessageArchive.swift")
     require("container.encode(self.kind.rawValue, forKey: .kind)" in archive and

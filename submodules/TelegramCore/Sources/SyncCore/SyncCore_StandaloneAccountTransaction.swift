@@ -120,6 +120,7 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
             return GlobalNotificationSettings.defaultSettings.defaultIncludePeer(peer: peer)
         }),
         mergeMessageAttributes: { previous, updated in
+            eliteMergePreservedMessageAttributes(previous: previous, updated: &updated)
             if previous.isEmpty {
                 return
             }

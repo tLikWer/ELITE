@@ -119,7 +119,7 @@ final class MessageHistoryTableFixture {
 
     static let messageNamespace: MessageId.Namespace = 0
 
-    static func makeSeedConfiguration() -> SeedConfiguration {
+    static func makeSeedConfiguration(mergeAttributes: @escaping ([MessageAttribute], inout [MessageAttribute]) -> Void = { _, _ in }) -> SeedConfiguration {
         return SeedConfiguration(
             globalMessageIdsPeerIdNamespaces: [],
             initializeChatListWithHole: (topLevel: nil, groups: nil),
@@ -141,7 +141,7 @@ final class MessageHistoryTableFixture {
             chatMessagesNamespaces: [messageNamespace],
             getGlobalNotificationSettings: { _ in nil },
             defaultGlobalNotificationSettings: PostboxGlobalNotificationSettings(defaultIncludePeer: { _ in true }),
-            mergeMessageAttributes: { _, _ in },
+            mergeMessageAttributes: mergeAttributes,
             decodeMessageThreadInfo: { _ in nil },
             decodeAutoremoveTimeout: { _ in nil },
             decodeDisplayPeerAsRegularChat: { _ in false },
@@ -152,7 +152,7 @@ final class MessageHistoryTableFixture {
         )
     }
 
-    init(name: String) {
+    init(name: String, mergeAttributes: @escaping ([MessageAttribute], inout [MessageAttribute]) -> Void = { _, _ in }) {
         let _ = FixtureMedia.register
         self.queue = Queue(name: name)
         self.basePath = NSTemporaryDirectory() + name + "-" + UUID().uuidString
@@ -162,7 +162,7 @@ final class MessageHistoryTableFixture {
         queue.sync {
             valueBox = SqliteValueBox(basePath: basePath, queue: queue, isTemporary: true, isReadOnly: false, useCaches: false, removeDatabaseOnError: true, encryptionParameters: nil, upgradeProgress: { _ in }, inMemory: true)
         }
-        let seedConfiguration = MessageHistoryTableFixture.makeSeedConfiguration()
+        let seedConfiguration = MessageHistoryTableFixture.makeSeedConfiguration(mergeAttributes: mergeAttributes)
         self.seedConfiguration = seedConfiguration
 
         self.tables = Tables(valueBox: valueBox!, seedConfiguration: seedConfiguration)

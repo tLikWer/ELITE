@@ -359,6 +359,7 @@ private enum PreferencesKeyValues: Int32 {
     case unreadCounterTagsState = 51
     case eliteMessageArchive = 52
     case eliteReplyQueue = 53
+    case eliteExpiringMessageQueue = 54
 }
 
 public func applicationSpecificPreferencesKey(_ value: Int32) -> ValueBoxKey {
@@ -374,6 +375,11 @@ public func applicationSpecificSharedDataKey(_ value: Int32) -> ValueBoxKey {
 }
 
 public struct PreferencesKeys {
+    static let eliteExpiringMessageQueue: ValueBoxKey = {
+        let key = ValueBoxKey(length: 4)
+        key.setInt32(0, value: PreferencesKeyValues.eliteExpiringMessageQueue.rawValue)
+        return key
+    }()
     public static let eliteReplyQueue: ValueBoxKey = {
         let key = ValueBoxKey(length: 4)
         key.setInt32(0, value: PreferencesKeyValues.eliteReplyQueue.rawValue)

@@ -15,5 +15,6 @@ fi
 python3 ci/elite.py check-identity
 python3 ci/bazel_cache.py restore
 python3 ci/elite.py build
+python3 ci/test_elite_storage.py
 python3 ci/elite.py verify-ipa
 python3 ci/bazel_cache.py save

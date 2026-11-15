@@ -70,6 +70,27 @@ class ToolsBoundaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checks.validate(OverlayPath(path, source.replace("removeDeliveredNotifications(withIdentifiers: removeIdentifiers)", "REMOVED()")))
 
+    def test_rejects_expiry_paths_without_preservation(self):
+        cases = [
+            ("submodules/TelegramCore/Sources/State/ManagedAutoremoveMessageOperations.swift", "elitePreserveExpiringMessage(", "REMOVED("),
+            ("submodules/TelegramCore/Sources/TelegramEngine/Messages/MarkMessageContentAsConsumedInteractively.swift", "consumeOnSave: true", "consumeOnSave: false"),
+            ("submodules/TelegramCore/Sources/SyncCore/SyncCore_StandaloneAccountTransaction.swift", "eliteMergePreservedMessageAttributes(", "REMOVED("),
+            ("submodules/TelegramCore/Sources/Account/Account.swift", "managedEliteExpiringMessages(account: self).start()", "REMOVED()"),
+            ("ci/release.sh", "python3 ci/test_elite_storage.py", ""),
+        ]
+        for path, before, after in cases:
+            source = (ROOT / path).read_text(encoding="utf-8")
+            self.assertIn(before, source)
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                checks.validate(OverlayPath(path, source.replace(before, after)))
+
+    def test_rejects_consume_before_copying_media(self):
+        path = "submodules/TelegramCore/Sources/TelegramEngine/Messages/EliteExpiringMessages.swift"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        source = source.replace("return eliteFetchPreservedMedia(account:", "markMessageContentAsConsumedInteractively()\n        return eliteFetchPreservedMedia(account:")
+        with self.assertRaises(ValueError):
+            checks.validate(OverlayPath(path, source))
+
     def test_rejects_missing_native_input(self):
         path = "ci/test_elite_swift.py"
         source = (ROOT / path).read_text(encoding="utf-8").replace("EliteContentTools.swift", "REMOVED.swift")

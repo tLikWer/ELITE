@@ -17,15 +17,20 @@ class PostboxPreflightTests(unittest.TestCase):
             preflight.test_archive_postbox(Path(directory))
         commands = [call.args[0] for call in run.call_args_list]
         swift = [command for command in commands if command[:2] == ["xcrun", "swiftc"]]
-        self.assertEqual(len(swift), 1)
-        sources = [Path(arg) for arg in swift[0] if arg.endswith(".swift")]
-        self.assertIn(ROOT / "submodules/Postbox/Sources/ValueBoxKey.swift", sources)
-        self.assertIn(ROOT / "submodules/Postbox/Sources/Coding.swift", sources)
-        self.assertIn(ROOT / "ci/tests/EliteArchivePostboxTests.swift", sources)
-        self.assertEqual(len(sources), len(set(sources)))
-        for source in sources:
-            self.assertTrue(source.is_file(), str(source))
-        self.assertEqual(commands[-1], [swift[0][-1]])
+        self.assertEqual(len(swift), 2)
+        expected = {"EliteArchivePostboxTests.swift", "EliteExpiringMessageTests.swift"}
+        for command in swift:
+            sources = [Path(arg) for arg in command if arg.endswith(".swift")]
+            self.assertIn(ROOT / "submodules/Postbox/Sources/ValueBoxKey.swift", sources)
+            self.assertIn(ROOT / "submodules/Postbox/Sources/Coding.swift", sources)
+            tests = {source.name for source in sources} & expected
+            self.assertEqual(len(tests), 1)
+            expected -= tests
+            self.assertEqual(len(sources), len(set(sources)))
+            for source in sources:
+                self.assertTrue(source.is_file(), str(source))
+            self.assertIn([command[-1]], commands, "Every compiled binary must actually execute")
+        self.assertFalse(expected)
         for call in run.call_args_list:
             self.assertTrue(call.kwargs["check"])
 

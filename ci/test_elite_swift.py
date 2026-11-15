@@ -37,6 +37,14 @@ def test_archive_postbox(out):
         "-o", str(binary),
     ], check=True)
     subprocess.run([str(binary)], check=True, timeout=60)
+    binary = out / "EliteExpiringMessageTests"
+    subprocess.run([
+        "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors", "-I", str(module),
+        *map(str, sources), str(CORE / "Settings/EliteExpiringMessageState.swift"),
+        str(ROOT / "ci/tests/EliteExpiringMessageTests.swift"), str(obj), "-framework", "Foundation",
+        "-o", str(binary),
+    ], check=True)
+    subprocess.run([str(binary)], check=True, timeout=60)
 
 
 def main():
