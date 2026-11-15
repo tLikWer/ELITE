@@ -1,0 +1,4 @@
+# Open-source local utilities; no Codemagic account or build minutes are used.
+codemagic-cli-tools==0.70.2
+cryptography==50.0.2
+PyYAML==6.0.3

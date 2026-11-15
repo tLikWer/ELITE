@@ -1,5 +1,7 @@
 # Elite for iOS
 
+Сборки GitHub Actions: [Bazel IPA / TestFlight](elite/GITHUB_ACTIONS.md). Проверки кода запускаются при push в `elite`; подписанная iOS-сборка — вручную через Actions → **Elite iOS - Bazel IPA**.
+
 Elite — неофициальный клиент Telegram API на основе **официального Telegram-iOS 13.1.1**. Авторизация, чаты, группы, каналы, медиа, звонки и шесть iOS-расширений используют исходную реализацию Telegram. Добавлены описанные ниже настройки Elite. Backend и заглушки не добавлены.
 
 Это подготовленный исходный проект, **не проверенный на iPhone бинарник**. На Windows iOS/IPA не собирается. Результаты проверок: [elite/VERIFICATION.md](elite/VERIFICATION.md).

@@ -14,5 +14,6 @@ third-party/* linguist-vendored
 /elite/** text eol=lf
 /elite/*.png binary
 /codemagic.yaml text eol=lf
+/.github/workflows/** text eol=lf
 /third-party/td/build-td-bazel.sh text eol=lf
 /third-party/opus/build-opus-bazel.sh text eol=lf

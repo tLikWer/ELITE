@@ -60,7 +60,7 @@ def capture(args, binary=False):
 
 def required(env, key):
     value = env.get(key, "").strip()
-    require(bool(value), f"Set {key} in the protected Codemagic elite_credentials group")
+    require(bool(value), f"Set {key} in GitHub Actions secrets or the Codemagic elite_credentials group")
     return value
 
 
@@ -169,7 +169,7 @@ def decode_secret(env, key):
 
 def check_host(*, require_build_space=True):
     require(platform.system() == "Darwin", "iOS compilation/signing requires macOS + Xcode; Windows supports 'validate' and the portable tests only")
-    require(platform.machine() == "arm64", "Use an Apple Silicon Codemagic machine")
+    require(platform.machine() == "arm64", "Use an Apple Silicon macOS runner")
     versions = read_json(ROOT / "versions.json")
     actual = capture(["xcodebuild", "-version"]).splitlines()[0]
     require(actual == "Xcode " + versions["xcode"], f"Expected Xcode {versions['xcode']}; selected {actual}")
@@ -217,7 +217,9 @@ def validate():
                 "Personal TestFlight uploads must not submit to external beta review or App Store review")
     require(not (ROOT / ".gitlab-ci.yml").exists(), "Upstream deployment CI must remain archived")
     workflows = ROOT / ".github/workflows"
-    require(not list(workflows.glob("*.yml")) and not list(workflows.glob("*.yaml")), "Review any GitHub workflow before enabling automatic runs or publishing")
+    reviewed = {"elite-checks.yml", "elite-ios.yml"}
+    require(all(path.name in reviewed for pattern in ("*.yml", "*.yaml") for path in workflows.glob(pattern)),
+            "Review new GitHub workflows before enabling automatic runs or publishing")
     for path in (ROOT / "ci").rglob("*.py"):
         compile(path.read_text(encoding="utf-8"), str(path), "exec")
     # Exercise the REAL upstream parser with synthetic test-only values, never build with them.
@@ -258,7 +260,11 @@ def prepare():
             p12 = certs / "distribution.p12"
             p12.write_bytes(decode_secret(os.environ, "ELITE_P12_BASE64"))
             p12.chmod(0o600)
-            unpack_profiles(decode_secret(os.environ, "ELITE_PROFILES_ZIP_BASE64"), raw)
+            if os.environ.get("ELITE_SIGNING_SOURCE") == "github":
+                from github_ci import download_profiles
+                download_profiles(config, p12, raw)
+            else:
+                unpack_profiles(decode_secret(os.environ, "ELITE_PROFILES_ZIP_BASE64"), raw)
         expected = expected_profiles(project())
         found = set()
         for path in raw.iterdir():
@@ -318,8 +324,8 @@ def check_publishing():
     attributes = app.get("attributes", {})
     require(isinstance(attributes, dict) and attributes.get("bundleId") == config["bundle_id"],
             "APP_STORE_APPLE_ID belongs to a different Bundle ID; correct elite_credentials")
-    env_path = os.environ.get("CM_ENV")
-    require(env_path, "CM_ENV is required to configure the Codemagic publishing step")
+    env_path = os.environ.get("GITHUB_ENV") or os.environ.get("CM_ENV")
+    require(env_path, "GITHUB_ENV or CM_ENV is required to configure the publishing step")
     # This is the numeric app record ID, NOT publish --apple-id (the login email).
     # The built-in publisher forwards this documented environment option to altool.
     with Path(env_path).open("a", encoding="utf-8") as env_file:
@@ -332,6 +338,15 @@ def build_number(env):
     if explicit:
         require(explicit.isdigit() and 0 < int(explicit) <= 999999999, "ELITE_BUILD_NUMBER must be 1..999999999")
         return explicit
+    if env.get("GITHUB_ACTIONS") == "true":
+        # Distinct from Codemagic's 100000 range; a rerun must get a new number.
+        run = env.get("GITHUB_RUN_NUMBER", "")
+        attempt = env.get("GITHUB_RUN_ATTEMPT", "")
+        require(run.isdigit() and attempt.isdigit() and 1 <= int(attempt) < 100,
+                "GitHub run number/attempt is missing or invalid")
+        number = 200000 + int(run) * 100 + int(attempt)
+        require(0 < int(run) and number <= 999999999, "GitHub build number is out of range")
+        return str(number)
     index = env.get("PROJECT_BUILD_NUMBER", "").strip()
     require(index.isdigit(), "Set ELITE_BUILD_NUMBER outside Codemagic (or when continuing an existing version)")
     offset = env.get("ELITE_BUILD_NUMBER_OFFSET", "100000")
@@ -342,7 +357,8 @@ def build_number(env):
 
 
 def redact(line, env):
-    for key in ("TELEGRAM_API_HASH", "ELITE_P12_PASSWORD", "ELITE_P12_BASE64", "ELITE_PROFILES_ZIP_BASE64"):
+    for key in ("TELEGRAM_API_HASH", "ELITE_P12_PASSWORD", "ELITE_P12_BASE64", "ELITE_PROFILES_ZIP_BASE64",
+                "APP_STORE_CONNECT_PRIVATE_KEY", "ELITE_KEYCHAIN_PASSWORD"):
         value = env.get(key, "")
         if value:
             line = line.replace(value, "[REDACTED]")

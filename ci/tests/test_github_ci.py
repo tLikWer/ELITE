@@ -1,0 +1,154 @@
+"""GitHub release boundaries and real profile-selection failure cases."""
+import copy
+import datetime as dt
+import hashlib
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import elite
+import github_ci
+import test_elite
+
+try:
+    import yaml
+except ImportError:
+    yaml = None
+
+
+class GitHubBuildNumbers(unittest.TestCase):
+    def test_runs_and_retries_have_distinct_numbers(self):
+        env = {"GITHUB_ACTIONS": "true", "GITHUB_RUN_NUMBER": "7", "GITHUB_RUN_ATTEMPT": "1"}
+        self.assertEqual(elite.build_number(env), "200701")
+        self.assertEqual(elite.build_number(dict(env, GITHUB_RUN_ATTEMPT="2")), "200702")
+        self.assertEqual(elite.build_number(dict(env, GITHUB_RUN_NUMBER="8")), "200801")
+        self.assertEqual(elite.build_number(dict(env, ELITE_BUILD_NUMBER="300001")), "300001")
+
+    def test_invalid_run_numbers_and_attempts_fail_before_build(self):
+        for run, attempt in [("", "1"), ("0", "1"), ("1", "0"), ("1", "100"), ("999999999", "1")]:
+            with self.subTest(run=run, attempt=attempt), self.assertRaises(elite.ConfigError):
+                elite.build_number({"GITHUB_ACTIONS": "true", "GITHUB_RUN_NUMBER": run, "GITHUB_RUN_ATTEMPT": attempt})
+
+
+class GitHubProfiles(unittest.TestCase):
+    def setUp(self):
+        fixture = test_elite.ProfileTests()
+        fixture.setUp()
+        self.config = fixture.config
+        self.candidates = []
+        for name, suffix in elite.expected_profiles(elite.project()).items():
+            profile = copy.deepcopy(fixture.profile)
+            profile["Entitlements"]["application-identifier"] += suffix
+            self.candidates.append((name.encode(), profile))
+
+    def test_selects_all_exact_app_ids_and_ignores_other_apps_and_certificates(self):
+        other_app = copy.deepcopy(self.candidates[0][1])
+        other_app["Entitlements"]["application-identifier"] += ".unrelated"
+        other_cert = copy.deepcopy(self.candidates[0][1])
+        other_cert["DeveloperCertificates"] = [b"OTHER CERTIFICATE"]
+        result = github_ci.choose_profiles(self.candidates + [(b"other", other_app), (b"wrong", other_cert)],
+                                           self.config, b"TEST ONLY")
+        self.assertEqual(set(result), set(elite.PROFILE_SUFFIXES))
+        self.assertEqual(result["Telegram"], b"Telegram")
+
+    def test_newest_valid_profile_wins_and_expired_profile_is_skipped(self):
+        newest = copy.deepcopy(self.candidates[0][1])
+        newest["ExpirationDate"] = dt.datetime(2100, 1, 1)
+        expired = copy.deepcopy(newest)
+        expired["ExpirationDate"] = dt.datetime(2000, 1, 1)
+        result = github_ci.choose_profiles(self.candidates + [(b"newest", newest), (b"expired", expired)],
+                                           self.config, b"TEST ONLY")
+        self.assertEqual(result["Telegram"], b"newest")
+
+    def test_missing_profile_wrong_certificate_or_bad_capability_fails_closed(self):
+        for candidates, cert in [(self.candidates[1:], b"TEST ONLY"), (self.candidates, b"WRONG")]:
+            with self.assertRaises(elite.ConfigError):
+                github_ci.choose_profiles(candidates, self.config, cert)
+        self.candidates[0][1]["Entitlements"]["aps-environment"] = "development"
+        with self.assertRaisesRegex(elite.ConfigError, "Telegram"):
+            github_ci.choose_profiles(self.candidates, self.config, b"TEST ONLY")
+
+
+class GitHubPublishing(unittest.TestCase):
+    def test_github_environment_receives_validated_numeric_apple_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env_path = Path(directory) / "github-env"
+            env = {"TELEGRAM_API_ID": "123456789", "TELEGRAM_API_HASH": "a" * 32,
+                   "APPLE_TEAM_ID": "TESTTEAM01", "APP_STORE_APPLE_ID": "1234567890",
+                   "GITHUB_ENV": str(env_path)}
+            response = '{"id":"1234567890","attributes":{"bundleId":"' + elite.project()["bundle_id"] + '"}}'
+            with patch.dict(elite.os.environ, env, clear=True), patch.object(elite, "capture", return_value=response):
+                elite.check_publishing()
+            self.assertIn("--apple-id 1234567890", env_path.read_text())
+
+    def test_modified_or_unverified_ipa_never_calls_apple(self):
+        with tempfile.TemporaryDirectory() as directory:
+            artifacts = Path(directory)
+            (artifacts / "Elite.ipa").write_bytes(b"IPA")
+            digest = hashlib.sha256(b"IPA").hexdigest()
+            elite.write_json(artifacts / "build-metadata.json", {"ipa_sha256": digest})
+            for verified, report_digest in [(False, digest), (True, "different")]:
+                elite.write_json(artifacts / "verification.json", {"codesign_verified": verified, "ipa_sha256": report_digest})
+                with patch.object(elite, "ARTIFACTS", artifacts), patch.object(elite, "capture") as capture, \
+                     patch.object(elite, "check_publishing") as check, self.assertRaises(elite.ConfigError):
+                    github_ci.publish()
+                capture.assert_not_called()
+                check.assert_not_called()
+
+    def test_verified_ipa_upload_does_not_submit_for_review(self):
+        with tempfile.TemporaryDirectory() as directory:
+            artifacts = Path(directory)
+            ipa = artifacts / "Elite.ipa"
+            ipa.write_bytes(b"IPA")
+            digest = hashlib.sha256(b"IPA").hexdigest()
+            elite.write_json(artifacts / "build-metadata.json", {"ipa_sha256": digest})
+            elite.write_json(artifacts / "verification.json", {"codesign_verified": True, "ipa_sha256": digest})
+            with patch.object(elite, "ARTIFACTS", artifacts), patch.object(elite, "capture") as capture, \
+                 patch.object(elite, "check_publishing"), patch.dict(elite.os.environ, {"APP_STORE_APPLE_ID": "1234567890"}):
+                github_ci.publish()
+            capture.assert_called_once_with(["app-store-connect", "publish", "--path", ipa])
+            self.assertFalse(elite.read_json(artifacts / "upload.json")["submitted_for_review"])
+
+    def test_cleanup_removes_files_even_if_keychain_cleanup_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "elite-signing.keychain-db"
+            path.touch()
+            with patch.object(github_ci, "keychain_path", return_value=path), \
+                 patch.object(elite, "capture", side_effect=elite.ConfigError("test failure")), \
+                 patch.object(elite, "cleanup") as cleanup, self.assertRaises(elite.ConfigError):
+                github_ci.cleanup()
+            cleanup.assert_called_once()
+
+
+class GitHubWorkflowBoundaries(unittest.TestCase):
+    @unittest.skipUnless(yaml, "PyYAML is installed by the GitHub workflows")
+    def test_release_is_manual_and_credentials_never_reach_pull_requests(self):
+        # BaseLoader keeps YAML 1.1's 'on' token as a string, like Actions' parser.
+        root = elite.ROOT / ".github/workflows"
+        release = yaml.load((root / "elite-ios.yml").read_text(), Loader=yaml.BaseLoader)
+        checks_text = (root / "elite-checks.yml").read_text()
+        checks = yaml.load(checks_text, Loader=yaml.BaseLoader)
+        self.assertEqual(set(release["on"]), {"workflow_dispatch"})
+        self.assertIn("pull_request", checks["on"])
+        self.assertNotIn("secrets.", checks_text)
+        self.assertEqual(release["permissions"], {"contents": "read"})
+        self.assertIn("refs/heads/elite", release["jobs"]["inputs"]["if"])
+        build = release["jobs"]["build"]
+        self.assertEqual(build["needs"], "inputs")
+        self.assertEqual(build["runs-on"], "xcode-27")
+        upload = next(step for step in build["steps"] if step.get("run") == "python3 ci/github_ci.py publish")
+        self.assertEqual(upload["if"], "inputs.upload_testflight")
+        for workflow in (checks, release):
+            for job in workflow["jobs"].values():
+                for step in job["steps"]:
+                    if "uses" in step:
+                        self.assertRegex(step["uses"], r"^actions/[a-z-/]+@[a-f0-9]{40}$")
+                    if "actions/cache/" in step.get("uses", ""):
+                        self.assertEqual(step["with"]["path"], "build-input/elite-ci-cache/bazel-cache.aesgcm")
+
+
+if __name__ == "__main__":
+    unittest.main()
