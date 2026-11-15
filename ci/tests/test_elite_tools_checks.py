@@ -48,6 +48,28 @@ class ToolsBoundaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             checks.validate(OverlayPath(path, source))
 
+    def test_rejects_push_deletion_bypassing_retention(self):
+        path = "Telegram/NotificationService/Sources/NotificationService.swift"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        shared = "eliteDeleteMessagesFromServer(ids, transaction: transaction, mediaBox: mediaBox)"
+        raw = "_internal_deleteMessages(transaction: transaction, mediaBox: mediaBox, ids: ids, deleteMedia: true)"
+        self.assertIn(shared, source)
+        for broken in [source.replace(shared, raw), source.replace(shared, shared + "\n" + raw)]:
+            with self.subTest(broken=broken == source.replace(shared, raw)), self.assertRaises(ValueError):
+                checks.validate(OverlayPath(path, broken))
+
+    def test_rejects_private_push_deletion_handler(self):
+        path = "submodules/TelegramCore/Sources/TelegramEngine/Messages/EliteMessageArchiveEngine.swift"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            checks.validate(OverlayPath(path, source.replace("public func eliteDeleteMessagesFromServer(", "func eliteDeleteMessagesFromServer(")))
+
+    def test_rejects_leaving_deleted_push_notifications(self):
+        path = "Telegram/NotificationService/Sources/NotificationService.swift"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            checks.validate(OverlayPath(path, source.replace("removeDeliveredNotifications(withIdentifiers: removeIdentifiers)", "REMOVED()")))
+
     def test_rejects_missing_native_input(self):
         path = "ci/test_elite_swift.py"
         source = (ROOT / path).read_text(encoding="utf-8").replace("EliteContentTools.swift", "REMOVED.swift")

@@ -38,6 +38,16 @@ def validate(root=ROOT):
     retain = retention.split("func eliteRetainDeletedMessage(", 1)[1].split("\nfunc ", 1)[0]
     require(retain.index("eliteCaptureMessage(") < retain.index("transaction.updateMessage("),
             "Snapshot must precede marking a retained message")
+    notification = read("Telegram/NotificationService/Sources/NotificationService.swift")
+    push_delete = notification.split("case let .deleteMessage(ids):", 1)[1].split("case let .readReactions(ids):", 1)[0]
+    require("eliteDeleteMessagesFromServer(ids, transaction: transaction, mediaBox: mediaBox)" in push_delete,
+            "Deletion pushes must use the same retention path as account updates")
+    require("_internal_deleteMessages(" not in push_delete and "transaction.deleteMessages(" not in push_delete,
+            "Notification extension must not physically delete retained incoming messages")
+    require("public func eliteDeleteMessagesFromServer(" in retention,
+            "Shared deletion handler must be accessible from the notification extension")
+    require("removeDeliveredNotifications(withIdentifiers: removeIdentifiers)" in push_delete,
+            "Retaining local history must still dismiss deleted-message notifications")
 
     for path in ["submodules/TelegramUI/BUILD", "submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/BUILD"]:
         require('"//submodules/EliteTools"' in read(path), f"Missing tools Bazel dependency in {path}")

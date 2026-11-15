@@ -151,8 +151,11 @@ func eliteRetainDeletedMessage(_ id: MessageId, transaction: Transaction, archiv
     return true
 }
 
+/// Handles remote deletion from both the app and the notification service extension.
+/// The extension can receive the deletion push before the app replays account updates.
+/// Returns only physically removed ids; retained messages keep their content and marker.
 @discardableResult
-func eliteDeleteMessagesFromServer(_ ids: [MessageId], transaction: Transaction, mediaBox: MediaBox) -> [MessageId] {
+public func eliteDeleteMessagesFromServer(_ ids: [MessageId], transaction: Transaction, mediaBox: MediaBox) -> [MessageId] {
     var archive = EliteMessageArchiveCaptureState()
     let removedIds = ids.filter { id in
         let previous = transaction.getMessage(id)
