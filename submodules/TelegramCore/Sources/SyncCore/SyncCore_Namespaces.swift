@@ -175,6 +175,7 @@ public struct Namespaces {
         public static let feed: Int8 = 60
         public static let shareThemeBackdrops: Int8 = 61
         public static let cachedUniqueStarGifts: Int8 = 62
+        public static let cachedAgent: Int8 = 63
     }
     
     public struct UnorderedItemList {
@@ -360,6 +361,8 @@ private enum PreferencesKeyValues: Int32 {
     case eliteMessageArchive = 52
     case eliteReplyQueue = 53
     case eliteExpiringMessageQueue = 54
+    // Keep Elite archive/queue keys 52...54 byte-compatible with installed builds.
+    case stateSyncDebugSettings = 10052
 }
 
 public func applicationSpecificPreferencesKey(_ value: Int32) -> ValueBoxKey {
@@ -661,6 +664,13 @@ public struct PreferencesKeys {
         key.setInt32(0, value: PreferencesKeyValues.emojiGameInfo.rawValue)
         return key
     }
+    
+    /// `StateSyncDebugSettings`: Debug Settings for state sync, honoured only in DEBUG builds.
+    public static let stateSyncDebugSettings: ValueBoxKey = {
+        let key = ValueBoxKey(length: 4)
+        key.setInt32(0, value: PreferencesKeyValues.stateSyncDebugSettings.rawValue)
+        return key
+    }()
 }
 
 private enum SharedDataKeyValues: Int32 {

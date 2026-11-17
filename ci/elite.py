@@ -199,7 +199,7 @@ def validate():
     status = capture(["git", "submodule", "status", "--recursive"])
     # capture().strip() removes the first leading space; inspect all other status markers.
     require(not any(line[:1] in "-+U" for line in status.splitlines()), "Some submodules are missing or not at the pinned commit")
-    require(len(status.splitlines()) == 13, "Unexpected submodule inventory; review the upstream update")
+    require(len(status.splitlines()) == 12, "Unexpected submodule inventory; review the upstream update")
     modules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     require("url=../" not in modules and "url = ../" not in modules, "Relative Git URLs break personal forks")
     build = (ROOT / "Telegram/BUILD").read_text(encoding="utf-8")
@@ -232,7 +232,7 @@ def validate():
         write_json(path, config)
         parsed = build_configuration_from_json(str(path))
         require(parsed.bundle_id == settings["bundle_id"] and parsed.enable_siri and parsed.enable_icloud, "Upstream configuration parser mismatch")
-    print(f"PASS: upstream {upstream[:12]}, 13 pinned submodules, branding, six iOS extensions, Xcode pin and upstream configuration parser")
+    print(f"PASS: upstream {upstream[:12]}, 12 pinned submodules, branding, six iOS extensions, Xcode pin and upstream configuration parser")
 
 
 def prepare():

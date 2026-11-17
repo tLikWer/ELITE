@@ -33,14 +33,27 @@ class ToolsBoundaryTests(unittest.TestCase):
                     checks.validate(OverlayPath(path, source.replace(guard, "REMOVED")))
 
     def test_rejects_capture_after_delete(self):
-        path = "submodules/TelegramCore/Sources/State/AccountStateManagementUtils.swift"
+        path = "submodules/TelegramCore/Sources/State/Sync/StateReplay+Messages.swift"
         source = (ROOT / path).read_text(encoding="utf-8")
         # A deletion before the first snapshot destroys the only locally available text.
         original = source
-        source = source.replace("case let .DeleteMessages(ids):\n                var removedIds", "case let .DeleteMessages(ids):\n                _internal_deleteMessages()\n                var removedIds")
+        source = source.replace("func applyDeleteMessages(_ ids: [MessageId]) {", "func applyDeleteMessages(_ ids: [MessageId]) {\n        _internal_deleteMessages()")
         self.assertNotEqual(original, source)
         with self.assertRaises(ValueError):
             checks.validate(OverlayPath(path, source))
+
+    def test_rejects_confirmation_deletion_bypassing_retention(self):
+        path = "submodules/TelegramCore/Sources/State/StoredMessageConfirmation.swift"
+        source = (ROOT / path).read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            checks.validate(OverlayPath(path, source.replace("eliteDeleteMessagesFromServer(", "unprotectedDelete(")))
+
+    def test_rejects_reopening_holes_over_retained_messages(self):
+        for filename in ["Holes.swift", "HistoryFillReconciliation.swift"]:
+            path = "submodules/TelegramCore/Sources/State/" + filename
+            source = (ROOT / path).read_text(encoding="utf-8")
+            with self.subTest(filename=filename), self.assertRaises(ValueError):
+                checks.validate(OverlayPath(path, source.replace("$0 is EliteDeletedMessageAttribute", "false")))
 
     def test_rejects_music_stop_regression(self):
         path = "submodules/TelegramUI/Sources/SharedMediaPlayer.swift"

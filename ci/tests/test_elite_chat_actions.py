@@ -29,7 +29,7 @@ class EliteChatActionsTests(unittest.TestCase):
         engine = (CORE / "TelegramEngine/Messages/EliteMessageArchiveEngine.swift").read_text(encoding="utf-8")
         self.assertIn("encodeGenericObjectArray(message.media", engine)
         self.assertIn("eliteMessageContentWasEdited", engine)
-        replay = (CORE / "State/AccountStateManagementUtils.swift").read_text(encoding="utf-8")
+        replay = (CORE / "State/Sync/StateReplay+Messages.swift").read_text(encoding="utf-8")
         self.assertIn("eliteMessageContentWasEdited(previous, message)", replay)
 
     def test_sequence_keeps_scope_and_only_animations_need_confirmed_id(self):

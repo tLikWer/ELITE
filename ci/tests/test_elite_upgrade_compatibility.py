@@ -1,0 +1,47 @@
+"""Persisted key compatibility and 13.2 integration regressions (source checks)."""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+CORE = ROOT / "submodules/TelegramCore/Sources"
+
+
+class UpgradeCompatibilityTests(unittest.TestCase):
+    def test_installed_archive_and_queue_keys_are_unchanged_and_unique(self):
+        source = (CORE / "SyncCore/SyncCore_Namespaces.swift").read_text(encoding="utf-8")
+        enum = source.split("private enum PreferencesKeyValues: Int32 {", 1)[1].split("\n}", 1)[0]
+        keys = {name: int(value) for name, value in re.findall(r"case (\w+) = (\d+)", enum)}
+        self.assertEqual({name: keys[name] for name in ["eliteMessageArchive", "eliteReplyQueue", "eliteExpiringMessageQueue"]},
+                         {"eliteMessageArchive": 52, "eliteReplyQueue": 53, "eliteExpiringMessageQueue": 54})
+        self.assertEqual(len(keys), len(set(keys.values())), "A new Telegram preference must not reuse an installed Elite key")
+        self.assertNotIn(keys["stateSyncDebugSettings"], [52, 53, 54])
+
+    def test_installed_local_favorite_collections_are_unchanged_and_unique(self):
+        source = (CORE / "SyncCore/SyncCore_Namespaces.swift").read_text(encoding="utf-8")
+        block = source.split("public struct OrderedItemList {", 1)[1].split("\n    }", 1)[0]
+        keys = {name: int(value) for name, value in re.findall(r"static let (\w+): Int32 = (\d+)", block)}
+        for name, value in {"EliteSavedStickers": 32, "EliteRemovedStickers": 33, "EliteSavedGifs": 34, "EliteRemovedGifs": 35}.items():
+            self.assertEqual(keys[name], value)
+        self.assertEqual(len(keys), len(set(keys.values())))
+
+    def test_new_sticker_undo_path_preserves_unbounded_local_favorites(self):
+        source = (CORE / "TelegramEngine/Stickers/SavedStickers.swift").read_text(encoding="utf-8")
+        self.assertIn("return _internal_saveStickerWithResult(", source)
+        self.assertIn("file: file, limit: Int.max)", source)
+        self.assertIn("SavedStickerUpdateResult(result: .generic, locallyApplied: locallyApplied)", source)
+        self.assertNotIn("result = .limitExceeded", source)
+
+    def test_read_tracking_keeps_account_policy_after_upstream_sender_gate_removal(self):
+        source = (ROOT / "submodules/TelegramUI/Sources/ChatHistoryListNode.swift").read_text(encoding="utf-8")
+        self.assertIn("readReceiptsSuppressedSignal", source)
+        self.assertIn("EliteVisibleReadTracker", source)
+        self.assertNotIn("holdsReadsForSender", source)
+
+    def test_replay_split_keeps_reply_processing_and_history_refresh_capture(self):
+        source = (CORE / "State/Sync/StateReplay+Messages.swift").read_text(encoding="utf-8")
+        self.assertLess(source.index("eliteProcessReply("), source.index("transaction.addMessages(messages, location: location)"))
+        self.assertLess(source.index("eliteCaptureMessage("), source.index("transaction.addMessages(messages, location: location)"))
+        for filename, messages in [("Sync/SyncResolve.swift", "storeMessages"), ("Holes.swift", "answerToStore"), ("StoredMessageConfirmation.swift", "refreshed")]:
+            source = (CORE / "State" / filename).read_text(encoding="utf-8")
+            self.assertLess(source.index(f"eliteCaptureMessageUpdates({messages},"), source.index(f"transaction.addMessages({messages},"))

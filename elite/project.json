@@ -3,8 +3,8 @@
   "bundle_id": "org.elite.messenger.a9f47c2e6b10",
   "url_scheme": "elite-a9f47c2e6b10",
   "upstream_url": "https://github.com/TelegramMessenger/Telegram-iOS.git",
-  "upstream_tag": "release-13.1.1",
-  "upstream_commit": "fb0e62ba8a147f0821da6aa63c09da7d79a10111",
+  "upstream_tag": "release-13.2",
+  "upstream_commit": "24638bc69bd083981b178dd1e7f921eebbf7fc46",
   "enable_siri": true,
   "enable_icloud": true,
   "embed_watch_app": false

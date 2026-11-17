@@ -22,18 +22,30 @@ def validate(root=ROOT):
             require(guard in source, f"Retention/export boundary missing in {filename}: {guard}")
         require("self.account.postbox.transaction" in source, f"Archive/export must use the owning account: {filename}")
 
-    replay = read(CORE / "State/AccountStateManagementUtils.swift")
-    start = replay.index("var eliteArchive = EliteMessageArchiveCaptureState()")
-    end = replay.index("if eliteArchive.changed", start)
-    replay = replay[start:end]
-    for branch in ["case let .DeleteMessagesWithGlobalIds(ids):", "case let .DeleteMessages(ids):", "case let .EditMessage(id, message):"]:
-        block = replay.split(branch, 1)[1].split("\n            case ", 1)[0]
-        capture = block.find("eliteCaptureMessage(" if ".EditMessage(" in branch else "eliteRetainDeletedMessage(")
+    context = read(CORE / "State/Sync/StateReplay.swift")
+    require("var eliteArchive = EliteMessageArchiveCaptureState()" in context and
+            context.index("context.eliteArchive.save(transaction: transaction)") < context.index("return context.buildResult()"),
+            "Replay must persist the archive in the same transaction")
+    replay = read(CORE / "State/Sync/StateReplay+Messages.swift")
+    for branch in ["func applyDeleteMessagesWithGlobalIds(", "func applyDeleteMessages(", "func applyUpdateMinAvailableMessage(", "func applyEditMessage("]:
+        block = replay.split(branch, 1)[1].split("\n    func ", 1)[0]
+        capture = block.find("eliteCaptureMessage(" if "applyEditMessage(" in branch else "eliteRetainDeletedMessage(")
         mutations = [block.find(token) for token in ["_internal_deleteMessages(", "transaction.deleteMessagesWithGlobalIds(", "transaction.updateMessage("] if token in block]
+        if "applyUpdateMinAvailableMessage(" in branch:
+            mutations.append(block.index("transaction.deleteMessages("))
         require(capture >= 0 and mutations and capture < min(mutations), f"Snapshot must precede mutation: {branch}")
-        if ".EditMessage(" not in branch:
-            require("ids: removedIds" in block or "deleteMessagesWithGlobalIds(removedIds" in block,
+        if "applyEditMessage(" not in branch:
+            require("ids: removedIds" in block or "deleteMessagesWithGlobalIds(removedIds" in block or "transaction.deleteMessages(removedIds" in block,
                     f"Retained messages must not enter the physical deletion batch: {branch}")
+    confirmation = read(CORE / "State/StoredMessageConfirmation.swift")
+    require("let deletedIds = eliteDeleteMessagesFromServer(orderedIds, transaction: transaction, mediaBox: mediaBox)" in confirmation,
+            "History confirmation and account reset must preserve received deletions")
+    require(confirmation.index("eliteCaptureMessageUpdates(refreshed, transaction: transaction)") <
+            confirmation.index("transaction.addMessages(refreshed, location: .Random)"),
+            "Confirmed refreshes must capture the previous version before overwrite")
+    for path in ["State/Holes.swift", "State/HistoryFillReconciliation.swift"]:
+        require("$0 is EliteDeletedMessageAttribute" in read(CORE / path),
+                f"Retained tombstones must not keep reopening confirmation holes: {path}")
     retention = read(CORE / "TelegramEngine/Messages/EliteMessageArchiveEngine.swift")
     retain = retention.split("func eliteRetainDeletedMessage(", 1)[1].split("\nfunc ", 1)[0]
     require(retain.index("eliteCaptureMessage(") < retain.index("transaction.updateMessage("),
