@@ -217,7 +217,7 @@ def validate():
                 "Personal TestFlight uploads must not submit to external beta review or App Store review")
     require(not (ROOT / ".gitlab-ci.yml").exists(), "Upstream deployment CI must remain archived")
     workflows = ROOT / ".github/workflows"
-    reviewed = {"elite-checks.yml", "elite-ios.yml"}
+    reviewed = {"elite-checks.yml", "elite-ios.yml", "elite-testflight.yml"}
     require(all(path.name in reviewed for pattern in ("*.yml", "*.yaml") for path in workflows.glob(pattern)),
             "Review new GitHub workflows before enabling automatic runs or publishing")
     for path in (ROOT / "ci").rglob("*.py"):

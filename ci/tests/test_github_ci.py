@@ -175,5 +175,82 @@ class GitHubWorkflowBoundaries(unittest.TestCase):
                         self.assertEqual(step["with"]["path"], "build-input/elite-ci-cache/bazel-cache.aesgcm")
 
 
+@unittest.skipUnless(yaml, "PyYAML is installed by the GitHub workflows")
+class GitHubExistingArtifactWorkflow(unittest.TestCase):
+    def setUp(self):
+        root = elite.ROOT / ".github/workflows"
+        self.workflow = yaml.load((root / "elite-testflight.yml").read_text(), Loader=yaml.BaseLoader)
+        self.release = yaml.load((root / "elite-ios.yml").read_text(), Loader=yaml.BaseLoader)
+        self.job = self.workflow["jobs"]["upload"]
+        self.steps = self.job["steps"]
+
+    def test_upload_is_manual_and_restricted_to_the_release_repository_and_branch(self):
+        self.assertEqual(set(self.workflow["on"]), {"workflow_dispatch"})
+        inputs = self.workflow["on"]["workflow_dispatch"]["inputs"]
+        self.assertEqual(set(inputs), {"source_run_id", "source_artifact_id"})
+        for value in inputs.values():
+            self.assertEqual(value["type"], "string")
+            self.assertEqual(value["required"], "true")
+        self.assertEqual(set(self.workflow["jobs"]), {"upload"})
+        self.assertEqual(self.job["if"],
+                         "github.repository == 'tLikWer/ELITE' && github.ref == 'refs/heads/elite'")
+
+    def test_upload_has_read_only_permissions_and_serializes_with_release_builds(self):
+        self.assertEqual(self.workflow["permissions"], {"contents": "read", "actions": "read"})
+        self.assertNotIn("permissions", self.job)
+        self.assertEqual(self.workflow["concurrency"], self.release["concurrency"])
+        self.assertEqual(self.workflow["concurrency"],
+                         {"group": "elite-ios-release", "cancel-in-progress": "false"})
+        self.assertNotIn("concurrency", self.job)
+
+    def test_upload_uses_only_pinned_actions_and_publication_commands(self):
+        # An exact command allowlist also rejects bootstrap, signing and rebuild
+        # commands added to a multiline run step or invoked through another script.
+        allowed = {
+            "python3 ci/github_artifact.py",
+            "python3 -m pip install -r ci/requirements-github.txt",
+            "python3 ci/github_ci.py select-xcode",
+            "python3 ci/github_ci.py publish",
+            "python3 ci/elite.py cleanup",
+        }
+        commands = [step["run"].strip() for step in self.steps if "run" in step]
+        self.assertEqual(set(commands), allowed)
+        self.assertEqual(len(commands), len(allowed))
+        for step in self.steps:
+            if "uses" in step:
+                self.assertRegex(step["uses"], r"^actions/[a-z-/]+@[a-f0-9]{40}$")
+                if step["uses"].startswith("actions/checkout@"):
+                    self.assertEqual(step["with"]["persist-credentials"], "false")
+
+    def test_only_publish_receives_secrets_after_successful_artifact_validation(self):
+        source_index = next(index for index, step in enumerate(self.steps)
+                            if step.get("run") == "python3 ci/github_artifact.py")
+        publish_index = next(index for index, step in enumerate(self.steps)
+                             if step.get("run") == "python3 ci/github_ci.py publish")
+        self.assertLess(source_index, publish_index)
+        self.assertEqual(self.steps[source_index]["env"], {
+            "GH_TOKEN": "${{ github.token }}",
+            "SOURCE_RUN_ID": "${{ inputs.source_run_id }}",
+            "SOURCE_ARTIFACT_ID": "${{ inputs.source_artifact_id }}",
+        })
+        for index in (source_index, publish_index):
+            # Default success() gating must stop publication after a failed download.
+            self.assertNotIn("if", self.steps[index])
+            self.assertNotIn("continue-on-error", self.steps[index])
+        self.assertNotIn("continue-on-error", self.job)
+        names = {
+            "TELEGRAM_API_ID", "TELEGRAM_API_HASH", "APPLE_TEAM_ID", "APP_STORE_APPLE_ID",
+            "APP_STORE_CONNECT_KEY_IDENTIFIER", "APP_STORE_CONNECT_ISSUER_ID",
+            "APP_STORE_CONNECT_PRIVATE_KEY",
+        }
+        self.assertEqual(self.steps[publish_index]["env"],
+                         {name: "${{ secrets." + name + " }}" for name in names})
+        # No P12, signing certificate, provisioning profile or other private key
+        # may reach any step. Only the existing ASC uploader key is needed here.
+        without_publish_secrets = copy.deepcopy(self.workflow)
+        del without_publish_secrets["jobs"]["upload"]["steps"][publish_index]["env"]
+        self.assertNotRegex(str(without_publish_secrets), r"\bsecrets\s*[.\[]")
+
+
 if __name__ == "__main__":
     unittest.main()
