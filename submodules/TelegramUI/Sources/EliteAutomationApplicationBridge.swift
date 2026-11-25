@@ -129,7 +129,7 @@ final class EliteAutomationApplicationBridge {
             actions.append(TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: { completion(.success(.bool(true))) }))
             let controller = textAlertController(context: context, title: nil, text: request.parameters["text"]?.string ?? "", actions: actions, dismissOnOutsideTap: false)
             context.sharedContext.presentGlobalController(controller, nil)
-            return EACancellation { Queue.mainQueue().async { controller.dismissAnimated() } }
+            return EACancellation { Queue.mainQueue().async { controller.dismiss() } }
         case "ui.openChat", "ui.openProfile":
             guard let id = (request.parameters["chat"] ?? request.context.event.values["chat"])?.string.flatMap(Int64.init) else { completion(.failure(EliteAutomationAdapterError("Choose a chat"))); return nil }
             let peerId = EnginePeer.Id(id)
