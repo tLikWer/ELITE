@@ -43,7 +43,7 @@ class StateSyncTestCase: XCTestCase {
         try super.setUpWithError()
         self.fixture = try StateSyncFixture(name: "sync", profile: self.fixtureProfile)
         self.server = ScriptedServer()
-        self.network = Network.makeForTesting(engine: self.server, basePath: self.fixture.basePath + "/network", encryptionProvider: UnusedEncryptionProvider())
+        self.network = Network.makeForTesting(accountId: self.fixture.accountId, engine: self.server, basePath: self.fixture.basePath + "/network", encryptionProvider: UnusedEncryptionProvider())
         // A foreground app. The scripted server does not model pause, but this keeps the network's own
         // state the same as in the app.
         self.network.shouldKeepConnection.set(.single(true))

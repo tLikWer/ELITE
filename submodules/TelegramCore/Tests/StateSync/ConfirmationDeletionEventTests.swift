@@ -164,7 +164,7 @@ final class ConfirmationDeletionEventTests: StateSyncTestCase {
         self.addTeardownBlock {
             let _ = otherFixture.close()
         }
-        let otherNetwork = Network.makeForTesting(engine: ScriptedServer(), basePath: otherFixture.basePath + "/network", encryptionProvider: UnusedEncryptionProvider())
+        let otherNetwork = Network.makeForTesting(accountId: otherFixture.accountId, engine: ScriptedServer(), basePath: otherFixture.basePath + "/network", encryptionProvider: UnusedEncryptionProvider())
         otherNetwork.shouldKeepConnection.set(.single(true))
 
         self.fixture.seedAccount(state: self.state(pts: 100))

@@ -98,6 +98,8 @@ final class StateSyncFixture {
         })
     }
 
+    // Keep the network's Elite settings namespace stable across this fixture's restarts.
+    let accountId = generateAccountRecordId()
     let basePath: String
     private(set) var postbox: Postbox!
     private(set) var accountManager: AccountManager<TelegramAccountManagerTypes>!

@@ -309,7 +309,7 @@ final class TruthSessionDriver {
                 return Double(drawn % 51) / 1000.0
             }
         }
-        self.network = Network.makeForTesting(engine: self.server, basePath: self.fixture.basePath + "/network", encryptionProvider: UnusedEncryptionProvider())
+        self.network = Network.makeForTesting(accountId: self.fixture.accountId, engine: self.server, basePath: self.fixture.basePath + "/network", encryptionProvider: UnusedEncryptionProvider())
         self.network.shouldKeepConnection.set(.single(true))
         if let ptsTotalLimit {
             self.fixture.seedAppConfiguration(["pts_total_limit": Int(ptsTotalLimit)])
