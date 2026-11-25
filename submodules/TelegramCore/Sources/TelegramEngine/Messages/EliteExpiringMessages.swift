@@ -131,13 +131,14 @@ private func eliteFetchPreservedMedia(account: Account, message: Message, media:
         |> timeout(120.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(false))
 }
 
-private func eliteCopyPreservedMedia(media: [Media], mediaBox: MediaBox) throws -> (media: [Media], paths: [String]) {
-    let directory = URL(fileURLWithPath: mediaBox.basePath).deletingLastPathComponent().appendingPathComponent("elite-preserved-media").path
+func eliteCopyPreservedMedia(media: [Media], mediaBox: MediaBox, destinationDirectory: String? = nil, preserveMediaIds: Bool = false) throws -> (media: [Media], paths: [String]) {
+    let directory = destinationDirectory ?? URL(fileURLWithPath: mediaBox.basePath).deletingLastPathComponent().appendingPathComponent("elite-preserved-media").path
     var paths: [String] = []
     var resources: [MediaResourceId: TelegramMediaResource] = [:]
     func copy(_ resource: TelegramMediaResource) throws -> TelegramMediaResource {
         if let existing = resources[resource.id] { return existing }
-        guard let source = mediaBox.completedResourcePath(resource) else { throw CocoaError(.fileNoSuchFile) }
+        let localPath = (resource as? LocalFileReferenceMediaResource)?.localFilePath
+        guard let source = mediaBox.completedResourcePath(resource) ?? localPath.flatMap({ FileManager.default.fileExists(atPath: $0) ? $0 : nil }) else { throw CocoaError(.fileNoSuchFile) }
         let result = try ElitePersistentMediaStore.copy(source: source, directory: directory)
         paths.append(result.path)
         let local = LocalFileReferenceMediaResource(localFilePath: result.path, randomId: Int64.random(in: 1 ... Int64.max), size: result.size)
@@ -151,7 +152,7 @@ private func eliteCopyPreservedMedia(media: [Media], mediaBox: MediaBox) throws 
             immediateThumbnailData: value.immediateThumbnailData, hasVideo: false, isPersonal: value.isPersonal, typeHint: value.typeHint)
     }
     func file(_ value: TelegramMediaFile) throws -> TelegramMediaFile {
-        return TelegramMediaFile(fileId: MediaId(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: 1 ... Int64.max)),
+        return TelegramMediaFile(fileId: preserveMediaIds ? value.fileId : MediaId(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: 1 ... Int64.max)),
             partialReference: nil, resource: try copy(value.resource), previewRepresentations: value.previewRepresentations.compactMap(preview),
             videoThumbnails: [], immediateThumbnailData: value.immediateThumbnailData, mimeType: value.mimeType,
             size: value.size, attributes: value.attributes, alternativeRepresentations: [])
@@ -162,7 +163,7 @@ private func eliteCopyPreservedMedia(media: [Media], mediaBox: MediaBox) throws 
                 guard let largest = largestImageRepresentation(image.representations) else { throw CocoaError(.fileReadCorruptFile) }
                 let representation = TelegramMediaImageRepresentation(dimensions: largest.dimensions, resource: try copy(largest.resource),
                     progressiveSizes: [], immediateThumbnailData: largest.immediateThumbnailData)
-                return TelegramMediaImage(imageId: MediaId(namespace: Namespaces.Media.LocalImage, id: Int64.random(in: 1 ... Int64.max)),
+                return TelegramMediaImage(imageId: preserveMediaIds ? image.imageId : MediaId(namespace: Namespaces.Media.LocalImage, id: Int64.random(in: 1 ... Int64.max)),
                     representations: [representation], immediateThumbnailData: image.immediateThumbnailData,
                     reference: nil, partialReference: nil, flags: image.flags, video: try image.video.map(file))
             } else if let value = item as? TelegramMediaFile {

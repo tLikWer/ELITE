@@ -6,6 +6,7 @@ import SwiftSignalKit
 import Display
 import SideColumnLayout
 import TelegramCore
+import EliteAutomation
 import TelegramPresentationData
 import TelegramUIPreferences
 import TextFormat
@@ -1091,8 +1092,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             }
             strongSelf.inputMediaNodeData = value
         })
-        self.eliteQuickActionsDisposable = (context.account.network.eliteSettings.chatQuickActionsSignal |> deliverOnMainQueue).start(next: { [weak self] _ in
-            self?.eliteQuickActionsPanel = nil
+        self.eliteQuickActionsDisposable = (combineLatest(context.account.network.eliteSettings.chatQuickActionsSignal, context.account.network.eliteSettings.readReceiptsSuppressedSignal, context.engine.automations.changes) |> deliverOnMainQueue).start(next: { [weak self] _, _, _ in
             self?.requestLayout(.immediate)
         })
     }
@@ -1760,21 +1760,29 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
             self.currentTitleAccessoryPanelNode = nil
         }
 
-        let quickActions = self.context.account.network.eliteSettings.chatQuickActions
+        var quickActions: [EliteChatQuickAction] = []
+        if let user = self.chatPresentationInterfaceState.renderedPeer?.peer as? TelegramUser,
+           user.id.namespace == Namespaces.Peer.CloudUser, user.id != self.context.account.peerId,
+           user.id.id._internalGetInt64Value() != 777000, !user.id.isVerificationCodes, user.botInfo == nil {
+            quickActions = self.context.account.network.eliteSettings.chatQuickActions
+        }
+        let customActions = self.chatPresentationInterfaceState.renderedPeer?.peer.map { self.context.engine.automations.buttons(peer: EnginePeer($0)) } ?? []
         var isRegularHistory = self.chatPresentationInterfaceState.subject == nil
         if case .message = self.chatPresentationInterfaceState.subject { isRegularHistory = true }
         if !hideTopPanels, self.chatPresentationInterfaceState.search == nil,
            self.chatPresentationInterfaceState.interfaceState.selectionState == nil,
-           case .peer = self.chatLocation, isRegularHistory,
-           let user = self.chatPresentationInterfaceState.renderedPeer?.peer as? TelegramUser,
-           user.id.namespace == Namespaces.Peer.CloudUser, user.id != self.context.account.peerId,
-           user.id.id._internalGetInt64Value() != 777000, !user.id.isVerificationCodes,
-           user.botInfo == nil, !quickActions.isEmpty {
-            let panel = self.eliteQuickActionsPanel ?? EliteChatQuickActionsPanelNode(actions: quickActions, perform: { [weak self] action, completion in
+           case .peer = self.chatLocation, isRegularHistory, !quickActions.isEmpty || !customActions.isEmpty {
+            if let panel = self.eliteQuickActionsPanel, panel.actions != quickActions { self.eliteQuickActionsPanel = nil }
+            let panel = self.eliteQuickActionsPanel ?? EliteChatQuickActionsPanelNode(actions: quickActions, customActions: customActions, performCustom: { [weak self] id, gesture in
+                self?.controller?.performEliteAutomationButton(id, gesture: gesture)
+            }, showOverflow: { [weak self] buttons in
+                self?.controller?.showEliteAutomationButtons(buttons)
+            }, perform: { [weak self] action, completion in
                 guard let controller = self?.controller else { completion(); return }
                 controller.performEliteChatQuickAction(action, completion: completion)
             })
             self.eliteQuickActionsPanel = panel
+            panel.updateCustomActions(customActions)
             headerPanels.append(HeaderPanelContainerComponent.Panel(
                 key: "eliteQuickActions", orderIndex: 4,
                 component: AnyComponent(LegacyChatHeaderPanelComponent(panelNode: panel, interfaceState: self.chatPresentationInterfaceState))
@@ -5526,7 +5534,7 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
                     break
                 case .quickReplyMessageInput:
                     break
-                case .welcomeMessages:
+                case .welcomeMessages, .automationTemplate:
                     break
                 case .businessLinkSetup:
                     postEmptyMessages = true

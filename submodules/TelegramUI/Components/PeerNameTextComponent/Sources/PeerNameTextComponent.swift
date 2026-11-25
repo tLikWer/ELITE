@@ -105,7 +105,7 @@ public final class PeerNameTextComponent: Component {
             switch component.text {
             case .name:
                 if let peer = component.peer {
-                    titleText = peer.displayTitle(strings: component.strings, displayOrder: .firstLast)
+                    titleText = peer.displayTitle(strings: component.strings, displayOrder: .firstLast, localSettings: component.context.account.network.eliteSettings)
                 } else {
                     titleText = " "
                 }

@@ -9,6 +9,8 @@ public final class TelegramEngine {
         self.account = account
     }
 
+    public lazy var automations: EliteAutomationService = EliteAutomationService(engine: self)
+
     public lazy var secureId: SecureId = {
         return SecureId(account: self.account)
     }()

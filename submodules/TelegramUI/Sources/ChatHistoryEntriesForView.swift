@@ -818,6 +818,8 @@ func chatHistoryEntriesForView(
                     presentationData.strings.Chat_QuickReply_ServiceHeader2
                 ]
             }
+        case .automationTemplate:
+            break
         case .welcomeMessages:
             serviceHeaders = [
                 presentationData.strings.WelcomeMessages_ServiceHeader1,

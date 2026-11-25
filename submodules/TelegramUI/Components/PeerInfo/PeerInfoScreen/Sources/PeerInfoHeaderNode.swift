@@ -280,6 +280,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private var appliedCustomNavigationContentNode: PeerInfoPanelNodeNavigationContentNode?
     
     private var validLayout: (width: CGFloat, statusBarHeight: CGFloat, deviceMetrics: DeviceMetrics)?
+    private var elitePresentationObserver: NSObjectProtocol?
     
     private var currentStarRating: TelegramStarRating?
     private var currentPendingStarRating: TelegramStarPendingRating?
@@ -386,6 +387,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         requestUpdateLayoutImpl = { [weak self] in
             self?.requestUpdateLayout?(false)
         }
+
+        self.elitePresentationObserver = EliteReadReceiptSettings.observeChanges { [weak self] in
+            DispatchQueue.main.async { [weak self] in self?.requestUpdateLayout?(false) }
+        }
         
         self.view.addSubview(self.backgroundBannerView)
         self.titleNodeContainer.addSubnode(self.titleNode)
@@ -459,6 +464,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     }
     
     deinit {
+        if let observer = self.elitePresentationObserver { NotificationCenter.default.removeObserver(observer) }
         self.emojiStatusPackDisposable.dispose()
     }
     
@@ -1290,7 +1296,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             } else if let threadData = threadData {
                 title = threadData.info.title
             } else {
-                title = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+                title = peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder, localSettings: self.context.account.network.eliteSettings)
             }
             title = title.replacingOccurrences(of: "\u{1160}", with: "").replacingOccurrences(of: "\u{3164}", with: "")
             if title.replacingOccurrences(of: "\u{fe0e}", with: "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -1147,7 +1147,7 @@ extension ChatControllerImpl {
                 switch customChatContents.kind {
                 case .hashTagSearch:
                     break
-                case .quickReplyMessageInput, .welcomeMessages:
+                case .quickReplyMessageInput, .welcomeMessages, .automationTemplate:
                     customChatContents.enqueueMessages(messages: messages)
                     strongSelf.chatDisplayNode.historyNode.scrollToEndOfHistory()
                 case let .businessLinkSetup(link):
@@ -2120,7 +2120,11 @@ extension ChatControllerImpl {
             }
             
             let sourceMessage: Signal<EngineMessage?, NoError>
-            sourceMessage = strongSelf.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: editMessage.messageId))
+            if case let .customChatContents(contents) = strongSelf.subject, contents is ChatLocalTemplateContentsProtocol {
+                sourceMessage = .single(strongSelf.chatDisplayNode.historyNode.messageInCurrentHistoryView(editMessage.messageId))
+            } else {
+                sourceMessage = strongSelf.context.engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: editMessage.messageId))
+            }
             
             let _ = (sourceMessage
             |> deliverOnMainQueue).start(next: { [weak strongSelf] message in
@@ -2236,6 +2240,25 @@ extension ChatControllerImpl {
                     media = .keep
                 }
                 
+                if case let .customChatContents(contents) = strongSelf.subject, let local = contents as? ChatLocalTemplateContentsProtocol {
+                    var attributes: [EngineMessage.Attribute] = []
+                    if let richText { attributes.append(richText) }
+                    else if let entitiesAttribute { attributes.append(entitiesAttribute) }
+                    if let invertedMediaAttribute { attributes.append(invertedMediaAttribute) }
+                    if let webpagePreviewAttribute { attributes.append(webpagePreviewAttribute) }
+                    if let spoiler = message.attributes.first(where: { $0 is MediaSpoilerMessageAttribute }) { attributes.append(spoiler) }
+                    let reference: AnyMediaReference?
+                    switch media {
+                    case .keep: reference = message.media.first.map { .standalone(media: $0) }
+                    case let .update(value): reference = value
+                    }
+                    local.replaceMessage(id: editMessage.messageId, message: .message(text: richText == nil ? text.string : "", attributes: attributes, inlineStickers: inlineStickers.mapValues { $0 }, mediaReference: reference, threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: message.groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: []))
+                    strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
+                        state.updatedInterfaceState { $0.withUpdatedEditMessage(nil) }.updatedEditMessageState(nil)
+                    })
+                    return
+                }
+
                 let _ = (strongSelf.context.account.postbox.messageAtId(editMessage.messageId)
                 |> deliverOnMainQueue).startStandalone(next: { [weak self] currentMessage in
                     if let strongSelf = self {

@@ -303,7 +303,7 @@ func updateChatPresentationInterfaceStateImpl(
             break
         case .welcomeMessages:
             break
-        case .businessLinkSetup:
+        case .businessLinkSetup, .automationTemplate:
             canHaveUrlPreview = false
         }
     }
@@ -388,7 +388,10 @@ func updateChatPresentationInterfaceStateImpl(
     }
     
     let isEditingMedia: Bool = updatedChatPresentationInterfaceState.editMessageState?.content != .plaintext
-    let editingUrlPreviewText: NSAttributedString? = isEditingMedia ? nil : updatedChatPresentationInterfaceState.interfaceState.editMessage?.inputState.inputText
+    var editingUrlPreviewText: NSAttributedString? = isEditingMedia ? nil : updatedChatPresentationInterfaceState.interfaceState.editMessage?.inputState.inputText
+    if case let .customChatContents(contents) = updatedChatPresentationInterfaceState.subject, case .automationTemplate = contents.kind {
+        editingUrlPreviewText = nil
+    }
     if let (updatedEditingUrlPreviewState, updatedEditingUrlPreviewSignal) = urlPreviewStateForInputText(editingUrlPreviewText, context: selfController.context, currentQuery: selfController.editingUrlPreviewQueryState?.0, forPeerId: selfController.chatLocation.peerId) {
         selfController.editingUrlPreviewQueryState?.1.dispose()
         var inScope = true

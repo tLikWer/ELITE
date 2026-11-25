@@ -2388,7 +2388,7 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
             switch customChatContents.kind {
             case .hashTagSearch:
                 break
-            case .quickReplyMessageInput, .welcomeMessages:
+            case .quickReplyMessageInput, .welcomeMessages, .automationTemplate:
                 actions.removeAll()
                 if message.id.namespace == Namespaces.Message.WelcomeMessageLocal, message.attributes.contains(where: { ($0 as? EphemeralOutgoingMessageAttribute)?.state == .failed }) {
                     actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_MessageDialogRetry, icon: { theme in
@@ -2447,8 +2447,12 @@ func contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState
                     })))
                 }
                 
-                if message.id.namespace == Namespaces.Message.QuickReplyCloud || message.id.namespace == Namespaces.Message.WelcomeMessageCloud {
-                    if data.canEdit {
+                let canEditLocalTemplate = customChatContents is ChatLocalTemplateContentsProtocol && !message.media.contains(where: { media in
+                    if let file = media as? TelegramMediaFile { return file.isSticker || file.isAnimatedSticker || file.isInstantVideo }
+                    return media is TelegramMediaContact || media is TelegramMediaMap
+                })
+                if message.id.namespace == Namespaces.Message.QuickReplyCloud || message.id.namespace == Namespaces.Message.WelcomeMessageCloud || canEditLocalTemplate {
+                    if data.canEdit || canEditLocalTemplate {
                         actions.append(.action(ContextMenuActionItem(text: chatPresentationInterfaceState.strings.Conversation_MessageDialogEdit, icon: { theme in
                             return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.actionSheet.primaryTextColor)
                         }, action: { c, f in

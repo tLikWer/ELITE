@@ -1911,7 +1911,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             switch customChatContents.kind {
             case .hashTagSearch:
                 break
-            case .quickReplyMessageInput, .welcomeMessages:
+            case .quickReplyMessageInput, .welcomeMessages, .automationTemplate:
                 break
             case .businessLinkSetup:
                 displayMediaButton = false
@@ -2335,6 +2335,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                         case .away:
                             placeholder = interfaceState.strings.Chat_Placeholder_AwayMessage
                         }
+                    case .automationTemplate:
+                        placeholder = interfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "Добавить в шаблон" : "Add to template"
                     case .welcomeMessages:
                         placeholder = interfaceState.strings.Chat_Placeholder_WelcomeMessage
                     case .businessLinkSetup:
@@ -2370,7 +2372,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                     switch customChatContents.kind {
                     case .hashTagSearch:
                         break
-                    case .quickReplyMessageInput, .welcomeMessages:
+                    case .quickReplyMessageInput, .welcomeMessages, .automationTemplate:
                         break
                     case .businessLinkSetup:
                         sendButtonHasApplyIcon = true
@@ -4907,7 +4909,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                 switch customChatContents.kind {
                 case .hashTagSearch:
                     break
-                case .quickReplyMessageInput, .welcomeMessages:
+                case .quickReplyMessageInput, .welcomeMessages, .automationTemplate:
                     break
                 case .businessLinkSetup:
                     keepSendButtonEnabled = true
@@ -5019,7 +5021,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                 switch customChatContents.kind {
                 case .hashTagSearch:
                     break
-                case .quickReplyMessageInput, .welcomeMessages:
+                case .quickReplyMessageInput, .welcomeMessages, .automationTemplate:
                     break
                 case .businessLinkSetup:
                     hideMicButton = true
@@ -5163,7 +5165,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
                 switch customChatContents.kind {
                 case .hashTagSearch:
                     break
-                case .quickReplyMessageInput, .welcomeMessages:
+                case .quickReplyMessageInput, .welcomeMessages, .automationTemplate:
                     break
                 case .businessLinkSetup:
                     sendButtonHasApplyIcon = true

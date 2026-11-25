@@ -450,7 +450,7 @@ func inputPanelForChatPresentationIntefaceState(_ chatPresentationInterfaceState
         switch customChatContents.kind {
         case .hashTagSearch:
             displayInputTextPanel = false
-        case .quickReplyMessageInput, .businessLinkSetup, .welcomeMessages:
+        case .quickReplyMessageInput, .businessLinkSetup, .welcomeMessages, .automationTemplate:
             displayInputTextPanel = true
         }
         

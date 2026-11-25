@@ -44,14 +44,23 @@ public final class EliteReadReceiptSettings {
 
     private let defaults: UserDefaults?
     private let prefix: String
+    private let localAvatarDirectory: URL?
 
     public convenience init(accountId: Int64) {
         self.init(accountId: accountId, defaults: Self.sharedDefaults)
     }
 
-    init(accountId: Int64, defaults: UserDefaults?) {
+    init(accountId: Int64, defaults: UserDefaults?, localAvatarDirectory: URL? = nil) {
         self.defaults = defaults
         self.prefix = "elite.account.\(accountId)."
+        var avatarRoot = localAvatarDirectory
+        #if os(iOS) || os(macOS)
+        if avatarRoot == nil, let identifier = Bundle.main.bundleIdentifier {
+            let suite = Self.defaultsSuite(bundleIdentifier: identifier, isExtension: Bundle.main.bundleURL.pathExtension == "appex")
+            avatarRoot = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: suite)?.appendingPathComponent("elite-local-avatars", isDirectory: true)
+        }
+        #endif
+        self.localAvatarDirectory = avatarRoot?.appendingPathComponent("account-\(accountId)", isDirectory: true)
     }
 
     public var isEnabled: Bool {
@@ -141,6 +150,92 @@ public final class EliteReadReceiptSettings {
         set { if let data = try? JSONEncoder().encode(newValue) { self.set(data, key: "avatars") } }
     }
 
+    /// The account record namespace also isolates local presentation across extensions/accounts.
+    /// Keeping a separate key per peer avoids decoding the full collection while scrolling.
+    public func localPresentationOverride(peerId: Int64) -> EliteLocalPresentationOverride? {
+        guard let data = self.defaults?.data(forKey: self.prefix + "presentation.v1.\(peerId)"),
+              let value = try? JSONDecoder().decode(EliteLocalPresentationOverride.self, from: data),
+              value.version == 1 else { return nil }
+        return value
+    }
+
+    public func setLocalPresentationOverride(peerId: Int64, value: EliteLocalPresentationOverride?) {
+        let key = "presentation.v1.\(peerId)"
+        let oldImageId = self.localPresentationOverride(peerId: peerId)?.avatarImageId
+        if let value {
+            guard value.version == 1, let data = try? JSONEncoder().encode(value) else { return }
+            self.set(data, key: key)
+        } else {
+            self.defaults?.removeObject(forKey: self.prefix + key)
+            self.notifyChanges()
+        }
+        if oldImageId != value?.avatarImageId, let oldImageId,
+           !self.localPresentationPeerIds.contains(where: { self.localPresentationOverride(peerId: $0)?.avatarImageId == oldImageId }),
+           let oldURL = self.localAvatarURL(imageId: oldImageId) {
+            try? FileManager.default.removeItem(at: oldURL)
+        }
+    }
+
+    /// Data is picked/resized locally. The only accepted payloads are bounded PNG/JPEG files.
+    /// Write the durable asset before publishing its reference so observers never see a missing file.
+    public func setLocalAvatarImage(peerId: Int64, data: Data) throws {
+        guard data.count <= 5 * 1024 * 1024,
+              data.starts(with: [0xff, 0xd8, 0xff]) || data.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) else { throw EliteLocalAvatarError.invalidImage }
+        guard self.defaults != nil, let directory = self.localAvatarDirectory else { throw EliteLocalAvatarError.storageUnavailable }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let imageId = UUID().uuidString.lowercased()
+        guard let url = self.localAvatarURL(imageId: imageId) else { throw EliteLocalAvatarError.storageUnavailable }
+        try data.write(to: url, options: .atomic)
+        #if os(iOS)
+        try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path)
+        #endif
+        var value = self.localPresentationOverride(peerId: peerId) ?? EliteLocalPresentationOverride()
+        value.avatarImageId = imageId
+        self.setLocalPresentationOverride(peerId: peerId, value: value)
+    }
+
+    public func removeLocalAvatarImage(peerId: Int64) {
+        guard var value = self.localPresentationOverride(peerId: peerId) else { return }
+        value.avatarImageId = nil
+        self.setLocalPresentationOverride(peerId: peerId, value: value)
+    }
+
+    public func localAvatarURL(imageId: String) -> URL? {
+        // Stored/imported metadata cannot escape the account's asset directory.
+        guard let uuid = UUID(uuidString: imageId) else { return nil }
+        return self.localAvatarDirectory?.appendingPathComponent(uuid.uuidString.lowercased() + ".image", isDirectory: false)
+    }
+
+    public func resetLocalPresentation() {
+        let imageIds = Set(self.localPresentationPeerIds.compactMap { self.localPresentationOverride(peerId: $0)?.avatarImageId })
+        let prefix = self.prefix + "presentation.v1."
+        for key in self.defaults?.dictionaryRepresentation().keys ?? Dictionary<String, Any>().keys where key.hasPrefix(prefix) {
+            self.defaults?.removeObject(forKey: key)
+        }
+        for imageId in imageIds {
+            if let url = self.localAvatarURL(imageId: imageId) { try? FileManager.default.removeItem(at: url) }
+        }
+        self.notifyChanges()
+    }
+
+    public var localPresentationPeerIds: [Int64] {
+        let prefix = self.prefix + "presentation.v1."
+        return (self.defaults?.dictionaryRepresentation().keys ?? Dictionary<String, Any>().keys)
+            .filter { $0.hasPrefix(prefix) }.compactMap { Int64($0.dropFirst(prefix.count)) }.sorted()
+    }
+
+    public func resolvedAvatarStyle(peerId: Int64, hasPhoto: Bool) -> EliteAvatarStyle? {
+        let fallback = self.avatarStyle
+        if let value = self.localPresentationOverride(peerId: peerId) {
+            return value.resolvedAvatarStyle(fallback: fallback, peerId: peerId, hasPhoto: hasPhoto)
+        }
+        return fallback.applies(to: peerId, hasPhoto: hasPhoto) ? fallback : nil
+    }
+
+    public func localDisplayTitle(peerId: Int64, original: String, first: String = "", last: String = "", lastNameFirst: Bool = false) -> String {
+        return self.localPresentationOverride(peerId: peerId)?.displayTitle(original: original, first: first, last: last, lastNameFirst: lastNameFirst) ?? original
+    }
+
     public func nextDelivery(peerId: Int64) -> String {
         return self.defaults?.string(forKey: self.prefix + "nextDelivery.\(peerId)") ?? "normal"
     }
@@ -150,6 +245,10 @@ public final class EliteReadReceiptSettings {
 
     private func set(_ value: Any, key: String) {
         self.defaults?.set(value, forKey: self.prefix + key)
+        self.notifyChanges()
+    }
+
+    private func notifyChanges() {
         self.defaults?.synchronize()
         NotificationCenter.default.post(name: Self.changed, object: nil)
         // Extensions are separate processes. Wake their pending request guards

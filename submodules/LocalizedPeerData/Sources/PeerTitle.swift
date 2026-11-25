@@ -28,7 +28,13 @@ public extension EnginePeer {
         }
     }
 
-    func displayTitle(strings: PresentationStrings, displayOrder: PresentationPersonNameOrder) -> String {
+    func displayTitle(strings: PresentationStrings, displayOrder: PresentationPersonNameOrder, localSettings: EliteReadReceiptSettings? = nil) -> String {
+        if let localSettings, let value = localSettings.localPresentationOverride(peerId: self.id.toInt64()), value.hasName {
+            let first: String
+            let last: String
+            if case let .user(user) = self { first = user.firstName ?? ""; last = user.lastName ?? "" } else { first = self.debugDisplayTitle; last = "" }
+            return value.displayTitle(original: self.displayTitle(strings: strings, displayOrder: displayOrder), first: first, last: last, lastNameFirst: displayOrder == .lastFirst)
+        }
         switch self {
         case let .user(user):
             if user.id.isReplies {

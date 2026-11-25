@@ -168,6 +168,9 @@ extension ChatControllerImpl {
                     viewOnceAvailable = !isScheduledMessages && peerId.namespace == Namespaces.Peer.CloudUser && peerId != self.context.account.peerId && !isBot && self.presentationInterfaceState.sendPaidMessageStars == nil
                 } else if case .customChatContents = self.chatLocation {
                     allowLiveUpload = true
+                    if case let .customChatContents(contents) = self.subject, case .automationTemplate = contents.kind {
+                        allowLiveUpload = false
+                    }
                 }
                 
                 if let user = self.presentationInterfaceState.renderedPeer?.peer as? TelegramUser, user.botInfo != nil {

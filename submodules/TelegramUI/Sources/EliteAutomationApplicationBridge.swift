@@ -1,0 +1,152 @@
+import Foundation
+import UIKit
+import AudioToolbox
+import AccountContext
+import TelegramCore
+import TelegramPresentationData
+import Display
+import SwiftSignalKit
+import EliteAutomation
+import PresentationDataUtils
+
+private final class EliteAutomationDoneButton: UIBarButtonItem {
+    private var handler: (() -> Void)?
+
+    convenience init(title: String, handler: @escaping () -> Void) {
+        self.init(title: title, style: .done, target: nil, action: nil)
+        self.handler = handler
+        self.target = self
+        self.action = #selector(performAction)
+    }
+
+    @objc private func performAction() { self.handler?() }
+}
+
+/// Retained by AccountContextImpl. It owns UI capabilities; the engine remains UIKit-free.
+final class EliteAutomationApplicationBridge {
+    private weak var context: AccountContext?
+    private let subscriptions = DisposableSet()
+    private var lastTheme: PresentationTheme?
+    private let callStateSubscription = MetaDisposable()
+    private var observedCall: ObjectIdentifier?
+    private var connectedCall = false
+    private var endedCall = false
+    private var primaryAccount: Int64?
+
+    init(context: AccountContext) {
+        self.context = context
+        context.engine.automations.editMessageTemplate = { [weak context] templateId in
+            guard let context = context else { return }
+            do {
+                let controller = try eliteAutomationMessageComposer(context: context, templateId: templateId)
+                let data = context.sharedContext.currentPresentationData.with { $0 }
+                let navigation = NavigationController(mode: .single, theme: NavigationControllerTheme(presentationTheme: data.theme))
+                navigation.setViewControllers([controller], animated: false)
+                controller.navigationItem.leftBarButtonItem = EliteAutomationDoneButton(title: data.strings.Common_Done, handler: { [weak navigation, weak controller] in
+                    guard let controller = controller, eliteAutomationCanDismissMessageComposer(controller) else { return }
+                    navigation?.dismiss(animated: true, completion: nil)
+                })
+                context.sharedContext.mainWindow?.present(navigation, on: .root, blockInteraction: false, completion: {})
+            } catch {
+                let data = context.sharedContext.currentPresentationData.with { $0 }
+                context.sharedContext.presentGlobalController(textAlertController(context: context, title: nil, text: error.localizedDescription, actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), nil)
+            }
+        }
+        context.engine.automations.uiAction = { [weak self] request, completion in
+            guard let self = self else { completion(.failure(EliteAutomationAdapterError("Account interface closed"))); return nil }
+            return self.execute(request, completion: completion)
+        }
+        self.subscriptions.add((context.sharedContext.applicationBindings.applicationInForeground |> deliverOnMainQueue).start(next: { [weak context] value in
+            context?.engine.automations.setForeground(value)
+        }))
+        self.subscriptions.add((context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] data in
+            guard let self = self else { return }
+            let changed = self.lastTheme != nil && self.lastTheme !== data.theme
+            self.lastTheme = data.theme
+            if changed { self.context?.engine.automations.dispatch(kind: "theme.changed", values: ["darkMode": .bool(data.theme.overallDarkAppearance)]) }
+        }))
+        self.subscriptions.add((context.sharedContext.activeAccountsWithInfo |> deliverOnMainQueue).start(next: { [weak self] value in
+            guard let self = self else { return }
+            let previous = self.primaryAccount
+            self.primaryAccount = value.primary?.int64
+            if let previous = previous, previous != self.primaryAccount, self.primaryAccount == self.context?.account.id.int64 {
+                self.context?.engine.automations.dispatch(kind: "account.switched", values: ["previousAccount": .text(String(previous))])
+            }
+        }))
+        if let callManager = context.sharedContext.callManager {
+            self.subscriptions.add((callManager.currentCallSignal |> deliverOnMainQueue).start(next: { [weak self] call in
+                guard let self = self else { return }
+                guard let call = call, call.context.account.id == self.context?.account.id else {
+                    self.callStateSubscription.set(nil); self.observedCall = nil; return
+                }
+                let identity = ObjectIdentifier(call)
+                guard identity != self.observedCall else { return }
+                self.observedCall = identity
+                self.connectedCall = false
+                self.endedCall = false
+                let values: [String: EAValue] = ["chat": .reference(type: .chat, id: String(call.peerId.toInt64())), "isVideo": .bool(call.isVideo), "outgoing": .bool(call.isOutgoing)]
+                self.context?.engine.automations.dispatch(kind: call.isOutgoing ? "call.outgoing" : "call.incoming", values: values)
+                self.callStateSubscription.set((call.state |> deliverOnMainQueue).start(next: { [weak self] state in
+                    guard let self = self, !self.endedCall else { return }
+                    switch state.state {
+                    case .active, .reconnecting:
+                        if !self.connectedCall { self.connectedCall = true; self.context?.engine.automations.dispatch(kind: "call.connected", values: values) }
+                    case let .terminated(_, reason, _):
+                        self.endedCall = true
+                        self.context?.engine.automations.dispatch(kind: "call.ended", values: values)
+                        if !call.isOutgoing, case .ended(.missed)? = reason { self.context?.engine.automations.dispatch(kind: "call.missed", values: values) }
+                    default: break
+                    }
+                }))
+            }))
+        }
+    }
+
+    deinit {
+        self.subscriptions.dispose()
+        self.callStateSubscription.dispose()
+        self.context?.engine.automations.runtime?.cancelAll()
+    }
+
+    private func execute(_ request: EAActionRequest, completion: @escaping (Result<EAValue, Error>) -> Void) -> EACancellation? {
+        guard let context = self.context else { completion(.failure(EliteAutomationAdapterError("Account interface closed"))); return nil }
+        switch request.action {
+        case "local.clipboard":
+            UIPasteboard.general.string = request.parameters["text"]?.string ?? ""
+            completion(.success(.bool(true)))
+        case "local.haptic":
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            completion(.success(.bool(true)))
+        case "local.sound":
+            AudioServicesPlaySystemSound(1007)
+            completion(.success(.bool(true)))
+        case "local.alert", "local.confirm":
+            let data = context.sharedContext.currentPresentationData.with { $0 }
+            var actions: [TextAlertAction] = []
+            if request.action == "local.confirm" {
+                actions.append(TextAlertAction(type: .genericAction, title: data.strings.Common_Cancel, action: { completion(.success(.bool(false))) }))
+            }
+            actions.append(TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: { completion(.success(.bool(true))) }))
+            let controller = textAlertController(context: context, title: nil, text: request.parameters["text"]?.string ?? "", actions: actions, dismissOnOutsideTap: false)
+            context.sharedContext.presentGlobalController(controller, nil)
+            return EACancellation { Queue.mainQueue().async { controller.dismissAnimated() } }
+        case "ui.openChat", "ui.openProfile":
+            guard let id = (request.parameters["chat"] ?? request.context.event.values["chat"])?.string.flatMap(Int64.init) else { completion(.failure(EliteAutomationAdapterError("Choose a chat"))); return nil }
+            let peerId = EnginePeer.Id(id)
+            if request.action == "ui.openChat" {
+                context.sharedContext.navigateToChat(accountId: context.account.id, peerId: peerId, messageId: nil)
+                completion(.success(.bool(true)))
+            } else {
+                let disposable = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)) |> deliverOnMainQueue).start(next: { [weak context] peer in
+                    guard let context = context, let peer = peer,
+                          let controller = context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) else { completion(.failure(EliteAutomationAdapterError("Profile is unavailable"))); return }
+                    context.sharedContext.presentGlobalController(controller, nil)
+                    completion(.success(.bool(true)))
+                })
+                return EACancellation { disposable.dispose() }
+            }
+        default: completion(.failure(EliteAutomationAdapterError("This action is not available")))
+        }
+        return nil
+    }
+}

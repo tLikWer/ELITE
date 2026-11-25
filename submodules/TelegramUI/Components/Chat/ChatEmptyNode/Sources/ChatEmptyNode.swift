@@ -601,7 +601,7 @@ private final class ChatEmptyNodeCloudChatContent: ASDisplayNode, ChatEmptyNodeC
             maxWidth = min(240.0, maxWidth)
             
             switch customChatContents.kind {
-            case .quickReplyMessageInput, .welcomeMessages:
+            case .quickReplyMessageInput, .welcomeMessages, .automationTemplate:
                 insets.top = 10.0
                 imageSpacing = 5.0
                 titleSpacing = 5.0
@@ -673,6 +673,11 @@ private final class ChatEmptyNodeCloudChatContent: ASDisplayNode, ChatEmptyNodeC
                 case .hashTagSearch:
                     titleString = ""
                     strings = []
+                case .automationTemplate:
+                    iconName = "Chat/Empty Chat/GreetingShortcut"
+                    centerText = true
+                    titleString = interfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "Шаблон сообщения" : "Message Template"
+                    strings = [interfaceState.strings.baseLanguageCode.hasPrefix("ru") ? "Добавляйте сообщения здесь. Они остаются на устройстве до запуска автоматизации." : "Add messages here. They remain on this device until an automation sends them."]
                 case .welcomeMessages:
                     iconName = "Chat/Empty Chat/GreetingShortcut"
                     centerText = true

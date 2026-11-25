@@ -1464,6 +1464,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     }
     
     public private(set) var item: ChatListItem?
+    private var elitePresentationObserver: NSObjectProtocol?
+    private var elitePresentationNames: [String?] = []
     
     private let backgroundNode: ASDisplayNode
     private let highlightedBackgroundNode: ASDisplayNode
@@ -1618,7 +1620,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     if item.context.account.peerId == chatMainPeer.id {
                         result += item.presentationData.strings.DialogList_SavedMessages
                     } else {
-                        result += chatMainPeer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                        result += chatMainPeer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
                     }
                     if let accessibilityCredibilityText = self.accessibilityCredibilityText {
                         result += ", \(accessibilityCredibilityText)"
@@ -1686,7 +1688,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         }
                         let (_, initialHideAuthor, messageText, _, _, _, richTextPreview) = chatListItemStrings(strings: item.presentationData.strings, nameDisplayOrder: item.presentationData.nameDisplayOrder, dateTimeFormat: item.presentationData.dateTimeFormat, contentSettings: item.context.currentContentSettings.with { $0 }, messages: messages, chatPeer: peer, accountPeerId: item.context.account.peerId, isPeerGroup: false)
                         if message.flags.contains(.Incoming), !initialHideAuthor, let author = message.author, case .user = author {
-                            result += "\n\(item.presentationData.strings.VoiceOver_ChatList_MessageFrom(author.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)).string)"
+                            result += "\n\(item.presentationData.strings.VoiceOver_ChatList_MessageFrom(author.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)).string)"
                         }
                         result += "\n\(richTextPreview.map(instantPagePreviewPlainText) ?? messageText)"
                         return result
@@ -1720,7 +1722,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         }
                         let (_, initialHideAuthor, messageText, _, _, _, _) = chatListItemStrings(strings: item.presentationData.strings, nameDisplayOrder: item.presentationData.nameDisplayOrder, dateTimeFormat: item.presentationData.dateTimeFormat, contentSettings: item.context.currentContentSettings.with { $0 }, messages: peerData.messages, chatPeer: peerData.peer, accountPeerId: item.context.account.peerId, isPeerGroup: false)
                         if message.flags.contains(.Incoming), !initialHideAuthor, let author = message.author, case .user = author {
-                            result += "\n\(item.presentationData.strings.VoiceOver_ChatList_MessageFrom(author.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)).string)"
+                            result += "\n\(item.presentationData.strings.VoiceOver_ChatList_MessageFrom(author.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)).string)"
                         }
                         if !message.flags.contains(.Incoming), let combinedReadState = peerData.combinedReadState, combinedReadState.isOutgoingMessageIndexRead(message.index) {
                             result += "\n\(item.presentationData.strings.VoiceOver_ChatList_MessageRead)"
@@ -1910,6 +1912,19 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 let _ = apply(false, false)
             }
         })
+
+        self.elitePresentationObserver = EliteReadReceiptSettings.observeChanges { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let params = self.layoutParams, case let .peer(data) = params.0.content,
+                      let peer = data.peer.chatOrMonoforumMainPeer else { return }
+                let value = params.0.context.account.network.eliteSettings.localPresentationOverride(peerId: peer.id.toInt64())
+                let names = [value?.alias, value?.firstName, value?.lastName]
+                guard names != self.elitePresentationNames else { return }
+                self.elitePresentationNames = names
+                let (_, apply) = self.asyncLayout()(params.0, params.6, params.1, params.2, params.3, params.4, params.5)
+                apply(false, false)
+            }
+        }
         
         self.contextContainer.shouldBegin = { [weak self] location in
             guard let strongSelf = self, let item = strongSelf.item else {
@@ -1958,6 +1973,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     }
 
     deinit {
+        if let observer = self.elitePresentationObserver { NotificationCenter.default.removeObserver(observer) }
         self.cachedDataDisposable.dispose()
     }
     
@@ -2859,7 +2875,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
             
             var communitySource: (peer: EnginePeer, title: String, placement: ChatListCommunitySourcePlacement)?
             if case let .peer(peerData) = item.content, let message = messages.last, let source = chatListCommunitySource(chatPeer: peerData.peer, message: message, hasTags: !itemTags.isEmpty) {
-                let sourceTitle = source.peer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                let sourceTitle = source.peer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
                 if !sourceTitle.isEmpty {
                     communitySource = (source.peer, sourceTitle, source.placement)
                 }
@@ -2919,12 +2935,12 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         // Compact side-list rows show no author line, as in the design.
                         if !item.isSideListCompactPeerRow, let message = messages.last, let forwardInfo = message.forwardInfo, let author = forwardInfo.author {
                             if author.id != itemPeer.chatMainPeer?.id {
-                                peerText = EnginePeer(author).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                                peerText = EnginePeer(author).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
                             }
                         }
                     } else if case .groupReference = item.content {
                         if let messagePeer = itemPeer.chatMainPeer {
-                            peerText = messagePeer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                            peerText = messagePeer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
                         }
                     } else if let message = messages.last, let author = message.author?._asPeer(), let peer = itemPeer.chatMainPeer {
                         if peer.id.isVerificationCodes {
@@ -2937,7 +2953,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                                 if let forwardInfo = message.forwardInfo, forwardInfo.flags.contains(.isImported), let authorSignature = forwardInfo.authorSignature {
                                     peerText = authorSignature
                                 } else {
-                                    peerText = author.id == account.peerId ? item.presentationData.strings.DialogList_You : EnginePeer(author).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                                    peerText = author.id == account.peerId ? item.presentationData.strings.DialogList_You : EnginePeer(author).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
                                     authorIsCurrentChat = !isGuestChatAuthor && author.id == peer.id
                                 }
                             }
@@ -2962,7 +2978,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         
                         if let effectiveAuthor, effectiveAuthor.id != itemPeer.chatMainPeer?.id {
                             authorIsCurrentChat = false
-                            peerText = EnginePeer(effectiveAuthor).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                            peerText = EnginePeer(effectiveAuthor).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
                             ignoreForwardedIcon = true
                         }
                     }
@@ -3394,7 +3410,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         var peerText: String?
                         if case .groupReference = item.content {
                             if let messagePeer = itemPeer.chatMainPeer {
-                                peerText = messagePeer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                                peerText = messagePeer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
                             }
                         }
                         
@@ -3501,7 +3517,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         if customMessageListData.commandPrefix != nil {
                             titleAttributedString = nil
                         } else {
-                            if let displayTitle = itemPeer.chatOrMonoforumMainPeer?.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder) {
+                            if let displayTitle = itemPeer.chatOrMonoforumMainPeer?.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings) {
                                 let textColor: UIColor
                                 if case let .chatList(index) = item.index, index.messageIndex.id.peerId.namespace == Namespaces.Peer.SecretChat {
                                     textColor = theme.secretTitleColor
@@ -3518,7 +3534,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     } else if let threadInfo = threadInfo {
                         titleAttributedString = NSAttributedString(string: threadInfo.info.title, font: titleFont, textColor: theme.titleColor)
                     } else if let message = messages.last, case let .user(author) = message.author, displayAsMessage {
-                        titleAttributedString = NSAttributedString(string: author.id == account.peerId ? item.presentationData.strings.DialogList_You : EnginePeer.user(author).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder), font: titleFont, textColor: theme.titleColor)
+                        titleAttributedString = NSAttributedString(string: author.id == account.peerId ? item.presentationData.strings.DialogList_You : EnginePeer.user(author).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings), font: titleFont, textColor: theme.titleColor)
                     } else if isPeerGroup {
                         titleAttributedString = NSAttributedString(string: item.presentationData.strings.ChatList_ArchivedChatsTitle, font: titleFont, textColor: theme.titleColor)
                     } else if itemPeer.chatMainPeer?.id == item.context.account.peerId {
@@ -3531,7 +3547,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                          titleAttributedString = NSAttributedString(string: item.presentationData.strings.DialogList_Replies, font: titleFont, textColor: theme.titleColor)
                     } else if let id = itemPeer.chatMainPeer?.id, id.isAnonymousSavedMessages {
                         titleAttributedString = NSAttributedString(string: item.presentationData.strings.ChatList_AuthorHidden, font: titleFont, textColor: theme.titleColor)
-                    } else if let displayTitle = itemPeer.chatOrMonoforumMainPeer?.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder) {
+                    } else if let displayTitle = itemPeer.chatOrMonoforumMainPeer?.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings) {
                         let textColor: UIColor
                         if case let .chatList(index) = item.index, index.messageIndex.id.peerId.namespace == Namespaces.Peer.SecretChat {
                             textColor = theme.secretTitleColor
@@ -5880,6 +5896,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     
     private func updateVideoVisibility() {
         let isVisible = self.visibilityStatus && self.trackingIsInHierarchy
+        self.avatarNode.setLocalAnimationVisible(isVisible)
         self.avatarVideoNode?.updateVisibility(isVisible)
       
         if let videoNode = self.avatarVideoNode {

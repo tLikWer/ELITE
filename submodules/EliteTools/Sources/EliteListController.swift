@@ -73,6 +73,12 @@ class EliteListController: ItemListController {
                 (ItemListNodeState(presentationData: data, entries: snapshot.entries, style: .blocks, animateChanges: false), () as Any))
         }
         super.init(presentationData: ItemListPresentationData(initial), updatedPresentationData: presentation |> map { ItemListPresentationData($0) }, state: state, tabBarItem: nil)
+        self.setReorderEntry { [weak self] (from: Int, to: Int, _: [EliteListEntry]) -> Signal<Bool, NoError> in
+            guard let self else { return .single(false) }
+            let moved = self.reorderEntries(from: from, to: to)
+            if moved { Queue.mainQueue().async { [weak self] in self?.reloadEntries() } }
+            return .single(moved)
+        }
         self.themeDisposable = (presentation |> deliverOnMainQueue).start(next: { [weak self] _ in
             // Run after subclass initialization; also rebuild localized labels.
             Queue.mainQueue().async { [weak self] in self?.reloadEntries() }
@@ -83,11 +89,12 @@ class EliteListController: ItemListController {
     override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); self.reloadEntries() }
     func sections() -> [[EliteRow]] { [] }
     func navigationAction() -> ItemListNavigationButton? { nil }
+    func reorderEntries(from: Int, to: Int) -> Bool { false }
     func reloadEntries() {
         self.revision += 1
         var entries: [EliteListEntry] = []
         for (section, rows) in self.sections().enumerated() {
-            for (index, row) in rows.enumerated() {
+            for row in rows {
                 let resolved: EliteRow
                 if case let .toggle(title, value, updated) = row {
                     // Native switches also allow tapping the whole row. Publish
@@ -98,7 +105,7 @@ class EliteListController: ItemListController {
                 } else {
                     resolved = row
                 }
-                entries.append(EliteListEntry(section: Int32(section), stableId: section * 10000 + index, revision: self.revision, row: resolved))
+                entries.append(EliteListEntry(section: Int32(section), stableId: entries.count, revision: self.revision, row: resolved))
             }
         }
         self.snapshot.set(.single(EliteListSnapshot(entries: entries, button: self.navigationAction())))

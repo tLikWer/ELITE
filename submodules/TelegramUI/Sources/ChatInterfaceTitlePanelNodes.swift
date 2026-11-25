@@ -61,7 +61,7 @@ func titlePanelForChatPresentationInterfaceState(_ chatPresentationInterfaceStat
             break
         case .quickReplyMessageInput:
             break
-        case .welcomeMessages:
+        case .welcomeMessages, .automationTemplate:
             break
         case .businessLinkSetup:
             if let currentPanel = currentPanel as? ChatBusinessLinkTitlePanelNode {

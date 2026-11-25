@@ -147,6 +147,8 @@ final class ChatRestrictedInputPanelNode: ChatInputPanelNode {
                 displayCount = customChatContents.messageLimit ?? 20
             case .businessLinkSetup:
                 displayCount = 0
+            case .automationTemplate:
+                displayCount = 0
             case .welcomeMessages:
                 displayCount = customChatContents.messageLimit ?? 5
             }

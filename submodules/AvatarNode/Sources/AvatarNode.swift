@@ -573,6 +573,15 @@ private func generateAvatarBubblePath() -> CGPath {
 
 public final class AvatarNode: ASDisplayNode {
     private var eliteImageNode: ImageNode?
+    private var eliteGradientView: EliteAvatarGradientView?
+    private var eliteHierarchyVisible = false
+    private var eliteAnimationVisible = true
+
+    /// List owners know viewport visibility even while preloaded nodes remain in the hierarchy.
+    public func setLocalAnimationVisible(_ visible: Bool) {
+        self.eliteAnimationVisible = visible
+        self.eliteGradientView?.hierarchyVisible = visible && self.eliteHierarchyVisible
+    }
     private var eliteRenderedImage: UIImage?
     private var eliteStyleObserver: NSObjectProtocol?
     private var eliteRefresh: (() -> Void)?
@@ -586,9 +595,10 @@ public final class AvatarNode: ASDisplayNode {
                 DispatchQueue.main.async { [weak self] in self?.eliteRefresh?() }
             }
         }
-        let style = settings.avatarStyle
-        guard overrideImage == nil, let peer, style.applies(to: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil) else {
+        guard overrideImage == nil, let peer, let style = settings.resolvedAvatarStyle(peerId: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil) else {
             self.eliteImageNode?.isHidden = true
+            self.eliteGradientView?.hierarchyVisible = false
+            self.eliteGradientView?.isHidden = true
             self.contentNode.imageNode.isHidden = false
             return false
         }
@@ -604,9 +614,28 @@ public final class AvatarNode: ASDisplayNode {
         var first = peer.debugDisplayTitle
         var last = ""
         if case let .user(user) = peer { first = user.firstName ?? ""; last = user.lastName ?? "" }
-        let image = eliteAvatarImage(style: style, first: first, last: last, title: peer.debugDisplayTitle, size: dimensions)
+        let presentation = settings.localPresentationOverride(peerId: peer.id.toInt64())
+        first = presentation?.firstName ?? first
+        last = presentation?.lastName ?? last
+        let title = settings.localDisplayTitle(peerId: peer.id.toInt64(), original: peer.debugDisplayTitle, first: first, last: last)
+        let photo = eliteLocalAvatarImage(settings: settings, peerId: peer.id.toInt64(), size: dimensions)
+        let image = photo ?? eliteAvatarImage(style: style, first: first, last: last, title: title, size: dimensions)
         self.eliteRenderedImage = image
         imageNode.setSignal(.single(image))
+        if photo == nil, let animation = presentation?.gradientAnimation {
+            let gradientView: EliteAvatarGradientView
+            if let current = self.eliteGradientView { gradientView = current } else {
+                gradientView = EliteAvatarGradientView(frame: .zero)
+                self.eliteGradientView = gradientView
+                imageNode.view.addSubview(gradientView)
+            }
+            gradientView.isHidden = false
+            gradientView.update(descriptor: animation, foreground: eliteAvatarImage(style: style, first: first, last: last, title: title, size: dimensions, drawBackground: false))
+            gradientView.hierarchyVisible = self.eliteHierarchyVisible && self.eliteAnimationVisible
+        } else {
+            self.eliteGradientView?.hierarchyVisible = false
+            self.eliteGradientView?.isHidden = true
+        }
         // Resolve ready subscribers even when the peer never had a downloaded photo.
         self.contentNode.prepareEliteImage(letters: peer.displayLetters)
         self.contentNode.badgeView?.update(content: .image(image))
@@ -620,6 +649,7 @@ public final class AvatarNode: ASDisplayNode {
     private func layoutEliteAvatar(size: CGSize) {
         guard let node = self.eliteImageNode else { return }
         node.frame = CGRect(origin: .zero, size: size)
+        self.eliteGradientView?.frame = CGRect(origin: .zero, size: size)
         guard size.width > 0, size.height > 0 else { return }
         switch self.eliteClip {
         case .none: node.cornerRadius = 0
@@ -651,6 +681,18 @@ public final class AvatarNode: ASDisplayNode {
             AvatarNode.addAvatarBubblePath(context: context, rect: CGRect(origin: CGPoint(), size: size))
             context.fillPath()
         })
+    }
+
+    override public func didEnterHierarchy() {
+        super.didEnterHierarchy()
+        self.eliteHierarchyVisible = true
+        self.eliteGradientView?.hierarchyVisible = self.eliteAnimationVisible
+    }
+
+    override public func didExitHierarchy() {
+        super.didExitHierarchy()
+        self.eliteHierarchyVisible = false
+        self.eliteGradientView?.hierarchyVisible = false
     }
     
     public static let avatarBubblePath: CGPath = generateAvatarBubblePath()

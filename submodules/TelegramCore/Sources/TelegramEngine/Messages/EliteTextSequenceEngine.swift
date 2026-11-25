@@ -15,10 +15,10 @@ public struct EliteTextSequenceProgress {
 public extension TelegramEngine.Messages {
     /// Owned by the session, not its configuration screen. Repeats enter the
     /// native queue on a timer; only animation needs a confirmed cloud ID.
-    func runEliteTextSequence(peerId: EnginePeer.Id, threadId: Int64?, replyToMessageId: EngineMessageReplySubject?, text: String, entities: [MessageTextEntity], configuration: EliteTextSequenceConfiguration) -> Signal<EliteTextSequenceProgress, EliteTextSequenceError> {
+    func runEliteTextSequence(peerId: EnginePeer.Id, threadId: Int64?, replyToMessageId: EngineMessageReplySubject?, text: String, entities: [MessageTextEntity], configuration: EliteTextSequenceConfiguration, onEnqueued: ((EngineMessage.Id) -> Bool)? = nil) -> Signal<EliteTextSequenceProgress, EliteTextSequenceError> {
         let account = self.account
         return Signal { subscriber in
-            let job = EliteTextSequenceJob(account: account, peerId: peerId, threadId: threadId, replyToMessageId: replyToMessageId, text: text, entities: entities, configuration: configuration, progress: subscriber.putNext, failed: subscriber.putError, completed: subscriber.putCompletion)
+            let job = EliteTextSequenceJob(account: account, peerId: peerId, threadId: threadId, replyToMessageId: replyToMessageId, text: text, entities: entities, configuration: configuration, onEnqueued: onEnqueued, progress: subscriber.putNext, failed: subscriber.putError, completed: subscriber.putCompletion)
             Queue.mainQueue().async { job.start() }
             return ActionDisposable { job.cancel() }
         }
@@ -33,6 +33,7 @@ private final class EliteTextSequenceJob {
     private let entities: [MessageTextEntity]
     private let text: String
     private let configuration: EliteTextSequenceConfiguration
+    private let onEnqueued: ((EngineMessage.Id) -> Bool)?
     private let progress: (EliteTextSequenceProgress) -> Void
     private let failed: (EliteTextSequenceError) -> Void
     private let completed: () -> Void
@@ -53,9 +54,10 @@ private final class EliteTextSequenceJob {
     private var lastDeliveryProgressTime: Double = 0
     private var total: Int { self.configuration.animation == nil ? self.configuration.count : self.frames.count }
 
-    init(account: Account, peerId: PeerId, threadId: Int64?, replyToMessageId: EngineMessageReplySubject?, text: String, entities: [MessageTextEntity], configuration: EliteTextSequenceConfiguration, progress: @escaping (EliteTextSequenceProgress) -> Void, failed: @escaping (EliteTextSequenceError) -> Void, completed: @escaping () -> Void) {
+    init(account: Account, peerId: PeerId, threadId: Int64?, replyToMessageId: EngineMessageReplySubject?, text: String, entities: [MessageTextEntity], configuration: EliteTextSequenceConfiguration, onEnqueued: ((EngineMessage.Id) -> Bool)?, progress: @escaping (EliteTextSequenceProgress) -> Void, failed: @escaping (EliteTextSequenceError) -> Void, completed: @escaping () -> Void) {
         self.account = account; self.peerId = peerId; self.threadId = threadId
         self.text = text; self.configuration = configuration
+        self.onEnqueued = onEnqueued
         self.replyToMessageId = replyToMessageId; self.entities = entities
         self.progress = progress; self.failed = failed; self.completed = completed
         self.frames = configuration.animation.map { animation in
@@ -132,6 +134,11 @@ private final class EliteTextSequenceJob {
             let message = EnqueueMessage.message(text: initialText, attributes: attributes, inlineStickers: [:], mediaReference: nil, threadId: self.threadId, replyToMessageId: self.replyToMessageId, replyToStoryId: nil, localGroupingKey: nil, correlationId: correlationId, bubbleUpEmojiOrStickersets: [])
             let id = enqueueMessages(transaction: transaction, account: self.account, peerId: self.peerId, messages: [(false, message)]).compactMap { $0 }.first
             if let id {
+                // Local bookkeeping only, before this transaction commits and native sending can observe the row.
+                guard self.onEnqueued?(id) != false else {
+                    transaction.deleteMessages([id], forEachMedia: nil)
+                    return (nil, .sendFailed)
+                }
                 let _ = self.pendingIds.modify { previous in
                     var ids = previous; ids[id] = correlationId; return ids
                 }

@@ -109,12 +109,15 @@ final class EliteToolsController: EliteListController {
     override func sections() -> [[EliteRow]] {
         let settings = self.context.account.network.eliteSettings
         var result: [[EliteRow]] = [
+            [.header(self.l("Автоматизации", "Automations")),
+             .action("Automations", "", { [weak self] in guard let self else { return }; self.push(eliteAutomationsController(context: self.context)) })],
             [.header(self.l("Конфиденциальность", "Privacy")),
              .toggle(self.l("Не отправлять прочтения", "Don't send read receipts"), settings.isEnabled, { settings.isEnabled = $0 }),
              .toggle(self.l("Скрывать активность", "Hide activity"), settings.activityMode == .hidden, { settings.activityMode = $0 ? .hidden : .normal }),
              .toggle(self.l("Подтверждать звонки", "Confirm calls"), settings.confirmCalls, { settings.confirmCalls = $0 })],
             [.header(self.l("Оформление", "Appearance")),
-             .action(self.l("Аватарки", "Avatars"), "", { [weak self] in guard let self else { return }; self.push(EliteAvatarController(context: self.context)) })],
+             .action(self.l("Аватарки", "Avatars"), "", { [weak self] in guard let self else { return }; self.push(EliteAvatarController(context: self.context)) }),
+             .action(self.l("Локальное оформление", "Local Customization"), "", { [weak self] in guard let self else { return }; self.push(eliteLocalCustomizationController(context: self.context)) })],
             [.header(self.l("Уведомления", "Notifications")),
              .action(self.l("Диагностика push", "Push diagnostics"), "", { [weak self] in guard let self else { return }; self.push(ElitePushDiagnosticsController(context: self.context)) })],
             [.header(self.l("История сообщений", "Message history")),

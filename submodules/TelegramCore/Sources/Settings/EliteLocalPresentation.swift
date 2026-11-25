@@ -1,0 +1,89 @@
+import Foundation
+
+/// Device-only presentation. This value is never applied to a Peer or serialized to Telegram.
+/// A missing field inherits Telegram's original value (or the existing global Elite avatar style).
+public struct EliteLocalPresentationOverride: Codable, Equatable {
+    public var version: Int = 1
+    public var alias: String?
+    public var firstName: String?
+    public var lastName: String?
+    public var initials: String?
+    public var avatarStyle: EliteAvatarStyle?
+    public var gradientAnimation: EliteAvatarGradientAnimation?
+    /// Opaque local asset identity; never a URL, Telegram file id or external path.
+    public var avatarImageId: String?
+
+    public init() {}
+
+    public var hasName: Bool { self.alias != nil || self.firstName != nil || self.lastName != nil }
+
+    public func displayTitle(original: String, first: String, last: String, lastNameFirst: Bool = false) -> String {
+        if let alias = self.alias, !alias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return alias }
+        guard self.firstName != nil || self.lastName != nil else { return original }
+        let first = self.firstName ?? first
+        let last = self.lastName ?? last
+        let parts = lastNameFirst ? [last, first] : [first, last]
+        let title = parts.filter { !$0.isEmpty }.joined(separator: " ")
+        return title.isEmpty ? original : title
+    }
+
+    public func resolvedAvatarStyle(fallback: EliteAvatarStyle, peerId: Int64, hasPhoto: Bool) -> EliteAvatarStyle? {
+        var style: EliteAvatarStyle
+        if let local = self.avatarStyle {
+            style = local
+            guard style.enabled, !style.onlyMissingPhotos || !hasPhoto else { return nil }
+        } else if self.initials != nil || self.gradientAnimation != nil || self.avatarImageId != nil {
+            style = fallback
+            style.enabled = true
+        } else {
+            guard fallback.applies(to: peerId, hasPhoto: hasPhoto) else { return nil }
+            style = fallback
+        }
+        if let initials = self.initials { style.text = "custom"; style.customText = initials }
+        if let gradient = self.gradientAnimation {
+            let colors = gradient.resolvedColors
+            style.background = colors[0]
+            style.secondary = colors[colors.count - 1]
+            style.gradient = true
+        }
+        return style
+    }
+}
+
+public enum EliteLocalAvatarError: Error {
+    case storageUnavailable
+    case invalidImage
+}
+
+/// Core Animation consumes this descriptor; there is no timer or display-link in TelegramCore.
+public struct EliteAvatarGradientAnimation: Codable, Equatable {
+    public enum Mode: String, Codable, CaseIterable { case still, shift, rotate, aurora, pulse, rainbow }
+    public var mode: Mode
+    public var colors: [UInt32]
+    public var duration: Double
+    public var clockwise: Bool
+    public var intensity: Double
+
+    public init(mode: Mode = .still, colors: [UInt32] = [0x2481cc, 0x6a5acd], duration: Double = 8, clockwise: Bool = true, intensity: Double = 0.65) {
+        self.mode = mode; self.colors = colors; self.duration = duration
+        self.clockwise = clockwise; self.intensity = intensity
+    }
+
+    public var resolvedColors: [UInt32] {
+        let values = self.colors.prefix(12).map { $0 & 0xffffff }
+        if values.isEmpty { return [0x2481cc, 0x6a5acd] }
+        return values.count == 1 ? [values[0], values[0]] : values
+    }
+    public var resolvedDuration: Double { self.duration.isFinite ? min(120, max(1, self.duration)) : 8 }
+    public var resolvedIntensity: Double { self.intensity.isFinite ? min(1, max(0, self.intensity)) : 0.65 }
+
+    public static func preset(_ name: String) -> EliteAvatarGradientAnimation {
+        switch name {
+        case "aurora": return .init(mode: .aurora, colors: [0x142751, 0x1ae0b7, 0x8958e8], duration: 10)
+        case "sunrise": return .init(colors: [0xffbe76, 0xff7979, 0xbe2edd])
+        case "midnight": return .init(colors: [0x101c3c, 0x4834d4, 0x130f40])
+        case "rainbow": return .init(mode: .rainbow, colors: [0xf65b66, 0xffc857, 0x59cf96, 0x56a8ee, 0x9c72df])
+        default: return .init()
+        }
+    }
+}

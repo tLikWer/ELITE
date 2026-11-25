@@ -60,6 +60,13 @@ final class AccountStateEventHub {
         return self.notificationMessagesPipe.signal()
     }
 
+    // Separate from notification policy: muted chats are still automation input.
+    // Emitted only after replay committed, never from inside a Postbox transaction.
+    private let eliteAutomationMessagesPipe = ValuePipe<[Message]>()
+    var eliteAutomationMessages: Signal<[Message], NoError> {
+        return self.eliteAutomationMessagesPipe.signal()
+    }
+
     private let reactionNotificationsPipe = ValuePipe<[(reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)]>()
     var reactionNotifications: Signal<[(reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)], NoError> {
         return self.reactionNotificationsPipe.signal()
@@ -228,7 +235,7 @@ final class AccountStateEventHub {
     /// result reaches `notificationMessages` on the queue and is followed there by `completed`, then hands the
     /// events that need no storage read to their pipes.
     func dispatch(_ events: AccountFinalStateEvents, completed: @escaping () -> Void) {
-        let signal = self.postbox.transaction { transaction -> [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] in
+        let signal = self.postbox.transaction { transaction -> ([([Message], PeerGroupId, Bool, MessageHistoryThreadData?)], [Message]) in
             var messageList: [([Message], PeerGroupId, Bool, MessageHistoryThreadData?)] = []
 
             for id in events.addedIncomingMessageIds {
@@ -255,13 +262,17 @@ final class AccountStateEventHub {
                 }
                 messageList.append((wasScheduledMessages, .root, true, threadData))
             }
-            return messageList
+            let automationMessages = events.addedIncomingMessageIds.compactMap { transaction.getMessage($0) }
+            return (messageList, automationMessages)
         }
 
         let _ = (signal
-        |> deliverOn(self.queue)).start(next: { [weak self] messages in
+        |> deliverOn(self.queue)).start(next: { [weak self] messages, automationMessages in
             if let strongSelf = self {
                 strongSelf.notificationMessagesPipe.putNext(messages)
+                if !automationMessages.isEmpty {
+                    strongSelf.eliteAutomationMessagesPipe.putNext(automationMessages)
+                }
             }
         }, completed: {
             completed()

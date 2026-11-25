@@ -341,6 +341,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     let messageContextDisposable = MetaDisposable()
     let eliteQuickActionDisposable = MetaDisposable()
+    let eliteAutomationChatOwner = UUID().uuidString
     let controllerNavigationDisposable = MetaDisposable()
     let sentMessageEventsDisposable = MetaDisposable()
     let failedMessageEventsDisposable = MetaDisposable()
@@ -755,7 +756,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 }
             case .hashTagSearch:
                 break
-            case .welcomeMessages:
+            case .welcomeMessages, .automationTemplate:
                 break
             }
         }
@@ -835,6 +836,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             if case let .customChatContents(customChatContents) = strongSelf.presentationInterfaceState.subject {
                 switch customChatContents.kind {
                 case .hashTagSearch:
+                    return true
+                case .automationTemplate:
+                    if let local = customChatContents as? ChatLocalTemplateContentsProtocol, local.hasPendingMessages {
+                        strongSelf.present(textAlertController(context: strongSelf.context, title: nil, text: strongSelf.presentationData.strings.baseLanguageCode.hasPrefix("ru") ? "Вложения сохраняются на устройстве. Дождитесь завершения." : "Attachments are being saved on this device. Please wait for saving to finish.", actions: [TextAlertAction(type: .defaultAction, title: strongSelf.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+                        return false
+                    }
                     return true
                 case .welcomeMessages:
                     return true
@@ -3928,7 +3935,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 }
                 if case let .customChatContents(customChatContents) = strongSelf.presentationInterfaceState.subject {
                     switch customChatContents.kind {
-                    case .quickReplyMessageInput, .welcomeMessages:
+                    case .quickReplyMessageInput, .welcomeMessages, .automationTemplate:
                         return .none
                     case .businessLinkSetup, .hashTagSearch:
                         break
@@ -7277,6 +7284,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.messageIndexDisposable.dispose()
         self.navigationActionDisposable.dispose()
         self.eliteQuickActionDisposable.dispose()
+        self.context.engine.automations.closeChat(owner: self.eliteAutomationChatOwner)
         self.galleryHiddenMesageAndMediaDisposable.dispose()
         self.temporaryHiddenGalleryMediaDisposable.dispose()
         self.messageContextDisposable.dispose()
@@ -8055,6 +8063,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.eliteChatVisible.set(true)
+        if case .peer = self.chatLocation, case .standard(.default) = self.presentationInterfaceState.mode,
+           let peer = self.presentationInterfaceState.renderedPeer?.peer {
+            self.context.engine.automations.openChat(peer: EnginePeer(peer), owner: self.eliteAutomationChatOwner)
+        }
         self.forwardSideListAppearance(.didAppear, animated: animated)
         
         self.didAppear = true
@@ -8502,6 +8514,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     
     override public func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        if self.isMovingFromParent || self.isBeingDismissed || (self.navigationController as? NavigationController)?.viewControllers.contains(where: { $0 === self }) == false {
+            self.context.engine.automations.closeChat(owner: self.eliteAutomationChatOwner)
+        }
         self.forwardSideListAppearance(.didDisappear, animated: animated)
     }
     

@@ -477,6 +477,11 @@ public class ContactsPeerItem: ItemListItem, ListViewItemWithHeader {
 private let avatarFont = avatarPlaceholderFont(size: 16.0)
 
 public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
+    private var elitePresentationObserver: NSObjectProtocol?
+    private var elitePresentationNames: [String?] = []
+    deinit {
+        if let observer = self.elitePresentationObserver { NotificationCenter.default.removeObserver(observer) }
+    }
     /// What the VoiceOver custom actions were last built from (option keys and titles, the menu's presence).
     private var accessibilityCustomActionsKey: [String]?
     private let backgroundNode: ASDisplayNode
@@ -570,6 +575,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
     private var visibilityStatus: Bool = false {
         didSet {
             if self.visibilityStatus != oldValue {
+                self.avatarNode.setLocalAnimationVisible(self.visibilityStatus)
                 if let credibilityIconView = self.credibilityIconView, let credibilityIconComponent = self.credibilityIconComponent {
                     let _ = credibilityIconView.update(
                         transition: .immediate,
@@ -651,6 +657,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
         self.labelBadgeNode.isLayerBacked = true
         
         super.init(layerBacked: false, rotated: false, seeThrough: false)
+        self.avatarNode.setLocalAnimationVisible(false)
         
         self.isAccessibilityElement = true
         
@@ -680,6 +687,18 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                 let _ = apply()
             }
         })
+
+        self.elitePresentationObserver = EliteReadReceiptSettings.observeChanges { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let params = self.layoutParams, case let .peer(peer?, _) = params.0.peer else { return }
+                let value = params.0.context.account.network.eliteSettings.localPresentationOverride(peerId: peer.id.toInt64())
+                let names = [value?.alias, value?.firstName, value?.lastName]
+                guard names != self.elitePresentationNames else { return }
+                self.elitePresentationNames = names
+                let (_, apply) = self.asyncLayout()(params.0, params.1, params.2, params.3, params.4, params.5)
+                let _ = apply()
+            }
+        }
         
         self.containerNode.activated = { [weak self] gesture, _ in
             guard let strongSelf = self, let item = strongSelf.item, let contextAction = item.contextAction else {
@@ -1009,6 +1028,17 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                         titleAttributedString = NSAttributedString(string: community.title, font: titleBoldFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor)
                     }
                     
+                    // Resolve only presentation. Status, trust badges and peer identity remain original.
+                    if let original = titleAttributedString, peer.id != item.context.account.peerId, !peer.id.isReplies, !peer.id.isAnonymousSavedMessages {
+                        let first: String
+                        let last: String
+                        if case let .user(user) = peer { first = user.firstName ?? ""; last = user.lastName ?? "" } else { first = peer.debugDisplayTitle; last = "" }
+                        let local = item.context.account.network.eliteSettings.localDisplayTitle(peerId: peer.id.toInt64(), original: original.string, first: first, last: last, lastNameFirst: item.displayOrder == .lastFirst)
+                        if local != original.string {
+                            titleAttributedString = NSAttributedString(string: local, font: titleBoldFont, textColor: textColor)
+                        }
+                    }
+
                     switch item.status {
                     case .none:
                         break

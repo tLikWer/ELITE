@@ -1885,6 +1885,9 @@ extension ChatControllerImpl {
                         }
                         
                         self.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(link.title ?? strings.Business_Links_EditLinkTitle))], subtitle: linkUrl, isEnabled: false)
+                    case .automationTemplate:
+                        let title = (customChatContents as? ChatLocalTemplateContentsProtocol)?.title ?? "Message Template"
+                        self.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(title))], subtitle: strings.baseLanguageCode.hasPrefix("ru") ? "Сохранено на устройстве" : "Saved on this device", isEnabled: false)
                     case .welcomeMessages:
                         self.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(0), content: .text(strings.WelcomeMessages_Title))], subtitle: nil, isEnabled: false)
                     }

@@ -5,6 +5,7 @@ import json
 import platform
 import subprocess
 import tempfile
+from test_elite_automations import run_automation_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "submodules/TelegramCore/Sources"
@@ -81,6 +82,7 @@ def main():
             "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
             "-I", str(out), "-L", str(out), "-lSwiftSignalKit", "-Xlinker", "-rpath", "-Xlinker", str(out),
             str(CORE / "Settings/EliteAvatarStyle.swift"),
+            str(CORE / "Settings/EliteLocalPresentation.swift"),
             str(CORE / "Settings/EliteDeviceIdentity.swift"),
             str(CORE / "Network/EliteReadReceiptSettings.swift"),
             str(CORE / "Network/EliteReadReceiptGate.swift"),
@@ -90,9 +92,17 @@ def main():
             str(CORE / "SyncCore/SyncCore_SecretChatLayer.swift"),
             str(CORE / "State/EliteSecretChatReceiptPolicy.swift"),
             str(ROOT / "ci/tests/EliteReadReceiptTests.swift"), str(ROOT / "ci/tests/EliteDeviceIdentityTests.swift"),
+            str(ROOT / "ci/tests/EliteLocalPresentationTests.swift"),
             "-o", str(out / "EliteReadReceiptTests"),
         ], check=True)
         subprocess.run([str(out / "EliteReadReceiptTests")], check=True, timeout=30)
+        subprocess.run([
+            "xcrun", "swiftc", "-swift-version", "5", "-warnings-as-errors",
+            str(CORE / "Settings/EliteAutomationMessageTemplate.swift"),
+            str(ROOT / "ci/tests/EliteMessageTemplateTests.swift"),
+            "-o", str(out / "EliteMessageTemplateTests"),
+        ], check=True)
+        subprocess.run([str(out / "EliteMessageTemplateTests")], check=True, timeout=30)
         subprocess.run([
             "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-warnings-as-errors",
             "-I", str(out), "-L", str(out), "-lSwiftSignalKit", "-Xlinker", "-rpath", "-Xlinker", str(out),
@@ -139,6 +149,8 @@ def main():
             str(ROOT / "ci/tests/EliteLocalOptionsTests.swift"), "-o", str(out / "EliteLocalOptionsTests"),
         ], check=True)
         subprocess.run([str(out / "EliteLocalOptionsTests")], check=True, timeout=30)
+        # The pure engine tests run on the same host before UIKit/Bazel work.
+        run_automation_tests(scratch=out / "EliteAutomationBuild")
         # Parse the integration files too. This is syntax validation, not UIKit typechecking.
         integration = [
             ROOT / "submodules/DebugSettingsUI/Sources/DebugController.swift",
@@ -192,6 +204,11 @@ def main():
             ROOT / "submodules/AccountUtils/Sources/AccountUtils.swift",
         ]
         integration.extend([
+            *sorted((CORE / 'TelegramEngine').glob('EliteAutomation*.swift')),
+            ROOT / 'submodules/TelegramUI/Sources/EliteAutomationMessageComposer.swift',
+            ROOT / 'submodules/TelegramUI/Sources/EliteAutomationApplicationBridge.swift',
+            ROOT / 'submodules/TelegramUI/Sources/AccountContext.swift',
+            CORE / 'State/ApplyUpdateMessage.swift',
             ROOT / 'submodules/AccountContext/Sources/AccountContext.swift',
             ROOT / 'submodules/AccountContext/Sources/PeerSelectionController.swift',
             ROOT / 'submodules/AttachmentUI/Sources/AttachmentController.swift',
@@ -277,8 +294,33 @@ def main():
             ROOT / 'submodules/TelegramUI/Sources/OverlayAudioPlayerControllerNode.swift',
             ROOT / 'submodules/TelegramUI/Sources/StoreDownloadedMedia.swift',
         ])
+        integration.extend([
+            ROOT / 'submodules/TelegramCore/Sources/Settings/EliteLocalPresentation.swift',
+            ROOT / 'submodules/AvatarNode/Sources/EliteAvatarGradientView.swift',
+            ROOT / 'submodules/AvatarNode/Sources/EliteAvatarImage.swift',
+            ROOT / 'submodules/AvatarNode/Sources/AvatarNode.swift',
+            ROOT / 'submodules/AvatarNode/Sources/PeerAvatar.swift',
+            ROOT / 'submodules/LocalizedPeerData/Sources/PeerTitle.swift',
+            ROOT / 'submodules/ContactsPeerItem/Sources/ContactsPeerItem.swift',
+            ROOT / 'submodules/ChatListUI/Sources/Node/ChatListItem.swift',
+            ROOT / 'submodules/TelegramUI/Components/ChatTitleView/Sources/ChatTitleView.swift',
+            ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift',
+            ROOT / 'submodules/TelegramUI/Components/PeerNameTextComponent/Sources/PeerNameTextComponent.swift',
+        ])
         integration = sorted(set(integration))
-        subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", *map(str, integration)], check=True)
+        # Different modules intentionally have identically named source files. Swift's parser
+        # rejects those in one invocation, so cover every path in basename-unique batches.
+        batches = []
+        for path in integration:
+            for names, paths in batches:
+                if path.name not in names:
+                    names.add(path.name)
+                    paths.append(path)
+                    break
+            else:
+                batches.append(({path.name}, [path]))
+        for _, paths in batches:
+            subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", *map(str, paths)], check=True)
         # Swift rejects duplicate basenames in one invocation (TelegramUI has ChatController.swift too).
         subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", str(ROOT / "submodules/AccountContext/Sources/ChatController.swift")], check=True)
         print("PASS native Elite receipt/content/archive tests, real Postbox persistence and integration syntax checks (UIKit typechecking requires full Bazel build)")

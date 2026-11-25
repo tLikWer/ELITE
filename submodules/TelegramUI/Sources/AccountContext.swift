@@ -117,6 +117,7 @@ private final class DeviceSpecificContactImportContexts {
 }
 
 public final class AccountContextImpl: AccountContext {
+    private var eliteAutomationBridge: EliteAutomationApplicationBridge?
     public let sharedContextImpl: SharedAccountContextImpl
     public var sharedContext: SharedAccountContext {
         return self.sharedContextImpl
@@ -680,9 +681,13 @@ public final class AccountContextImpl: AccountContext {
                 return try await requestPasscodeAuthentication(context: self, scope: .resource(namespace: request.namespace), lifetime: request.lifetime, biometricReason: self.sharedContext.currentPresentationData.with { $0 }.strings.Wallet_AuthenticationReason, authenticateBiometrics: authenticateBiometrics)
             }
         }
+        if !temp {
+            self.eliteAutomationBridge = EliteAutomationApplicationBridge(context: self)
+        }
     }
 
     deinit {
+        self.eliteAutomationBridge = nil
         if self.walletContext != nil {
             self.account.walletTransferTasksRunning.set(.single(false))
         }

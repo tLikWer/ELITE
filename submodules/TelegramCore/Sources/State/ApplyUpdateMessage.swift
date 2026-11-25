@@ -494,7 +494,8 @@ func applyUpdateMessage(postbox: Postbox, stateManager: AccountStateManager, mes
                         return false
                     }
                 }),
-                isPendingProcessing: updatedMessage.attributes.contains(where: { $0 is PendingProcessingMessageAttribute })
+                isPendingProcessing: updatedMessage.attributes.contains(where: { $0 is PendingProcessingMessageAttribute }),
+                localId: message.id
             ))
         }
     }
@@ -695,7 +696,8 @@ func applyUpdateGroupMessages(postbox: Postbox, stateManager: AccountStateManage
                         return false
                     }
                 }),
-                isPendingProcessing: updatedMessage.attributes.contains(where: { $0 is PendingProcessingMessageAttribute })
+                isPendingProcessing: updatedMessage.attributes.contains(where: { $0 is PendingProcessingMessageAttribute }),
+                localId: message.id
             )
         })
     }

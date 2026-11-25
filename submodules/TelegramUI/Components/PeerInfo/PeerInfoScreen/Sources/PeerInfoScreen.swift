@@ -6596,6 +6596,7 @@ public struct PeerInfoSwitchToMediaTarget {
 }
 
 public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortcutResponder {
+    private var eliteAutomationProfileOpen = false
     let context: AccountContext
     let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?
     public let peerId: EnginePeer.Id
@@ -7063,6 +7064,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
     
     deinit {
         self.readyInternalDisposable?.dispose()
+        if self.eliteAutomationProfileOpen {
+            self.context.engine.automations.profileVisibilityChanged(peerId: self.peerId, visible: false)
+        }
         self.presentationDataDisposable?.dispose()
         self.accountsAndPeersDisposable?.dispose()
         self.tabBarItemDisposable?.dispose()
@@ -7305,6 +7309,10 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
     
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if !self.isSettings, !self.eliteAutomationProfileOpen {
+            self.eliteAutomationProfileOpen = true
+            self.context.engine.automations.profileVisibilityChanged(peerId: self.peerId, visible: true)
+        }
         
         DispatchQueue.main.async { [weak self] in
             self?.didAppear = true
@@ -7319,6 +7327,13 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
     }
     
     fileprivate weak var expansionQrCodeToPush: ViewController?
+    override public func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        if self.eliteAutomationProfileOpen, self.isMovingFromParent || self.isBeingDismissed || (self.navigationController as? NavigationController)?.viewControllers.contains(where: { $0 === self }) == false {
+            self.eliteAutomationProfileOpen = false
+            self.context.engine.automations.profileVisibilityChanged(peerId: self.peerId, visible: false)
+        }
+    }
     private weak var expandedQrCode: ViewController?
 
     override public func navigationExpansionSource(above controller: ViewController, operation: NavigationExpansionOperation) -> NavigationExpansionSource? {

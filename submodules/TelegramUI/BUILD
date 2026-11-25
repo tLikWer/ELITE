@@ -70,6 +70,7 @@ swift_library(
         "//conditions:default": [],
     }),
     deps = [
+        "//submodules/EliteAutomation",
         "//submodules/EliteTools",
         "//submodules/CrashReporting:CrashReporting",
         "//third-party/recaptcha:RecaptchaEnterprise",

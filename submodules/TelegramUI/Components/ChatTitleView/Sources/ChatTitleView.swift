@@ -188,6 +188,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
     }
     
     private let context: AccountContext
+    private var elitePresentationObserver: NSObjectProtocol?
     
     /// An agent bot's chat shows its model under the title, and follows the composer's model chip.
     private var agentSelectionPeerId: EnginePeer.Id?
@@ -300,10 +301,12 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                                 } else if peerView.peerId.isAnonymousSavedMessages {
                                     segments = [.text(0, NSAttributedString(string: self.strings.ChatList_AuthorHidden, font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
                                 } else {
-                                    if !peerView.isContact, let user = peer as? TelegramUser, !user.flags.contains(.isSupport), user.botInfo == nil, let phone = user.phone, !phone.isEmpty {
+                                    if self.context.account.network.eliteSettings.localPresentationOverride(peerId: peer.id.toInt64())?.hasName == true {
+                                        segments = [.text(0, NSAttributedString(string: EnginePeer(peer).displayTitle(strings: self.strings, displayOrder: self.nameDisplayOrder, localSettings: self.context.account.network.eliteSettings), font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
+                                    } else if !peerView.isContact, let user = peer as? TelegramUser, !user.flags.contains(.isSupport), user.botInfo == nil, let phone = user.phone, !phone.isEmpty {
                                         segments = [.text(0, NSAttributedString(string: formatPhoneNumber(context: self.context, number: phone), font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
                                     } else {
-                                        segments = [.text(0, NSAttributedString(string: EnginePeer(peer).displayTitle(strings: self.strings, displayOrder: self.nameDisplayOrder), font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
+                                        segments = [.text(0, NSAttributedString(string: EnginePeer(peer).displayTitle(strings: self.strings, displayOrder: self.nameDisplayOrder, localSettings: self.context.account.network.eliteSettings), font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
                                     }
                                 }
                                 if peer.id != self.context.account.peerId {
@@ -692,7 +695,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                                     }
                                 } else if let channel = peer as? TelegramChannel {
                                     if channel.isForumOrMonoForum, customTitle != nil {
-                                        let string = NSAttributedString(string: EnginePeer(peer).displayTitle(strings: self.strings, displayOrder: self.nameDisplayOrder), font: subtitleFont, textColor: titleTheme.rootController.navigationBar.secondaryTextColor)
+                                        let string = NSAttributedString(string: EnginePeer(peer).displayTitle(strings: self.strings, displayOrder: self.nameDisplayOrder, localSettings: self.context.account.network.eliteSettings), font: subtitleFont, textColor: titleTheme.rootController.navigationBar.secondaryTextColor)
                                         state = .info(string, .generic)
                                     } else if let cachedChannelData = peerView.cachedData as? CachedChannelData, let memberCount = onlineMemberCount.total ?? cachedChannelData.participantsSummary.memberCount {
                                         if memberCount == 0 {
@@ -769,6 +772,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
     }
     
     deinit {
+        if let observer = self.elitePresentationObserver { NotificationCenter.default.removeObserver(observer) }
         self.agentSelectionDisposable.dispose()
     }
     
@@ -828,6 +832,14 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
         self.button = HighlightTrackingButtonNode()
         
         super.init(frame: CGRect())
+
+        self.elitePresentationObserver = EliteReadReceiptSettings.observeChanges { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let content = self.titleContent
+                self.titleContent = content
+            }
+        }
         
         self.isAccessibilityElement = true
         self.accessibilityTraits = .header

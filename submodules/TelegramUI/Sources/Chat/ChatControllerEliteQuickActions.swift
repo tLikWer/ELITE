@@ -7,8 +7,26 @@ import TelegramPresentationData
 import PresentationDataUtils
 import AccountContext
 import EliteTools
+import EliteAutomation
 
 extension ChatControllerImpl {
+    func performEliteAutomationButton(_ id: String, gesture: String) {
+        guard let peer = self.presentationInterfaceState.renderedPeer?.peer else { return }
+        self.context.engine.automations.pressButton(id, gesture: gesture, peer: EnginePeer(peer), completion: { [weak self] record in
+            guard let error = record.error, record.status == .failed else { return }
+            Queue.mainQueue().async {
+                guard let self = self else { return }
+                self.present(textAlertController(context: self.context, title: eliteText(self.context, "Автоматизация остановлена", "Automation stopped"), text: error, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+            }
+        })
+    }
+
+    func showEliteAutomationButtons(_ buttons: [EAButton]) {
+        self.push(eliteAutomationButtonMenuController(context: self.context, buttons: buttons, perform: { [weak self] id, gesture in
+            self?.performEliteAutomationButton(id, gesture: gesture)
+        }))
+    }
+
     func performEliteChatQuickAction(_ action: EliteChatQuickAction, completion: @escaping () -> Void) {
         guard case let .peer(peerId) = self.chatLocation,
               let user = self.presentationInterfaceState.renderedPeer?.peer as? TelegramUser,

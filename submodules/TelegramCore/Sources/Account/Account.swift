@@ -1762,6 +1762,15 @@ public class Account {
             }
         }
     }
+    /// Observe local composer/recording activity without changing the network typing policy.
+    public func allLocalInputActivities() -> Signal<[PeerActivitySpace: [(PeerId, PeerInputActivity)]], NoError> {
+        return self.localInputActivityManager.allActivities()
+        |> map { activities in
+            var result: [PeerActivitySpace: [(PeerId, PeerInputActivity)]] = [:]
+            for (space, values) in activities { result[space] = values.map { ($0.0, $0.1.activity) } }
+            return result
+        }
+    }
     
     public func acquireLocalInputActivity(peerId: PeerActivitySpace, activity: PeerInputActivity) -> Disposable {
         return self.localInputActivityManager.acquireActivity(chatPeerId: peerId, peerId: self.peerId, activity: activity)

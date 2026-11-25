@@ -110,11 +110,13 @@ func sendMessageReasonForError(_ error: String) -> PendingMessageFailureReason? 
 
 public struct PeerPendingMessageDelivered {
     public var id: EngineMessage.Id
+    public var localId: EngineMessage.Id?
     public var isSilent: Bool
     public var isPendingProcessing: Bool
     
-    public init(id: EngineMessage.Id, isSilent: Bool, isPendingProcessing: Bool) {
+    public init(id: EngineMessage.Id, isSilent: Bool, isPendingProcessing: Bool, localId: EngineMessage.Id? = nil) {
         self.id = id
+        self.localId = localId
         self.isSilent = isSilent
         self.isPendingProcessing = isPendingProcessing
     }
@@ -234,6 +236,11 @@ public final class PendingMessageManager {
         return self._pendingMessageCount.get()
     }
     private let _pendingMediaUploads = ValuePromise<[MessageId: Float]>([:], ignoreRepeated: true)
+    private let eliteDeliveredMessagesPipe = ValuePipe<[PeerPendingMessageDelivered]>()
+    /// Confirmed deliveries produced by this device's pending-message queue, without a history replay.
+    public var eliteDeliveredMessages: Signal<[PeerPendingMessageDelivered], NoError> {
+        return self.eliteDeliveredMessagesPipe.signal()
+    }
     public var pendingMediaUploads: Signal<[MessageId: Float], NoError> {
         return self._pendingMediaUploads.get()
     }
@@ -518,6 +525,7 @@ public final class PendingMessageManager {
                                 subscriber(deliveredMessages)
                             }
                         }
+                        strongSelf.eliteDeliveredMessagesPipe.putNext(deliveredMessages)
                     }
                 })
             }
@@ -2282,6 +2290,7 @@ public final class PendingMessageManager {
                             subscriber([pendingMessageDelivered])
                         }
                     }
+                    strongSelf.eliteDeliveredMessagesPipe.putNext([pendingMessageDelivered])
                 }
             }
         })
@@ -2331,6 +2340,7 @@ public final class PendingMessageManager {
                             subscriber(pendingMessagesDelivered)
                         }
                     }
+                    if !pendingMessagesDelivered.isEmpty { strongSelf.eliteDeliveredMessagesPipe.putNext(pendingMessagesDelivered) }
                 }
             }
         })

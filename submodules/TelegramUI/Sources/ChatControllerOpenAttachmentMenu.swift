@@ -204,6 +204,10 @@ extension ChatControllerImpl {
             if case let .customChatContents(customChatContents) = self.presentationInterfaceState.subject, case .welcomeMessages = customChatContents.kind {
                 canSendTodos = false
             }
+            if case let .customChatContents(contents) = self.presentationInterfaceState.subject, case .automationTemplate = contents.kind {
+                canSendPolls = false
+                canSendTodos = false
+            }
             if let peer = self.presentationInterfaceState.renderedPeer?.peer {
                 if let peer = peer as? TelegramUser {
                     if peer.botInfo == nil && peer.id != self.context.account.peerId {

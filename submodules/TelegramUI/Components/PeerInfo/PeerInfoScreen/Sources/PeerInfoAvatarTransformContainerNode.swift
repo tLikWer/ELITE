@@ -341,7 +341,7 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
         if let peer = peer {
             let previousItem = self.item
             var item = item
-            let eliteAvatar = self.context.account.network.eliteSettings.avatarStyle.applies(to: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil)
+            let eliteAvatar = self.context.account.network.eliteSettings.resolvedAvatarStyle(peerId: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil) != nil
             self.item = item
             
             var overrideImage: AvatarNodeImageOverride?

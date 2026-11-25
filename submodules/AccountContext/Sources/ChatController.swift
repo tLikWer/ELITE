@@ -1371,6 +1371,15 @@ public enum ChatCustomContentsKind: Equatable {
     case businessLinkSetup(link: TelegramBusinessChatLinks.Link)
     case hashTagSearch(publicPosts: Bool)
     case welcomeMessages
+    case automationTemplate
+}
+
+/// The real composer backed by device-only template storage, with no outgoing pending-message entry.
+public protocol ChatLocalTemplateContentsProtocol: ChatCustomContentsProtocol {
+    var title: String { get }
+    var hasPendingMessages: Bool { get }
+    func replaceMessage(id: EngineMessage.Id, message: EnqueueMessage)
+    func reorderMessages(ids: [EngineMessage.Id])
 }
 
 public protocol ChatCustomContentsProtocol: AnyObject {

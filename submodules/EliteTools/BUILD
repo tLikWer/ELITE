@@ -9,6 +9,7 @@ swift_library(
         "//submodules/AccountContext",
         "//submodules/AsyncDisplayKit",
         "//submodules/Display",
+        "//submodules/EliteAutomation",
         "//submodules/ItemListUI",
         "//submodules/PresentationDataUtils",
         "//submodules/AvatarNode",

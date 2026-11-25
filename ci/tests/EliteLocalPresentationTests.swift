@@ -1,0 +1,71 @@
+import Foundation
+
+private func presentationExpect(_ value: @autoclosure () -> Bool, _ message: String) {
+    if !value() { fatalError(message) }
+}
+
+func testEliteLocalPresentation() {
+    let suite = "elite.presentation.tests.\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let first = EliteReadReceiptSettings(accountId: 100, defaults: defaults)
+    let second = EliteReadReceiptSettings(accountId: 200, defaults: defaults)
+    let original = "Anna Ivanova"
+    presentationExpect(first.localDisplayTitle(peerId: 1, original: original) == original, "Missing override preserves original")
+    var value = EliteLocalPresentationOverride()
+    value.alias = "Sister"
+    value.initials = "👩🏽‍💻"
+    value.gradientAnimation = .preset("aurora")
+    first.setLocalPresentationOverride(peerId: 1, value: value)
+    presentationExpect(first.localDisplayTitle(peerId: 1, original: original) == "Sister", "Alias applies locally")
+    presentationExpect(second.localDisplayTitle(peerId: 1, original: original) == original, "Same peer in another account is isolated")
+    presentationExpect(first.localDisplayTitle(peerId: 2, original: original) == original, "Unselected peer preserves original")
+    let relaunched = EliteReadReceiptSettings(accountId: 100, defaults: defaults)
+    presentationExpect(relaunched.localPresentationOverride(peerId: 1) == value, "All fields survive restart")
+    presentationExpect(relaunched.localPresentationPeerIds == [1], "Local list stays account scoped")
+    presentationExpect(relaunched.resolvedAvatarStyle(peerId: 1, hasPhoto: false)?.customText == "👩🏽‍💻", "Initials preserve graphemes")
+    presentationExpect(relaunched.resolvedAvatarStyle(peerId: 2, hasPhoto: false) == nil, "Existing disabled global avatar fallback remains off")
+    presentationExpect(first.localPresentationOverride(peerId: 1)?.displayTitle(original: original, first: "Anna", last: "Ivanova") == "Sister", "No mutation of original names")
+    value.alias = nil; value.firstName = "Anya"
+    presentationExpect(value.displayTitle(original: original, first: "Anna", last: "Ivanova") == "Anya Ivanova", "Partial names inherit original surname")
+    presentationExpect(value.displayTitle(original: original, first: "Anna", last: "Ivanova", lastNameFirst: true) == "Ivanova Anya", "Display ordering is preserved")
+    value.firstName = ""; value.lastName = ""
+    presentationExpect(value.displayTitle(original: original, first: "Anna", last: "Ivanova") == original, "Empty name cannot erase identity")
+    var style = EliteAvatarStyle(); style.enabled = true; style.onlyMissingPhotos = true
+    value.avatarStyle = style
+    presentationExpect(value.resolvedAvatarStyle(fallback: EliteAvatarStyle(), peerId: 1, hasPhoto: true) == nil, "Per-peer missing-photo policy respects original photo")
+    presentationExpect(value.resolvedAvatarStyle(fallback: EliteAvatarStyle(), peerId: 1, hasPhoto: false) != nil, "Empty avatars support per-peer gradients")
+    var gradient = EliteAvatarGradientAnimation(colors: [], duration: .infinity, intensity: .nan)
+    presentationExpect(gradient.resolvedDuration == 8 && gradient.resolvedIntensity == 0.65 && gradient.resolvedColors.count == 2, "Invalid animation values cannot exhaust the renderer")
+    gradient.colors = [0xff123456]
+    presentationExpect(gradient.resolvedColors == [0x123456, 0x123456], "Colors are valid RGB even after malformed imports")
+    first.setLocalPresentationOverride(peerId: -200, value: value)
+    second.setLocalPresentationOverride(peerId: 1, value: value)
+    first.setLocalPresentationOverride(peerId: 1, value: nil)
+    presentationExpect(first.localDisplayTitle(peerId: 1, original: original) == original, "Single reset restores original presentation")
+    first.resetLocalPresentation()
+    presentationExpect(first.localPresentationPeerIds.isEmpty && second.localPresentationPeerIds == [1], "Reset all only affects its account")
+    defaults.set(Data("{\"version\":99}".utf8), forKey: "elite.account.100.presentation.v1.99")
+    presentationExpect(first.localPresentationOverride(peerId: 99) == nil, "Unknown future schema is not interpreted")
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("elite-local-photos-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let photos = EliteReadReceiptSettings(accountId: 300, defaults: defaults, localAvatarDirectory: directory)
+    let otherPhotos = EliteReadReceiptSettings(accountId: 400, defaults: defaults, localAvatarDirectory: directory)
+    let png = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5b8AAAAASUVORK5CYII=")!
+    do {
+        try photos.setLocalAvatarImage(peerId: 1, data: png)
+        try otherPhotos.setLocalAvatarImage(peerId: 1, data: png)
+        let imageId = photos.localPresentationOverride(peerId: 1)!.avatarImageId!
+        let photoURL = photos.localAvatarURL(imageId: imageId)!
+        presentationExpect((try? Data(contentsOf: photoURL)) == png, "Local photo is durable, not a temporary picker URL")
+        let restored = EliteReadReceiptSettings(accountId: 300, defaults: defaults, localAvatarDirectory: directory)
+        presentationExpect(restored.localPresentationOverride(peerId: 1)?.avatarImageId == imageId, "Photo reference survives account recreation")
+        presentationExpect(photos.localAvatarURL(imageId: "../../profile") == nil, "Asset identity cannot traverse directories")
+        presentationExpect(photos.localAvatarURL(imageId: imageId) != otherPhotos.localAvatarURL(imageId: imageId), "Photo directories are account isolated")
+        photos.removeLocalAvatarImage(peerId: 1)
+        presentationExpect(!FileManager.default.fileExists(atPath: photoURL.path), "Photo reset cleans up its durable asset")
+        presentationExpect(otherPhotos.localPresentationOverride(peerId: 1)?.avatarImageId != nil, "Reset never touches another account's photo")
+        do { try photos.setLocalAvatarImage(peerId: 2, data: Data("not an image".utf8)); fatalError("Must reject arbitrary file data") } catch EliteLocalAvatarError.invalidImage {} catch { fatalError("Unexpected image validation error") }
+    } catch { fatalError("Photo persistence failed: \(error)") }
+    print("PASS local presentation inheritance, persistence, resets, account isolation and animation normalization")
+}

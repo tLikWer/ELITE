@@ -30,6 +30,15 @@ are the audit's.
 
 ### Elite integration on Telegram 13.2
 
+Automation sent-message events observe `PendingMessageManager`'s existing confirmed-delivery callbacks.
+`PeerPendingMessageDelivered.localId` preserves the originating pending row identity, including albums;
+the global read-only delivery pipe leaves existing per-peer subscriber order unchanged. The automation
+adapter reads delivered cloud messages in a subsequent Postbox transaction, after the send transaction,
+and propagates durable automation causation to prevent send-trigger cycles. It excludes secret chats,
+scheduled/quick-reply namespaces and expiring content. Local typing observes the existing local activity
+manager's snapshots and expiry; it never changes the network typing policy. General remote edit events
+are not advertised by this adapter and no edit/replay semantics were changed for automation support.
+
 `ReplayContext.eliteArchive` captures the previous versions before message insertion, edits and
 server deletions in `StateReplay+Messages.swift`; `replayFinalState` saves it in the same transaction
 after `finalize`. Reply-queue processing remains on incoming upper-history additions. Forum resolution,
