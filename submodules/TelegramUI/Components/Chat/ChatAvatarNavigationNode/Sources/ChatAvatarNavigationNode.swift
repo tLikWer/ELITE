@@ -138,6 +138,7 @@ public final class ChatAvatarNavigationNode: ASDisplayNode {
         }
         
         self.avatarNode.isHidden = false
+        self.avatarNode.localPresentationSurface = .chatHeader
         self.avatarNode.setPeer(context: context, theme: theme, peer: peer, authorOfMessage: authorOfMessage, overrideImage: overrideImage, emptyColor: emptyColor, clipStyle: clipStyle, synchronousLoad: synchronousLoad, displayDimensions: displayDimensions, storeUnrounded: storeUnrounded)
         
         if let peer, case let .channel(channel) = peer, channel.linkedCommunityId != nil, !"".isEmpty {

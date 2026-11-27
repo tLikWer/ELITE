@@ -5,6 +5,11 @@ message media codings belong to adapters in their existing modules. Do not intro
 interpreter for buttons, personalization or message templates.
 
 - Register implementation and typed metadata together. Unsupported actions must not be advertised.
+- `EATriggerCatalog` localizes and groups only registered triggers. Its copy table is not a capability
+  list: never use it to advertise an event without a real adapter. Keep event scope/availability in
+  its explanatory text. `EAValueSnapshotObserver` suppresses initial loads and background replay.
+- The standalone library hides only button-triggered definitions linked from a button gesture.
+  Independent event workflows and orphaned button definitions must remain discoverable.
 - All stores are account-scoped; never infer an account from the currently selected UI account.
 - Dry runs and unsaved previews must never invoke the host or replace persisted workflows.
 - Persist event receipts, network reservations and effect claims before invoking external actions.

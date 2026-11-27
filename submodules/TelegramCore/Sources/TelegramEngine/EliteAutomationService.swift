@@ -14,6 +14,11 @@ private final class EliteAutomationHost: EAActionHost {
     func values(for context: EAExecutionContext) -> [String: EAValue] {
         return self.service?.liveValues() ?? [:]
     }
+    func didFinish(context: EAExecutionContext, status: EARunStatus) {
+        Queue.mainQueue().async { [weak self] in
+            self?.service?.avatarScopes.finish(runId: context.runId, succeeded: status == .succeeded)
+        }
+    }
     func networkCost(for request: EAActionRequest) -> Int {
         if request.action == "telegram.sendTemplate" {
             guard let service = self.service, let id = request.parameters["templateId"]?.string, let template = try? service.messageTemplates.load(id: id) else { return Int.max }
@@ -55,6 +60,7 @@ public final class EliteAutomationService {
     private var settingsObserver: NSObjectProtocol?
     private var started = false
     private var foreground = false
+    private var accountSelected = false
     private var currentChat: PeerId?
     private var currentChatOwner: String?
     private var previousChat: PeerId?
@@ -65,6 +71,7 @@ public final class EliteAutomationService {
     private var featureSnapshot: [String: EAValue] = [:]
     private var scheduleTimer: SwiftSignalKit.Timer?
     private let anonymousLeases = EASettingLeaseManager<Bool>()
+    let avatarScopes: EliteAutomationAvatarScopes
     private var typingPeers: [PeerActivitySpace: Set<PeerId>] = [:]
     private var expectedEvents: [String: (causation: [String], expires: Date, owner: String, values: [String: EAValue])] = [:]
     private let contextChangesPipe = ValuePipe<Void>()
@@ -73,6 +80,7 @@ public final class EliteAutomationService {
 
     init(engine: TelegramEngine) {
         self.engine = engine
+        self.avatarScopes = EliteAutomationAvatarScopes(settings: engine.account.network.eliteSettings)
         self.registry = EARegistry()
         self.messageTemplates = EliteAutomationMessageTemplateStore(account: engine.account)
         self.lastAnonymous = engine.account.network.eliteSettings.isEnabled
@@ -90,6 +98,8 @@ public final class EliteAutomationService {
     }
 
     deinit {
+        let avatarScopes = self.avatarScopes
+        Queue.mainQueue().justDispatch { avatarScopes.releaseAll() }
         self.subscriptions.dispose()
         self.chatContextSubscription.dispose()
         self.scheduleTimer?.invalidate()
@@ -119,6 +129,7 @@ public final class EliteAutomationService {
         if let previousChat = navigation.previous { values["previousChat"] = .reference(type: .chat, id: String(previousChat.toInt64())) }
         values["account"] = .text(String(self.engine.account.id.int64))
         values["currentUser"] = .reference(type: .user, id: String(self.engine.account.peerId.toInt64()))
+        values["savedMessages"] = .reference(type: .chat, id: String(self.engine.account.peerId.toInt64()))
         values["anonymous"] = .bool(self.engine.account.network.eliteSettings.isEnabled)
         return EAEvent(kind: kind, accountId: String(self.engine.account.id.int64), values: values)
     }
@@ -148,6 +159,12 @@ public final class EliteAutomationService {
         self.dispatch(kind: visible ? "profile.opened" : "profile.closed", values: ["chat": .reference(type: .chat, id: String(peerId.toInt64()))])
     }
 
+    public func setAccountSelected(_ selected: Bool) {
+        assert(Queue.mainQueue().isCurrent())
+        self.accountSelected = selected
+        if !selected { self.avatarScopes.releaseAll() }
+    }
+
     public func setForeground(_ value: Bool) {
         assert(Queue.mainQueue().isCurrent())
         if !self.started {
@@ -159,6 +176,7 @@ public final class EliteAutomationService {
         self.foreground = value
         if !value {
             self.runtime?.cancelAll()
+            self.avatarScopes.releaseAll()
             let settings = self.engine.account.network.eliteSettings
             if let restored = self.anonymousLeases.releaseAll(current: settings.isEnabled) { settings.isEnabled = restored }
         }
@@ -183,6 +201,7 @@ public final class EliteAutomationService {
         let _ = self.navigationSnapshot.swap((self.currentChat, previous))
         if let previous = previous {
             self.releaseAnonymousScope(previous)
+            self.avatarScopes.release(peerId: previous.toInt64())
             self.dispatch(kind: "chat.closed", values: self.currentChatSnapshot.with { $0 })
         }
         self.currentChat = peer.id
@@ -231,11 +250,13 @@ public final class EliteAutomationService {
         let _ = self.currentChatSnapshot.swap([:])
         self.contextChangesPipe.putNext(())
         self.releaseAnonymousScope(peer)
+        self.avatarScopes.release(peerId: peer.toInt64())
         self.dispatch(kind: "chat.closed", values: values)
     }
 
     public func peerValues(_ peer: EnginePeer) -> [String: EAValue] {
         var values: [String: EAValue] = ["chat": .reference(type: .chat, id: String(peer.id.toInt64())), "chatTitle": .text(peer.debugDisplayTitle)]
+        values["hasProfilePhoto"] = .bool(peer.smallProfileImage != nil)
         switch peer {
         case let .user(user):
             values["chatType"] = .text(user.id == self.engine.account.peerId ? "savedMessages" : "private")
@@ -297,6 +318,7 @@ public final class EliteAutomationService {
     private func startObserving() {
         let account = self.engine.account
         self.subscriptions.add(self.startMessageEventAdapters(isForeground: { [weak self] in self?.foreground ?? false }))
+        self.subscriptions.add(self.startProfileEventAdapters(isForeground: { [weak self] in self?.foreground ?? false }))
         self.subscriptions.add((account.stateManager.eliteAutomationMessages |> mapToSignal { messages in
             account.postbox.transaction { transaction in messages.map { message in
                 (message, transaction.isPeerContact(peerId: message.author?.id ?? message.id.peerId))
@@ -311,9 +333,13 @@ public final class EliteAutomationService {
                 event.id = "received:\(message.id.peerId.toInt64()):\(message.id.namespace):\(message.id.id)"
                 event.date = Date(timeIntervalSince1970: Double(message.timestamp))
                 self.runtime?.dispatch(event: event)
-                if let type = event.values["messageType"]?.string, type != "text" {
+                if let type = event.values["messageType"]?.string {
                     var mediaEvent = event; mediaEvent.id += ":media"; mediaEvent.kind = "message." + type
                     self.runtime?.dispatch(event: mediaEvent)
+                    if let mediaType = event.values["mediaType"]?.string, mediaType != type {
+                        var subtypeEvent = event; subtypeEvent.id += ":mediaType"; subtypeEvent.kind = "message." + mediaType
+                        self.runtime?.dispatch(event: subtypeEvent)
+                    }
                 }
                 if event.values["isReply"]?.bool == true {
                     var replyEvent = event; replyEvent.id += ":reply"; replyEvent.kind = "message.replyReceived"
@@ -322,6 +348,10 @@ public final class EliteAutomationService {
                 if event.values["hasMention"]?.bool == true {
                     var mentionEvent = event; mentionEvent.id += ":mention"; mentionEvent.kind = "message.mentioned"
                     self.runtime?.dispatch(event: mentionEvent)
+                }
+                if event.values["hasLink"]?.bool == true {
+                    var linkEvent = event; linkEvent.id += ":link"; linkEvent.kind = "message.link"
+                    self.runtime?.dispatch(event: linkEvent)
                 }
             }
         }))
@@ -347,9 +377,11 @@ public final class EliteAutomationService {
                 if case let .messageId(id) = id, id.namespace == Namespaces.Message.Cloud { self.dispatch(kind: "message.deleted", values: self.messageIdValues(id)) }
             }
         }))
+        var connectionObserver = EAValueSnapshotObserver()
         self.subscriptions.add((account.network.connectionStatus |> deliverOnMainQueue).start(next: { [weak self] status in
             let value: String
             switch status { case .waitingForNetwork: value = "offline"; case .connecting: value = "connecting"; case .updating: value = "updating"; case .online: value = "online" }
+            guard connectionObserver.update(["connection": .text(value)], isForeground: true) != nil else { return }
             self?.dispatch(kind: "connection.changed", values: ["connection": .text(value)])
         }))
         self.subscriptions.add((account.allPeerInputActivities() |> deliverOnMainQueue).start(next: { [weak self] spaces in
@@ -412,9 +444,7 @@ public final class EliteAutomationService {
     }
 
     func canCaptureMessage(_ message: Message) -> Bool {
-        return message.id.namespace == Namespaces.Message.Cloud
-            && !message.media.contains(where: { $0 is TelegramMediaAction })
-            && !message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute })
+        return eliteOrdinaryLocalMessage(message)
     }
 
     func messageValues(_ message: Message) -> [String: EAValue] {
@@ -425,15 +455,24 @@ public final class EliteAutomationService {
         values["hasMedia"] = .bool(!message.media.isEmpty)
         values["textLength"] = .number(Double(message.text.count))
         values["hasLink"] = .bool(!EliteContentTools.links(in: message.text).isEmpty)
-        var kind = "text"
+        var kind = message.media.isEmpty ? "text" : "other"
         for media in message.media {
+            if media is TelegramMediaWebpage, kind == "other" { kind = "text" }
             if media is TelegramMediaImage { kind = "photo" }
+            if media is TelegramMediaContact { kind = "contact" }
+            if media is TelegramMediaMap { kind = "location" }
+            if media is TelegramMediaPoll { kind = "poll" }
+            if media is TelegramMediaDice { kind = "dice" }
+            if media is TelegramMediaGame { kind = "game" }
             if let file = media as? TelegramMediaFile {
-                kind = file.isSticker ? "sticker" : file.isAnimated ? "gif" : file.isInstantVideo ? "videoMessage" : file.isVoice ? "voice" : file.isVideo ? "video" : "file"
+                kind = file.isSticker ? "sticker" : file.isAnimated ? "gif" : file.isInstantVideo ? "videoMessage" : file.isVoice ? "voice" : file.isVideo ? "video" : file.mimeType.lowercased().hasPrefix("audio/") ? "audio" : "file"
                 if let size = file.size { values["fileSize"] = .number(Double(size)) }
             }
         }
-        values["messageType"] = .text(kind)
+        // Existing file conditions/triggers continue to include audio documents.
+        values["messageType"] = .text(kind == "audio" ? "file" : kind)
+        values["mediaType"] = .text(kind)
+        values.merge(self.automationMediaValues(message), uniquingKeysWith: { _, rhs in rhs })
         values["isReply"] = .bool(message.attributes.contains { $0 is ReplyMessageAttribute })
         values["hasMention"] = .bool(message.attributes.contains { $0 is ConsumablePersonalMentionMessageAttribute })
         if let author = message.author {
@@ -459,7 +498,7 @@ public final class EliteAutomationService {
         let cancelled = Atomic(value: false)
         Queue.mainQueue().async { [weak self] in
             guard let self = self, !cancelled.with({ $0 }) else { return }
-            let localBackgroundActions: Set<String> = ["anonymous.get", "anonymous.set", "anonymous.toggle", "anonymous.release", "elite.setting.get", "elite.setting.set", "presentation.set", "presentation.get", "presentation.reset", "text.cleanLinks"]
+            let localBackgroundActions: Set<String> = ["anonymous.get", "anonymous.set", "anonymous.toggle", "anonymous.release", "elite.setting.get", "elite.setting.set", "presentation.set", "presentation.get", "presentation.reset", "text.cleanLinks", "telegram.emojiStatus.get"]
             guard self.foreground || localBackgroundActions.contains(request.action) else { completion(.failure(EliteAutomationAdapterError("Open Elite to run this action"))); return }
             self.perform(request, disposable: disposable, completion: completion)
         }
@@ -628,6 +667,9 @@ public final class EliteAutomationService {
                 completion(.success(.bool(true)))
             case "text.cleanLinks": completion(.success(.text(EliteContentTools.cleanLinks(in: p["text"]?.string ?? ""))))
             default:
+                if try self.performAvatarScopeAction(request, canApply: { [weak self] peer in self?.foreground == true && self?.accountSelected == true && self?.currentChat == peer }, disposable: disposable, completion: completion) { return }
+                if try self.performDataAction(request, disposable: disposable, completion: completion) { return }
+                if try self.performEmojiStatusAction(request, disposable: disposable, completion: completion) { return }
                 if try self.performAdditionalTelegramAction(request, disposable: disposable, completion: completion) { return }
                 guard let handler = self.uiAction else { throw EliteAutomationAdapterError("This action requires the application interface") }
                 let token = handler(request, completion)

@@ -5,6 +5,7 @@ extension EliteAutomationService {
     func registerComponents() {
         let triggers: [(String, String, String)] = [
             ("message.received", "Message received", "Messages"),
+            ("message.sent", "My message is sent from this device", "Messages"),
             ("message.deleted", "Message deleted (known chat)", "Messages"),
             ("message.read", "Incoming message read", "Messages"),
             ("reaction.received", "Reaction received", "Messages"),
@@ -15,6 +16,12 @@ extension EliteAutomationService {
             ("chat.presenceChanged", "Open Chat User's Status Changes", "Chats"),
             ("profile.opened", "I open a profile", "Chats"), ("profile.closed", "I close a profile", "Chats"),
             ("chat.typingStarted", "Someone starts typing", "Chats"), ("chat.typingStopped", "Typing ends or expires", "Chats"),
+            ("typing.local.started", "I start typing", "Chats"), ("typing.local.stopped", "I stop typing", "Chats"),
+            ("account.profileChanged", "My profile changes", "My Profile"),
+            ("account.nameChanged", "My name changes", "My Profile"),
+            ("account.usernameChanged", "My username changes", "My Profile"),
+            ("account.photoChanged", "My profile photo changes", "My Profile"),
+            ("account.premiumChanged", "My Premium status changes", "My Profile"),
             ("call.incoming", "Incoming Call", "Calls"), ("call.outgoing", "Outgoing Call", "Calls"),
             ("call.connected", "Conversation Starts", "Calls"), ("call.ended", "Call Ends", "Calls"), ("call.missed", "Missed Incoming Call", "Calls"),
             ("account.switched", "Account Becomes Selected", "App"),
@@ -24,7 +31,7 @@ extension EliteAutomationService {
             ("theme.changed", "Theme changes", "App")
         ]
         for (id, title, category) in triggers { self.registry.register(.init(id: id, title: title, category: category, kind: .trigger)) }
-        for (type, title) in [("photo", "Photo Received"), ("video", "Video Received"), ("sticker", "Sticker Received"), ("gif", "GIF Received"), ("voice", "Voice Message Received"), ("videoMessage", "Video Message Received"), ("file", "File Received"), ("replyReceived", "Reply Received"), ("mentioned", "I Am Mentioned")] {
+        for (type, title) in [("text", "Text Message Received"), ("photo", "Photo Received"), ("video", "Video Received"), ("sticker", "Sticker Received"), ("gif", "GIF Received"), ("voice", "Voice Message Received"), ("videoMessage", "Video Message Received"), ("audio", "Audio File Received"), ("file", "File Received"), ("contact", "Contact Received"), ("location", "Location Received"), ("poll", "Poll Received"), ("dice", "Game Emoji Received"), ("game", "Game Received"), ("other", "Other Attachment Received"), ("link", "Message with a Link Received"), ("replyReceived", "Reply Received"), ("mentioned", "I Am Mentioned")] {
             self.registry.register(.init(id: "message." + type, title: title, category: "Messages", kind: .trigger))
         }
         // Scheduled work is evaluated only while the containing app has execution time.
@@ -36,15 +43,19 @@ extension EliteAutomationService {
             ("presence", "Available User Status", .text), ("presenceUntil", "Online Until or Last Seen", .date),
             ("chatTitle", "Chat Name", .text), ("sender", "Message Sender", .user), ("user", "Chat User", .user),
             ("firstName", "First Name", .text), ("lastName", "Last Name", .text), ("username", "Username", .text),
-            ("originalName", "Original Name", .text), ("localName", "Local Name", .text), ("isBot", "Is a Bot", .boolean),
+            ("originalName", "Original Name", .text), ("localName", "Display Name", .text), ("isBot", "Is a Bot", .boolean),
+            ("hasProfilePhoto", "Chat Has a Profile Photo", .boolean),
             ("senderFirstName", "Sender First Name", .text), ("senderLastName", "Sender Last Name", .text),
             ("senderUsername", "Sender Username", .text), ("text", "Message Text", .text), ("caption", "Caption", .text),
             ("senderIsBot", "Sender Is a Bot", .boolean),
             ("message", "Event Message", .message), ("messageId", "Message Number", .number),
             ("messageType", "Message Type", .text), ("hasMedia", "Has Media", .boolean), ("hasLink", "Has a Link", .boolean),
+            ("mediaType", "Specific Message or Media Type", .text),
             ("hasMention", "Mentions Me", .boolean),
             ("textLength", "Text Length", .number), ("fileSize", "File Size", .number), ("isReply", "Is a Reply", .boolean),
             ("account", "Current Account", .text), ("currentUser", "My Profile", .user), ("buttonId", "Pressed Button", .text),
+            ("profile", "My Updated Profile", .object), ("previousProfile", "My Previous Profile", .object),
+            ("changedProfileFields", "Changed Profile Fields", .list),
             ("variable.name", "Changed Variable Name", .text), ("variable.value", "Changed Variable Value", .any),
             ("isContact", "Sender Is a Contact", .boolean), ("darkMode", "Dark Appearance", .boolean)
         ]
@@ -87,10 +98,10 @@ extension EliteAutomationService {
         action("telegram.deleteOwn", "Delete My Message for Everyone", "Telegram", [message], .text, "telegram.write")
         action("telegram.react", "Set Reaction", "Telegram", [message, .init(id: "emoji", title: "Reaction (Empty to Remove)", types: [.text], defaultValue: .text("👍"))], .text, "telegram.write")
         action("telegram.pin", "Set Chat Pinned", "Telegram", [chat, .init(id: "pinned", title: "Pinned", types: [.boolean], defaultValue: .bool(true))], .boolean, "telegram.write")
-        action("presentation.set", "Customize Chat on This Device", "Local Customization", [chat, .init(id: "alias", title: "Local Name", types: [.text], required: false), .init(id: "firstName", title: "First Name", types: [.text], required: false), .init(id: "lastName", title: "Last Name", types: [.text], required: false), .init(id: "initials", title: "Initials", types: [.text], required: false), .init(id: "gradient", title: "Avatar Gradient", types: [.text], required: false)], .boolean, "local.presentation")
-        action("presentation.reset", "Restore Original Chat Appearance", "Local Customization", [chat], .boolean, "local.presentation")
-        action("presentation.get", "Get Local Chat Appearance", "Local Customization", [chat], .object)
-        action("presentation.copy", "Copy Local Appearance Between Chats", "Local Customization", [chat, .init(id: "sourceChat", title: "Copy From", types: [.chat])], .boolean, "local.presentation")
+        action("presentation.set", "Customize Avatar and Name", "Avatars", [chat, .init(id: "alias", title: "Display Name", types: [.text], required: false), .init(id: "firstName", title: "First Name", types: [.text], required: false), .init(id: "lastName", title: "Last Name", types: [.text], required: false), .init(id: "initials", title: "Initials", types: [.text], required: false), .init(id: "gradient", title: "Avatar Gradient", types: [.text], required: false)], .boolean, "local.presentation")
+        action("presentation.reset", "Restore Original Appearance", "Avatars", [chat], .boolean, "local.presentation")
+        action("presentation.get", "Get Custom Name and Initials", "Avatars", [chat], .object)
+        action("presentation.copy", "Copy Avatar and Name", "Avatars", [chat, .init(id: "sourceChat", title: "Copy From", types: [.chat])], .boolean, "local.presentation")
         if var descriptor = self.registry.descriptor(id: "presentation.set") {
             descriptor.parameters.append(contentsOf: [
                 .init(id: "avatarColor", title: "Avatar Color", types: [.color], required: false),
@@ -109,6 +120,9 @@ extension EliteAutomationService {
         action("local.confirm", "Ask for Confirmation", "Device", [.init(id: "text", title: "Question", types: [.text])], .boolean, nil, interaction: true)
         action("ui.openChat", "Open Chat", "Interface", [chat], .boolean, "local.navigation")
         action("ui.openProfile", "Open Profile", "Interface", [chat], .boolean, "local.navigation")
+        self.registerDataComponents()
+        self.registerEmojiStatusComponents()
+        self.registerAvatarScopeComponents()
         for id in ["anonymous.get", "anonymous.set", "anonymous.toggle", "anonymous.release", "elite.setting.get", "elite.setting.set", "presentation.set", "presentation.get", "presentation.reset", "text.cleanLinks"] {
             if var descriptor = self.registry.descriptor(id: id) {
                 descriptor.availability = [.foreground, .backgroundWhenAllowed]

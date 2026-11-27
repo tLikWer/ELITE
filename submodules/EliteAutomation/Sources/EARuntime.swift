@@ -12,10 +12,14 @@ public protocol EAActionHost: AnyObject {
     /// Fresh local feature states, read immediately before conditions and actions.
     func values(for context: EAExecutionContext) -> [String: EAValue]
     func networkCost(for request: EAActionRequest) -> Int
+    /// Exactly once for a real run, before its completion. Release temporary effects on failure
+    /// or cancellation. Called on the executor queue; adapters marshal to their owning queue.
+    func didFinish(context: EAExecutionContext, status: EARunStatus)
 }
 public extension EAActionHost {
     func values(for context: EAExecutionContext) -> [String: EAValue] { [:] }
     func networkCost(for request: EAActionRequest) -> Int { 1 }
+    func didFinish(context: EAExecutionContext, status: EARunStatus) {}
 }
 public struct EAExecutionLimits {
     public var steps: Int
@@ -300,6 +304,7 @@ public final class EARuntime {
         if !run.context.dryRun {
             do { try self.store.update { state in if let index = state.history.firstIndex(where: { $0.id == run.record.id }) { state.history[index] = run.record } else { state.history.append(run.record) }; if state.history.count > 500 { state.history.removeFirst(state.history.count - 500) } } }
             catch { run.record.status = .failed; run.record.error = "Could not save execution history: \(error.localizedDescription)" }
+            self.host?.didFinish(context: run.context, status: run.record.status)
         }
         if self.active === run { self.active = nil }
         run.completion(run.record)

@@ -9,11 +9,11 @@ import SwiftSignalKit
 import AvatarNode
 import WallpaperGalleryScreen
 
-final class EliteAvatarController: EliteListController {
+final class EliteAvatarStyleController: EliteListController {
     private var style: EliteAvatarStyle { self.context.account.network.eliteSettings.avatarStyle }
     private let textModes = ["firstLetter", "initials", "full", "first", "last", "custom", "none"]
     private var textTitles: [String] { [self.l("Первая буква", "First letter"), self.l("Инициалы", "Initials"), self.l("Полное имя", "Full name"), self.l("Имя", "First name"), self.l("Фамилия", "Last name"), self.l("Свой текст или символ", "Custom text or symbol"), self.l("Без текста", "No text")] }
-    init(context: AccountContext) { super.init(context: context, title: eliteText(context, "Аватарки на этом устройстве", "Avatars on this device")) }
+    init(context: AccountContext) { super.init(context: context, title: eliteText(context, "Общий стиль", "Default Style")) }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private func update(_ change: (inout EliteAvatarStyle) -> Void) {
         var value = self.style; change(&value)

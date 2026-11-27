@@ -1,5 +1,10 @@
 import Foundation
 
+public enum EliteAvatarPresentationSurface: Equatable {
+    case standard
+    case chatHeader
+}
+
 /// Device-only presentation. This value is never applied to a Peer or serialized to Telegram.
 /// A missing field inherits Telegram's original value (or the existing global Elite avatar style).
 public struct EliteLocalPresentationOverride: Codable, Equatable {
@@ -47,6 +52,18 @@ public struct EliteLocalPresentationOverride: Codable, Equatable {
             style.gradient = true
         }
         return style
+    }
+
+    /// Builds a rendering value without changing the stored profile. Existing photographs always win.
+    public func applyingChatHeaderGradient(_ gradient: EliteAvatarGradientAnimation, fallback: EliteAvatarStyle, hasPhoto: Bool) -> EliteLocalPresentationOverride {
+        guard !hasPhoto, self.avatarImageId == nil else { return self }
+        var result = self
+        var style = result.avatarStyle ?? fallback
+        style.enabled = true
+        style.onlyMissingPhotos = true
+        result.avatarStyle = style
+        result.gradientAnimation = gradient
+        return result
     }
 }
 

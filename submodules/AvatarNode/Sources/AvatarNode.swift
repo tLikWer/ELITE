@@ -576,6 +576,8 @@ public final class AvatarNode: ASDisplayNode {
     private var eliteGradientView: EliteAvatarGradientView?
     private var eliteHierarchyVisible = false
     private var eliteAnimationVisible = true
+    /// Only the open chat header opts in. Lists, profiles and other avatar consumers stay unchanged.
+    public var localPresentationSurface: EliteAvatarPresentationSurface = .standard
 
     /// List owners know viewport visibility even while preloaded nodes remain in the hierarchy.
     public func setLocalAnimationVisible(_ visible: Bool) {
@@ -595,7 +597,7 @@ public final class AvatarNode: ASDisplayNode {
                 DispatchQueue.main.async { [weak self] in self?.eliteRefresh?() }
             }
         }
-        guard overrideImage == nil, let peer, let style = settings.resolvedAvatarStyle(peerId: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil) else {
+        guard overrideImage == nil, let peer, let style = settings.resolvedAvatarStyle(peerId: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil, surface: self.localPresentationSurface) else {
             self.eliteImageNode?.isHidden = true
             self.eliteGradientView?.hierarchyVisible = false
             self.eliteGradientView?.isHidden = true
@@ -614,7 +616,7 @@ public final class AvatarNode: ASDisplayNode {
         var first = peer.debugDisplayTitle
         var last = ""
         if case let .user(user) = peer { first = user.firstName ?? ""; last = user.lastName ?? "" }
-        let presentation = settings.localPresentationOverride(peerId: peer.id.toInt64())
+        let presentation = settings.avatarPresentationOverride(peerId: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil, surface: self.localPresentationSurface)
         first = presentation?.firstName ?? first
         last = presentation?.lastName ?? last
         let title = settings.localDisplayTitle(peerId: peer.id.toInt64(), original: peer.debugDisplayTitle, first: first, last: last)

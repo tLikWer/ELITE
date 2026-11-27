@@ -139,6 +139,11 @@ public final class EARegistry {
         add("date.format", "Format Date", .text, [.init(id: "format", title: "Format", types: [.text], defaultValue: .text("HH:mm"))]) { value, args in guard case let .date(timestamp) = value, timestamp.isFinite else { throw EAError.invalid("Choose a date") }; let formatter = DateFormatter(); formatter.dateFormat = args.first?.string ?? "HH:mm"; return .text(formatter.string(from: Date(timeIntervalSince1970: timestamp))) }
         add("date.weekday", "Day of Week (Sunday = 1)", .number) { value, _ in guard case let .date(timestamp) = value, timestamp.isFinite else { throw EAError.invalid("Choose a date") }; return .number(Double(Calendar.current.component(.weekday, from: Date(timeIntervalSince1970: timestamp)))) }
         add("date.hour", "Hour of Day (0–23)", .number) { value, _ in guard case let .date(timestamp) = value, timestamp.isFinite else { throw EAError.invalid("Choose a date") }; return .number(Double(Calendar.current.component(.hour, from: Date(timeIntervalSince1970: timestamp)))) }
+        add("date.minuteOfDay", "Time of Day in Minutes", .number) { value, _ in
+            guard case let .date(timestamp) = value, timestamp.isFinite else { throw EAError.invalid("Choose a date") }
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: timestamp))
+            return .number(Double((parts.hour ?? 0) * 60 + (parts.minute ?? 0)))
+        }
         add("value.text", "Convert to Text", .text) { value, _ in guard let result = value.string else { throw EAError.invalid("This value cannot be converted to text") }; return .text(result) }
         add("value.number", "Convert to Number", .number) { value, _ in guard let text = value.string, let result = Double(text), result.isFinite else { throw EAError.invalid("This value is not a number") }; return .number(result) }
         add("value.boolean", "Convert to Boolean", .boolean) { value, _ in

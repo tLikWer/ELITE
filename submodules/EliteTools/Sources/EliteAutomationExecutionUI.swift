@@ -10,9 +10,9 @@ import EliteAutomation
 
 func eaPermissionTitle(_ permission: String, context: AccountContext) -> String {
     switch permission {
-    case "telegram.write": return eliteText(context, "Отправка сообщений и изменения в Telegram", "Send messages and make changes in Telegram")
+    case "telegram.write": return eliteText(context, "Отправка сообщений, изменения чатов и своего профиля в Telegram", "Send messages and change chats and your Telegram profile")
     case "local.settings": return eliteText(context, "Изменение настроек Elite на устройстве", "Change Elite settings on this device")
-    case "local.presentation": return eliteText(context, "Локальное оформление профилей", "Customize profiles on this device")
+    case "local.presentation": return eliteText(context, "Изменение оформления профилей только для вас", "Customize how profiles appear to you")
     case "local.clipboard": return eliteText(context, "Копирование в буфер обмена", "Copy to clipboard")
     case "local.navigation": return eliteText(context, "Открытие чатов и профилей", "Open chats and profiles")
     default: return permission.replacingOccurrences(of: ".", with: " ").capitalized

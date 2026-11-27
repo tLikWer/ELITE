@@ -69,6 +69,7 @@ final class EliteAutomationApplicationBridge {
             guard let self = self else { return }
             let previous = self.primaryAccount
             self.primaryAccount = value.primary?.int64
+            self.context?.engine.automations.setAccountSelected(self.primaryAccount != nil && self.primaryAccount == self.context?.account.id.int64)
             if let previous = previous, previous != self.primaryAccount, self.primaryAccount == self.context?.account.id.int64 {
                 self.context?.engine.automations.dispatch(kind: "account.switched", values: ["previousAccount": .text(String(previous))])
             }

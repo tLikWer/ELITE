@@ -13,17 +13,72 @@ func eaVariableExpression(_ id: String) -> EAExpression {
     return .event(id)
 }
 
+func eaEditorComponentTitle(_ descriptor: EAComponentDescriptor, context: AccountContext) -> String {
+    switch descriptor.id {
+    case "anonymous", "elite.anonymous": return eliteText(context, "Не отправлять прочтения", "DONT SEND READ RECEIPTS")
+    case "anonymous.get": return eliteText(context, "Проверить: не отправлять прочтения", "Get DONT SEND READ RECEIPTS")
+    case "anonymous.set": return eliteText(context, "Изменить: не отправлять прочтения", "Set DONT SEND READ RECEIPTS")
+    case "anonymous.toggle": return eliteText(context, "Переключить: не отправлять прочтения", "Toggle DONT SEND READ RECEIPTS")
+    case "anonymous.scope": return eliteText(context, "Не отправлять прочтения до выхода из чата", "DONT SEND READ RECEIPTS Until Leaving Chat")
+    case "anonymous.release": return eliteText(context, "Восстановить отправку прочтений для чата", "Restore Read Receipts Setting for Chat")
+    case "telegram.latestMessage": return eliteText(context, "Получить последнее сообщение из чата", "Get Latest Message from Chat")
+    case "telegram.getMedia": return eliteText(context, "Получить медиа сообщения", "Get Media from Message")
+    case "telegram.sendMedia": return eliteText(context, "Отправить медиа", "Send Media")
+    case "telegram.forward": return eliteText(context, "Переслать сообщение", "Forward Message")
+    case "presentation.scopeGradient": return eliteText(context, "Градиент аватарки, пока открыт чат", "Avatar Gradient While Chat Is Open")
+    case "presentation.releaseGradient": return eliteText(context, "Восстановить аватарку открытого чата", "Restore Chat Header Avatar")
+    case "telegram.emojiStatus.set": return eliteText(context, "Установить эмодзи-статус", "Set Emoji Status")
+    case "telegram.emojiStatus.get": return eliteText(context, "Получить эмодзи-статус", "Get Emoji Status")
+    case "telegram.emojiStatus.clear": return eliteText(context, "Убрать эмодзи-статус", "Clear Emoji Status")
+    case "savedMessages": return eliteText(context, "Избранное", "Saved Messages")
+    case "profilePhoto": return eliteText(context, "Новое фото моего профиля", "New Profile Photo")
+    case "messageMedia": return eliteText(context, "Медиа сообщения", "Message Media")
+    case "hasProfilePhoto": return eliteText(context, "У собеседника есть фото", "Chat Has a Profile Photo")
+    case "date.minuteOfDay": return eliteText(context, "Время суток", "Time of Day")
+    default: return descriptor.title
+    }
+}
+
+func eaEditorTypeTitle(_ type: EAValueType, context: AccountContext) -> String {
+    switch type {
+    case .chat: return eliteText(context, "Чат", "Chat")
+    case .user: return eliteText(context, "Пользователь", "Person")
+    case .message: return eliteText(context, "Сообщение", "Message")
+    case .media: return eliteText(context, "Медиа", "Media")
+    case .emoji: return eliteText(context, "Эмодзи", "Emoji")
+    case .text: return eliteText(context, "Текст", "Text")
+    case .number, .duration: return eliteText(context, "Число", "Number")
+    case .date, .time: return eliteText(context, "Время", "Time")
+    case .boolean: return eliteText(context, "Да или нет", "Yes or No")
+    case .any: return eliteText(context, "Значение", "Value")
+    default: return type.rawValue.capitalized
+    }
+}
+
 final class EliteAutomationExpressionController: EliteListController {
     private let session: EliteAutomationEditorSession
     private var value: EAExpression
     private let types: [EAValueType]
     private let literalOnly: Bool
+    private let beforeBlockId: String?
+    private let peerRequest = MetaDisposable()
     private let updated: (EAExpression) -> Void
-    init(context: AccountContext, session: EliteAutomationEditorSession, title: String, value: EAExpression, types: [EAValueType], literalOnly: Bool = false, updated: @escaping (EAExpression) -> Void) {
-        self.session = session; self.value = value; self.types = types; self.literalOnly = literalOnly; self.updated = updated
+    init(context: AccountContext, session: EliteAutomationEditorSession, title: String, value: EAExpression, types: [EAValueType], literalOnly: Bool = false, beforeBlockId: String? = nil, updated: @escaping (EAExpression) -> Void) {
+        self.session = session; self.value = value; self.types = types; self.literalOnly = literalOnly; self.beforeBlockId = beforeBlockId; self.updated = updated
         super.init(context: context, title: title)
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    deinit { self.peerRequest.dispose() }
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        if case let .literal(.reference(type, id)) = self.value, (type == .chat || type == .user), let peerId = Int64(id) {
+            self.peerRequest.set((self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: EnginePeer.Id(peerId))) |> deliverOnMainQueue).start(next: { [weak self] peer in
+                guard let self, let peer else { return }
+                self.session.peerTitles[id] = peer.debugDisplayTitle
+                self.reloadEntries()
+            }))
+        }
+    }
     private func set(_ value: EAExpression) { self.value = value; self.updated(value); self.reloadEntries() }
     private func accepts(_ type: EAValueType) -> Bool { self.types.contains(.any) || self.types.contains(type) }
     override func sections() -> [[EliteRow]] {
@@ -35,7 +90,7 @@ final class EliteAutomationExpressionController: EliteListController {
                     let text: String
                     if case let .literal(.text(value)) = self.value { text = value } else { text = "" }
                     eliteAutomationEditText(self, context: self.context, title: self.l("Текст", "Text"), value: text) { [weak self] in self?.set(.literal(.text($0))) }
-                } else { self.push(EliteAutomationTextController(context: self.context, session: self.session, expression: self.value) { [weak self] value in self?.set(value) }) }
+                } else { self.push(EliteAutomationTextController(context: self.context, session: self.session, expression: self.value, beforeBlockId: self.beforeBlockId) { [weak self] value in self?.set(value) }) }
             }))
         }
         if self.accepts(.number) || self.accepts(.duration) {
@@ -60,9 +115,16 @@ final class EliteAutomationExpressionController: EliteListController {
             }))
         }
         if self.accepts(.chat) || self.accepts(.user) {
+            if !self.literalOnly && self.accepts(.chat) {
+                rows.append(.action(self.l("Избранное", "Saved Messages"), "", { [weak self] in self?.set(.event("savedMessages")) }))
+                rows.append(.action(self.l("Текущий чат", "Current Chat"), self.l("Чат, в котором произошло событие или нажата кнопка", "The chat where the event or button press happened"), { [weak self] in self?.set(.event("chat")) }))
+            }
+            if !self.literalOnly && self.accepts(.user) {
+                rows.append(.action(self.l("Отправитель сообщения", "Message Sender"), "", { [weak self] in self?.set(.event("sender")) }))
+            }
             rows.append(.action(self.l("Выбрать чат или человека", "Select a Chat or Person"), "", { [weak self] in
                 guard let self else { return }
-                eliteAutomationSelectPeer(self, context: self.context) { [weak self] peer in guard let self else { return }; self.set(.literal(.reference(type: self.types == [.user] ? .user : .chat, id: String(peer.id.toInt64())))) }
+                eliteAutomationSelectPeer(self, context: self.context) { [weak self] peer in guard let self else { return }; let id = String(peer.id.toInt64()); self.session.peerTitles[id] = peer.debugDisplayTitle; self.set(.literal(.reference(type: self.types == [.user] ? .user : .chat, id: id))) }
             }))
         }
         if self.accepts(.color) { rows.append(.action(self.l("Цвет", "Color"), "", { [weak self] in guard let self else { return }; self.push(EliteAutomationColorController(context: self.context, color: 0x2481cc) { [weak self] in self?.set(.literal(.reference(type: .color, id: eaColorText($0)))) }) })) }
@@ -73,14 +135,26 @@ final class EliteAutomationExpressionController: EliteListController {
             if case let .literal(.list(current)) = self.value { values = current } else { values = [] }
             self.push(EliteAutomationValueListController(context: self.context, session: self.session, values: values) { [weak self] in self?.set(.literal(.list($0))) })
         })) }
-        var result: [[EliteRow]] = [[.info(eaExpressionTitle(self.value, registry: self.session.registry)), .info(self.preview())], rows]
+        var result: [[EliteRow]] = [[.info(eaParameterTitle("", expression: self.value, session: self.session)), .info(self.preview())], rows]
+        if !self.literalOnly && !self.types.contains(.any) && self.types.contains(where: { [.media, .message].contains($0) }) {
+            let sources = self.session.registry.components(kind: .variable).filter { self.types.contains($0.output) }
+            if !sources.isEmpty { result.append([.header(self.l("Из события", "From the Event"))] + sources.map { descriptor in
+                .action(eaEditorComponentTitle(descriptor, context: self.context), "", { [weak self] in self?.set(eaVariableExpression(descriptor.id)) })
+            }) }
+        }
+        if !self.literalOnly {
+            let sources = eaEditorResultSources(blocks: self.session.document.blocks, before: self.beforeBlockId).filter { eaEditorAccepts(eaExpressionType(.result($0.id), session: self.session), types: self.types) }
+            if !sources.isEmpty { result.append([.header(self.l("Результаты предыдущих действий", "Previous Action Results"))] + sources.map { block in
+                .action(eaBlockTitle(block, context: self.context, registry: self.session.registry), "", { [weak self] in self?.set(.result(block.id)) })
+            }) }
+        }
         if !self.literalOnly { result.append([
-            .action(self.l("Magic Variable", "Magic Variable"), "", { [weak self] in guard let self else { return }; self.push(EliteAutomationVariablePicker(context: self.context, session: self.session, types: self.types) { [weak self] in self?.set($0) }) }),
+            .action(self.l("Magic Variable", "Magic Variable"), "", { [weak self] in guard let self else { return }; self.push(EliteAutomationVariablePicker(context: self.context, session: self.session, types: self.types, beforeBlockId: self.beforeBlockId) { [weak self] in self?.set($0) }) }),
             .action(self.l("Преобразовать значение", "Transform Value"), "", { [weak self] in self?.addTransformation() })]) }
         if case let .transform(input, id, arguments) = self.value, let descriptor = self.session.registry.descriptor(id: id) {
             result.append([.header(descriptor.title), .action(self.l("Исходное значение", "Input Value"), eaExpressionTitle(input, registry: self.session.registry), { [weak self] in
                 guard let self else { return }
-                self.push(EliteAutomationExpressionController(context: self.context, session: self.session, title: self.l("Исходное значение", "Input Value"), value: input, types: [.any]) { [weak self] value in self?.set(.transform(value, id, arguments)) })
+                self.push(EliteAutomationExpressionController(context: self.context, session: self.session, title: self.l("Исходное значение", "Input Value"), value: input, types: descriptor.inputTypes, beforeBlockId: self.beforeBlockId) { [weak self] value in self?.set(.transform(value, id, arguments)) })
             })] + descriptor.parameters.enumerated().map { index, parameter in
                 .action(parameter.title, index < arguments.count ? eaExpressionTitle(arguments[index], registry: self.session.registry) : eaValueTitle(parameter.defaultValue), { [weak self] in
                     guard let self else { return }
@@ -90,14 +164,14 @@ final class EliteAutomationExpressionController: EliteListController {
                         self.choices(self.l("Прибавить время", "Add Time"), labels: [self.l("1 минута", "1 Minute"), self.l("15 минут", "15 Minutes"), self.l("1 час", "1 Hour"), self.l("2 часа", "2 Hours"), self.l("1 день", "1 Day"), self.l("Другое значение", "Custom Value")]) { [weak self] choice in
                             guard let self else { return }
                             if choice < 5 { update(.literal(.number([60, 900, 3600, 7200, 86400][choice]))) }
-                            else { self.push(EliteAutomationExpressionController(context: self.context, session: self.session, title: parameter.title, value: value, types: parameter.types, updated: update)) }
+                            else { self.push(EliteAutomationExpressionController(context: self.context, session: self.session, title: parameter.title, value: value, types: parameter.types, beforeBlockId: self.beforeBlockId, updated: update)) }
                         }
                     } else if id == "list.filter" && parameter.id == "operation" {
                         self.choices(self.l("Сравнение", "Comparison"), labels: [self.l("Равно", "Equals"), self.l("Не равно", "Does Not Equal"), self.l("Содержит", "Contains"), self.l("Не содержит", "Does Not Contain")]) { update(.literal(.text(["equal", "notEqual", "contains", "notContains"][$0]))) }
                     } else if id == "date.format" {
                         let formats = ["HH:mm", "HH:mm:ss", "dd.MM.yyyy", "EEEE", "d MMMM", "yyyy-MM-dd HH:mm"]
                         self.choices(self.l("Формат", "Format"), labels: formats.map { let formatter = DateFormatter(); formatter.dateFormat = $0; return formatter.string(from: Date()) }) { update(.literal(.text(formats[$0]))) }
-                    } else { self.push(EliteAutomationExpressionController(context: self.context, session: self.session, title: parameter.title, value: value, types: parameter.types, updated: update)) }
+                    } else { self.push(EliteAutomationExpressionController(context: self.context, session: self.session, title: parameter.title, value: value, types: parameter.types, beforeBlockId: self.beforeBlockId, updated: update)) }
                 })
             } + [.action(self.l("Убрать преобразование", "Remove Transformation"), "", { [weak self] in self?.set(input) })])
         }
@@ -107,7 +181,11 @@ final class EliteAutomationExpressionController: EliteListController {
         let event = self.context.engine.automations.event(kind: "manual", values: ["text": .text(self.l("Привет", "Hello")), "firstName": .text(self.l("Анна", "Anna")), "chatType": .text("private")])
         var variables = self.session.store.snapshot().variables
         variables["anonymous"] = .bool(self.context.account.network.eliteSettings.isEnabled)
-        do { return self.l("Предпросмотр: ", "Preview: ") + eaValueTitle(try EAEvaluator(registry: self.session.registry).evaluate(self.value, context: .init(accountId: event.accountId, event: event, variables: variables))) }
+        do {
+            let value = try EAEvaluator(registry: self.session.registry).evaluate(self.value, context: .init(accountId: event.accountId, event: event, variables: variables))
+            if value == .null { return self.l("Значение появится при запуске из выбранного события.", "The value becomes available when the selected event runs.") }
+            return self.l("Предпросмотр: ", "Preview: ") + eaValueTitle(value)
+        }
         catch { return error.localizedDescription }
     }
     private func addTransformation() {
@@ -121,19 +199,20 @@ final class EliteAutomationExpressionController: EliteListController {
 final class EliteAutomationVariablePicker: EliteListController {
     private let session: EliteAutomationEditorSession
     private let types: [EAValueType]
+    private let beforeBlockId: String?
     private let selected: (EAExpression) -> Void
     private var query = ""
-    init(context: AccountContext, session: EliteAutomationEditorSession, types: [EAValueType], selected: @escaping (EAExpression) -> Void) {
-        self.session = session; self.types = types; self.selected = selected
+    init(context: AccountContext, session: EliteAutomationEditorSession, types: [EAValueType], beforeBlockId: String? = nil, selected: @escaping (EAExpression) -> Void) {
+        self.session = session; self.types = types; self.beforeBlockId = beforeBlockId; self.selected = selected
         super.init(context: context, title: "Magic Variables")
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private func choose(_ expression: EAExpression) { self.selected(expression); (self.navigationController as? NavigationController)?.filterController(self, animated: true) }
     override func sections() -> [[EliteRow]] {
-        let descriptors = self.session.registry.components(kind: .variable).filter { (self.types.contains(.any) || self.types.contains($0.output) || $0.output == .any) && (self.query.isEmpty || $0.title.localizedCaseInsensitiveContains(self.query)) }
-        let variables = self.session.store.snapshot().variables.filter { !$0.key.hasPrefix("system.") && !$0.key.hasPrefix("__") && (self.query.isEmpty || $0.key.localizedCaseInsensitiveContains(self.query)) }
+        let descriptors = self.session.registry.components(kind: .variable).filter { eaEditorAccepts($0.output, types: self.types) && (self.query.isEmpty || (eaEditorComponentTitle($0, context: self.context) + " " + $0.title).localizedCaseInsensitiveContains(self.query)) }
+        let variables = self.session.store.snapshot().variables.filter { !$0.key.hasPrefix("system.") && !$0.key.hasPrefix("__") && eaEditorAccepts($0.value.type, types: self.types) && (self.query.isEmpty || $0.key.localizedCaseInsensitiveContains(self.query)) }
         var result: [[EliteRow]] = [[.input(self.l("Поиск переменных", "Search variables"), self.query, { [weak self] in self?.query = $0; self?.reloadEntries() })],
-            [.header(self.l("Событие и приложение", "Event and App"))] + descriptors.map { descriptor in .action(descriptor.title, descriptor.output.rawValue.capitalized, { [weak self] in self?.choose(eaVariableExpression(descriptor.id)) }) },
+            [.header(self.l("Событие и приложение", "Event and App"))] + descriptors.map { descriptor in .action(eaEditorComponentTitle(descriptor, context: self.context), eaEditorTypeTitle(descriptor.output, context: self.context), { [weak self] in self?.choose(eaVariableExpression(descriptor.id)) }) },
             [.header(self.l("Ваши переменные", "Your Variables"))] + variables.keys.sorted().map { name in .action(name, eaValueTitle(variables[name]!), { [weak self] in self?.choose(.variable(name)) }) },
             [.action(self.l("Переменная запуска или чата", "Run or Chat Variable"), "", { [weak self] in
                 guard let self else { return }
@@ -153,7 +232,10 @@ final class EliteAutomationVariablePicker: EliteListController {
         }
         for variables in self.session.store.snapshot().chatVariables.values { for name in variables.keys { names["chat." + name] = name + self.l(" · этот чат", " · this chat") } }
         if !names.isEmpty { result.append([.header(self.l("Переменные сценария и чатов", "Workflow and Chat Variables"))] + names.keys.sorted().filter { self.query.isEmpty || names[$0]!.localizedCaseInsensitiveContains(self.query) }.map { name in .action(names[name]!, "", { [weak self] in self?.choose(.variable(name)) }) }) }
-        if !blocks.isEmpty { result.append([.header(self.l("Результаты действий", "Action Results"))] + blocks.map { block in .action(eaBlockTitle(block, context: self.context, registry: self.session.registry), "", { [weak self] in self?.choose(.result(block.id)) }) }) }
+        let results = eaEditorResultSources(blocks: self.session.document.blocks, before: self.beforeBlockId).filter { block in
+            eaEditorAccepts(eaExpressionType(.result(block.id), session: self.session), types: self.types) && (self.query.isEmpty || eaBlockTitle(block, context: self.context, registry: self.session.registry).localizedCaseInsensitiveContains(self.query))
+        }
+        if !results.isEmpty { result.append([.header(self.l("Результаты предыдущих действий", "Previous Action Results"))] + results.map { block in .action(eaBlockTitle(block, context: self.context, registry: self.session.registry), eaEditorTypeTitle(eaExpressionType(.result(block.id), session: self.session), context: self.context), { [weak self] in self?.choose(.result(block.id)) }) }) }
         return result
     }
 }
@@ -239,14 +321,15 @@ final class EliteAutomationTextController: ViewController, UITextViewDelegate, U
     private let updated: (EAExpression) -> Void
     private let editor = UITextView()
     private let initial: EAExpression
+    private let beforeBlockId: String?
     private var presentationDisposable: Disposable?
-    init(context: AccountContext, session: EliteAutomationEditorSession, expression: EAExpression, updated: @escaping (EAExpression) -> Void) {
-        self.context = context; self.session = session
+    init(context: AccountContext, session: EliteAutomationEditorSession, expression: EAExpression, beforeBlockId: String? = nil, updated: @escaping (EAExpression) -> Void) {
+        self.context = context; self.session = session; self.beforeBlockId = beforeBlockId
         if case .literal(.null) = expression { self.initial = .literal(.text("")) } else { self.initial = expression }
         self.updated = updated
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: context.sharedContext.currentPresentationData.with { $0 }))
         self.title = eliteText(context, "Текст сообщения", "Message Text")
-        self.navigationItem.rightBarButtonItems = [UIBarButtonItem(title: eliteText(context, "Готово", "Done"), style: .done, target: self, action: #selector(done)), UIBarButtonItem(title: "+ Variable", style: .plain, target: self, action: #selector(addVariable))]
+        self.navigationItem.rightBarButtonItems = [UIBarButtonItem(title: eliteText(context, "Готово", "Done"), style: .done, target: self, action: #selector(done)), UIBarButtonItem(title: eliteText(context, "+ Переменная", "+ Variable"), style: .plain, target: self, action: #selector(addVariable))]
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit { self.presentationDisposable?.dispose() }
@@ -284,7 +367,7 @@ final class EliteAutomationTextController: ViewController, UITextViewDelegate, U
         if case let .literal(.text(text)) = value { return NSAttributedString(string: text, attributes: [.font: UIFont.preferredFont(forTextStyle: .body)]) }
         if case let .interpolate(parts) = value { let output = NSMutableAttributedString(string: ""); for part in parts { output.append(self.render(part)) }; return output }
         let color = self.context.sharedContext.currentPresentationData.with { $0.theme.list.itemAccentColor }
-        return NSAttributedString(attachment: EAVariableAttachment(expression: value, title: eaExpressionTitle(value, registry: self.session.registry), color: color))
+        return NSAttributedString(attachment: EAVariableAttachment(expression: value, title: eaParameterTitle("", expression: value, session: self.session), color: color))
     }
     private func expression() -> EAExpression {
         let text = self.editor.attributedText ?? NSAttributedString(string: "")
@@ -300,9 +383,13 @@ final class EliteAutomationTextController: ViewController, UITextViewDelegate, U
     @objc private func addVariable() {
         let selection = self.editor.selectedRange
         self.editor.resignFirstResponder()
-        self.push(EliteAutomationVariablePicker(context: self.context, session: self.session, types: [.any]) { [weak self] value in
+        self.push(EliteAutomationVariablePicker(context: self.context, session: self.session, types: [.text, .number, .boolean, .date, .time, .duration], beforeBlockId: self.beforeBlockId) { [weak self] value in
             guard let self else { return }
-            self.editor.textStorage.replaceCharacters(in: selection, with: self.render(value))
+            let inserted: EAExpression
+            if value == .variable("currentDate") { inserted = .transform(value, "date.format", [.literal(.text("dd.MM.yyyy"))]) }
+            else if [.date, .time].contains(eaExpressionType(value, session: self.session)) { inserted = .transform(value, "date.format", [.literal(.text("HH:mm"))]) }
+            else { inserted = value }
+            self.editor.textStorage.replaceCharacters(in: selection, with: self.render(inserted))
             self.updated(self.expression())
         })
     }
@@ -320,7 +407,7 @@ final class EliteAutomationTextController: ViewController, UITextViewDelegate, U
               let attachment = self.editor.textStorage.attribute(.attachment, at: index, effectiveRange: nil) as? EAVariableAttachment else { return }
         self.editor.resignFirstResponder()
         var editRange = NSRange(location: index, length: 1)
-        self.push(EliteAutomationExpressionController(context: self.context, session: self.session, title: "Magic Variable", value: attachment.expression, types: [.any]) { [weak self] value in
+        self.push(EliteAutomationExpressionController(context: self.context, session: self.session, title: "Magic Variable", value: attachment.expression, types: [.any], beforeBlockId: self.beforeBlockId) { [weak self] value in
             guard let self, NSMaxRange(editRange) <= self.editor.textStorage.length else { return }
             let rendered = self.render(value)
             self.editor.textStorage.replaceCharacters(in: editRange, with: rendered)

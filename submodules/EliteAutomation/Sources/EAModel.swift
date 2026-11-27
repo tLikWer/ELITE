@@ -1,6 +1,6 @@
 import Foundation
 
-public enum EAValueType: String, Codable, CaseIterable { case null, text, number, boolean, date, time, duration, user, chat, message, media, list, object, color, icon, any }
+public enum EAValueType: String, Codable, CaseIterable { case null, text, number, boolean, date, time, duration, user, chat, message, media, emoji, list, object, color, icon, any }
 
 public indirect enum EAValue: Codable, Equatable {
     case null, text(String), number(Double), bool(Bool), date(Double), list([EAValue]), object([String: EAValue]), reference(type: EAValueType, id: String)

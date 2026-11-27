@@ -17,13 +17,18 @@ enum EliteRow {
     case custom((ItemListPresentationData) -> ListViewItem)
 }
 
+private struct EliteListEntryId: Hashable {
+    let position: Int
+    let itemType: String
+}
+
 private struct EliteListEntry: ItemListNodeEntry {
     let section: ItemListSectionId
-    let stableId: Int
+    let stableId: EliteListEntryId
     let revision: Int
     let row: EliteRow
 
-    static func < (lhs: Self, rhs: Self) -> Bool { lhs.stableId < rhs.stableId }
+    static func < (lhs: Self, rhs: Self) -> Bool { lhs.stableId.position < rhs.stableId.position }
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.stableId == rhs.stableId && lhs.revision == rhs.revision }
 
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
@@ -51,6 +56,8 @@ private struct EliteListEntry: ItemListNodeEntry {
 private struct EliteListSnapshot {
     let entries: [EliteListEntry]
     let button: ItemListNavigationButton?
+    let secondaryButton: ItemListNavigationButton?
+    let title: String
 }
 
 /// The same list, switches, separators and navigation used by Telegram settings.
@@ -59,17 +66,19 @@ class EliteListController: ItemListController {
     private let snapshot: Promise<EliteListSnapshot>
     private var revision = 0
     private var themeDisposable: Disposable?
+    private let initialTitle: String
 
     init(context: AccountContext, title: String) {
         self.context = context
-        let snapshot = Promise(EliteListSnapshot(entries: [], button: nil))
+        self.initialTitle = title
+        let snapshot = Promise(EliteListSnapshot(entries: [], button: nil, secondaryButton: nil, title: title))
         self.snapshot = snapshot
         let initial = context.sharedContext.currentPresentationData.with { $0 }
         let presentation = context.sharedContext.presentationData
         let state = combineLatest(presentation, snapshot.get())
         |> map { data, snapshot -> (ItemListControllerState, (ItemListNodeState, Any)) in
             let data = ItemListPresentationData(data)
-            return (ItemListControllerState(presentationData: data, title: .text(title), leftNavigationButton: nil, rightNavigationButton: snapshot.button, backNavigationButton: nil),
+            return (ItemListControllerState(presentationData: data, title: .text(snapshot.title), leftNavigationButton: nil, rightNavigationButton: snapshot.button, secondaryRightNavigationButton: snapshot.secondaryButton, backNavigationButton: nil),
                 (ItemListNodeState(presentationData: data, entries: snapshot.entries, style: .blocks, animateChanges: false), () as Any))
         }
         super.init(presentationData: ItemListPresentationData(initial), updatedPresentationData: presentation |> map { ItemListPresentationData($0) }, state: state, tabBarItem: nil)
@@ -89,10 +98,13 @@ class EliteListController: ItemListController {
     override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); self.reloadEntries() }
     func sections() -> [[EliteRow]] { [] }
     func navigationAction() -> ItemListNavigationButton? { nil }
+    func secondaryNavigationAction() -> ItemListNavigationButton? { nil }
+    func listTitle() -> String { self.initialTitle }
     func reorderEntries(from: Int, to: Int) -> Bool { false }
     func reloadEntries() {
         self.revision += 1
         var entries: [EliteListEntry] = []
+        let presentation = ItemListPresentationData(self.context.sharedContext.currentPresentationData.with { $0 })
         for (section, rows) in self.sections().enumerated() {
             for row in rows {
                 let resolved: EliteRow
@@ -105,10 +117,15 @@ class EliteListController: ItemListController {
                 } else {
                     resolved = row
                 }
-                entries.append(EliteListEntry(section: Int32(section), stableId: entries.count, revision: self.revision, row: resolved))
+                // A catalog row can become a card or an input after a choice. ListView's
+                // updateNode implementations require the original concrete node type.
+                // Preserve position for ordering, but replace the item when its type changes.
+                let provisional = EliteListEntry(section: Int32(section), stableId: EliteListEntryId(position: entries.count, itemType: ""), revision: self.revision, row: resolved)
+                let itemType = String(reflecting: type(of: provisional.item(presentationData: presentation, arguments: ())))
+                entries.append(EliteListEntry(section: Int32(section), stableId: EliteListEntryId(position: entries.count, itemType: itemType), revision: self.revision, row: resolved))
             }
         }
-        self.snapshot.set(.single(EliteListSnapshot(entries: entries, button: self.navigationAction())))
+        self.snapshot.set(.single(EliteListSnapshot(entries: entries, button: self.navigationAction(), secondaryButton: self.secondaryNavigationAction(), title: self.listTitle())))
     }
     func l(_ ru: String, _ en: String) -> String { eliteText(self.context, ru, en) }
     func choices(_ title: String, labels: [String], selected: @escaping (Int) -> Void) {

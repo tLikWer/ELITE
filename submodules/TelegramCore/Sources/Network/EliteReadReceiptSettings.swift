@@ -45,6 +45,8 @@ public final class EliteReadReceiptSettings {
     private let defaults: UserDefaults?
     private let prefix: String
     private let localAvatarDirectory: URL?
+    private let chatHeaderGradientLock = NSLock()
+    private var chatHeaderGradients: [Int64: EliteAvatarGradientAnimation] = [:]
 
     public convenience init(accountId: Int64) {
         self.init(accountId: accountId, defaults: Self.sharedDefaults)
@@ -224,9 +226,29 @@ public final class EliteReadReceiptSettings {
             .filter { $0.hasPrefix(prefix) }.compactMap { Int64($0.dropFirst(prefix.count)) }.sorted()
     }
 
-    public func resolvedAvatarStyle(peerId: Int64, hasPhoto: Bool) -> EliteAvatarStyle? {
+    /// Ephemeral account-instance state: no preferences, asset files or Darwin notification writes.
+    public func chatHeaderGradient(peerId: Int64) -> EliteAvatarGradientAnimation? {
+        self.chatHeaderGradientLock.lock(); defer { self.chatHeaderGradientLock.unlock() }
+        return self.chatHeaderGradients[peerId]
+    }
+
+    public func setChatHeaderGradient(peerId: Int64, value: EliteAvatarGradientAnimation?) {
+        self.chatHeaderGradientLock.lock()
+        let changed = self.chatHeaderGradients[peerId] != value
+        self.chatHeaderGradients[peerId] = value
+        self.chatHeaderGradientLock.unlock()
+        if changed { NotificationCenter.default.post(name: Self.changed, object: nil) }
+    }
+
+    public func avatarPresentationOverride(peerId: Int64, hasPhoto: Bool, surface: EliteAvatarPresentationSurface = .standard) -> EliteLocalPresentationOverride? {
+        let value = self.localPresentationOverride(peerId: peerId)
+        guard surface == .chatHeader, let gradient = self.chatHeaderGradient(peerId: peerId), !hasPhoto, value?.avatarImageId == nil else { return value }
+        return (value ?? EliteLocalPresentationOverride()).applyingChatHeaderGradient(gradient, fallback: self.avatarStyle, hasPhoto: hasPhoto)
+    }
+
+    public func resolvedAvatarStyle(peerId: Int64, hasPhoto: Bool, surface: EliteAvatarPresentationSurface = .standard) -> EliteAvatarStyle? {
         let fallback = self.avatarStyle
-        if let value = self.localPresentationOverride(peerId: peerId) {
+        if let value = self.avatarPresentationOverride(peerId: peerId, hasPhoto: hasPhoto, surface: surface) {
             return value.resolvedAvatarStyle(fallback: fallback, peerId: peerId, hasPhoto: hasPhoto)
         }
         return fallback.applies(to: peerId, hasPhoto: hasPhoto) ? fallback : nil

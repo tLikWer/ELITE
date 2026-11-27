@@ -21,9 +21,6 @@ extension EliteAutomationService {
 
     func startMessageEventAdapters(isForeground: @escaping () -> Bool) -> Disposable {
         let disposables = DisposableSet()
-        self.registry.register(.init(id: "message.sent", title: "Message sent from this device", category: "Messages", kind: .trigger))
-        self.registry.register(.init(id: "typing.local.started", title: "I start typing", category: "Chats", kind: .trigger))
-        self.registry.register(.init(id: "typing.local.stopped", title: "I stop typing", category: "Chats", kind: .trigger))
         let account = self.engine.account
         // Delivery callbacks may run while the send transaction finishes. Queue a read behind it;
         // no automation executes in the transaction and no history scan produces delivery events.

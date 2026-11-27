@@ -18,10 +18,25 @@ registry, evaluator, interpreter, store, history), a TelegramCore service (accou
 and the existing EliteTools/TelegramUI presentation layers. The native editor and buttons share the same
 workflow model. Unsupported capabilities must not appear as executable actions.
 
-The native Automations entry is in Elite Tools. Its library provides folders, search, a shared nested
-block editor, audience presets, typed Magic Variables, undo/redo, drafts, permission review, previews,
-history, schedules, buttons and twelve editable disabled examples. Contacts/strangers/bots and selected
-or excluded peers use real event fields and Telegram's selector. There is no raw-ID or JSON editor.
+Automations and PRIVATE CHAT BUTTONS are adjacent entries in Elite Tools. The Automations library
+shows the user's workflows with their icon, event and enabled/draft state, plus search and folders.
+It does not contain a template gallery or a route through a button library. Button-only definitions
+are managed with their buttons; independently triggered workflows remain in Automations even when
+also linked to a button. Existing definitions and identifiers are preserved.
+
+Creating an automation opens its editor with the event catalog visible. Choosing an event replaces
+the catalog with a When card, followed by conditions and actions on the same screen. The catalog is
+generated from registered capabilities and uses searchable localized categories and event descriptions.
+Creating a button opens its name, appearance and the same block editor directly. Long-press and
+double-tap workflows are optional gesture choices in that editor. Supporting tools, execution history
+and import/export live in the More menu. Both editors retain typed Magic Variables, undo/redo,
+drafts, permission review and previews. Contacts/strangers/bots and selected or excluded peers use
+real event fields and Telegram's selector. There is no raw-ID or JSON editor.
+
+Avatars is the single settings entry for both the default avatar style and individual people.
+Adding a person opens their name, photo and gradient settings directly. The previous standalone
+Local Customization entry is removed; the same stored overrides and automation action IDs remain
+in use. The default-style reset and individual-appearance reset keep their separate scopes.
 
 Current-chat snapshots supply contact state, unread counts, archive state and available presence.
 The corresponding change triggers explicitly monitor the open chat, not every peer in the account.
@@ -30,6 +45,55 @@ keep the event chat distinct from the currently open chat. Navigation and observ
 the initiating action's causal chain when the expected transition is observed.
 
 ## Execution and storage contract
+
+### Composable event data and actions
+
+The common editor now selects typed Message, Media and Emoji values, including compatible results
+from preceding actions in the current branch. A future action or the other arm of an If is not offered
+as an available result. Chat parameters offer Saved Messages, the event/button chat, the sender and
+Telegram's peer selector. Text and caption expressions support current-time insertion and date/time
+format transformations. A native time-of-day range picker builds ordinary conditions, including ranges
+crossing midnight; it is not a separate recipe interpreter.
+
+These chains use registered capabilities in the same editor:
+
+- My profile photo changes → Send Media (new profile photo) → Saved Messages.
+- My message is sent + Message Type is video → Send Media (message media) → selected channel,
+  with a caption containing formatted Current Time.
+- Button pressed → Get Latest Local Message (selected source chat) → Forward Available Message
+  (that result) → the chat where the button was pressed.
+- Button pressed → Toggle DONT SEND READ RECEIPTS. The action editor can bind the button's
+  appearance to the existing setting so changes elsewhere update the button too.
+- Elite becomes active → time-of-day conditions → Set My Emoji Status, selected using Telegram's
+  emoji picker. Selection itself does not change the live status, including long-press previews.
+- Open a private, non-bot chat without a photo → Show Gradient Until Leaving Chat. This transient
+  override is restricted to the chat-header avatar; lists and profiles retain their normal presentation.
+
+The latest-message action and built-in Delete Last Message use local history. The built-in button first
+uses the loaded newest history edge and otherwise reads Postbox; neither performs a server search.
+An absent local message is reported rather than downloaded. The existing deletion confirmation and
+Telegram deletion request remain. The filtered database scan is bounded to 4,096 stored messages.
+
+Media values are account-bound references, not URLs or user-entered identifiers. The send adapter
+revalidates the source and restrictions before enqueueing. Protected, expiring and secret-chat media
+are excluded. Changing a caption does not mutate the source message. Profile-photo capture uses the
+largest locally represented avatar image, fetching that resource only when its bytes are not cached;
+it does not claim to recover the original full-resolution upload or an avatar video. A queued send result
+is a pending local message reference, not proof of delivery; Get Message Media requires a confirmed
+cloud message. Channel posting rights and Telegram delivery restrictions still apply.
+
+Emoji status uses the existing Telegram account-data API and requires Premium for setting a custom
+emoji. It does not change the subscription. Status durations are validated and updates are not retried
+automatically. Temporary avatar leases resolve competing priorities, are cleared on close/switch,
+background and teardown, and release failed/cancelled runs without persisting an avatar preference.
+Returning from background to an already retained chat does not replay its opening event; the effect
+stays cleared until the workflow is triggered again or the chat is reopened.
+
+Local verification of this extension: 83 production Foundation XCTest cases passed; 28 editor-value
+assertions passed against the production evaluator and editor helper; syntax parsing passed for 47
+changed/new Swift files. Bazel engine/test declarations were checked. The additional native account-store
+presentation assertions require the macOS harness and have not run on Windows. No CI, iOS build,
+TelegramCore/UIKit typecheck, device delivery or recorded visual acceptance was performed for this change.
 
 Definitions, drafts, variables, and history are local and account-scoped. Imports are reviewed before
 installation and remain disabled until enabled by the user. Test runs do not call action adapters or
@@ -76,6 +140,16 @@ Apple references checked during implementation:
 
 Use the exact `AGENTS.md` recording workflow on the dedicated simulator. No simulator is available in
 the Windows implementation environment; source-level checks do not establish visual acceptance.
+
+For the revised library/editor flow, record both light and dark mode and a large text size. Expected
+frames: opening Automations reveals the workflow list directly; creating one reveals its name and
+event choices. Selecting an event replaces that list with one When card, without a duplicate editor
+or stale catalog rows. Adding and reordering actions keeps the When card fixed above the chain;
+card labels, icons and reorder handles remain inside their bounds. PRIVATE CHAT BUTTONS must be a
+sibling entry, and Create Button must open the editable button and its action chain immediately.
+Switching tap/long-press/double-tap updates that chain without stacking another New Button screen.
+Use Telegram's existing transition timing; no custom spring or overshoot is introduced. Exercise
+back/forward navigation and rename/save/reopen so title changes and drafts remain consistent.
 
 Expected frames: Telegram navigation transitions carry complete editor rows together; nested blocks remain
 indented without clipping; undo/reorder cannot leave duplicate rows; sheet presentation does not close the
@@ -188,6 +262,30 @@ Additional verification performed on Windows with Swift 6.4.3:
 Full TelegramCore/UIKit typechecking, real media round trips after restart, successful Telegram delivery
 and the required recorded visual acceptance remain outstanding. The native composer implementation and
 the above tests do not establish completion of the full requested feature set.
+
+## Frame acceptance for temporary avatars and emoji selection
+
+The following are expected results for a future simulator recording, not observed visual test results:
+
+- Open an eligible chat with no original or chosen photo. Only its header avatar receives the temporary
+  gradient; the initials remain stationary. Rotation must move continuously in the chosen direction
+  and complete one cycle in the configured duration. Color-flow/aurora modes must interpolate smoothly;
+  pulse must change gradient opacity without moving the initials. No clipped corner or transparent gap
+  may appear during rotation, including the transition into the header.
+- Leave or switch chats, background the app, deselect its account, or cancel a run after it applied the
+  effect. The header must return to the current saved appearance. The chat-list avatar, profile avatar,
+  saved photo and saved appearance settings must remain unchanged. Opening a profile above the chat
+  must not apply the temporary effect to the profile. Original and chosen photos must exclude the effect.
+- For two simultaneous requests, the higher priority must remain visible until its scope is released;
+  failure/cancellation of that run may reveal the remaining request. Leaving the chat must clear both.
+- In the emoji action editor, the selected custom emoji must render with Telegram's emoji component,
+  not a numeric file identifier. Its preview plays once while visible and stops offscreen. Tap and
+  long-press selection (including choosing an expiry) must update only the action draft; the actual
+  profile status must stay unchanged until a live automation run is explicitly performed.
+
+Record these paths in light and dark appearances, with no photo, a Telegram photo and a chosen photo,
+then inspect time-labelled frame sheets as required by `AGENTS.md`. No such frames have been captured
+for this change. Syntax/model checks cannot verify these rendering and interaction expectations.
 
 ## Remaining requested scope
 

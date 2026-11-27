@@ -109,15 +109,14 @@ final class EliteToolsController: EliteListController {
     override func sections() -> [[EliteRow]] {
         let settings = self.context.account.network.eliteSettings
         var result: [[EliteRow]] = [
-            [.header(self.l("Автоматизации", "Automations")),
-             .action("Automations", "", { [weak self] in guard let self else { return }; self.push(eliteAutomationsController(context: self.context)) })],
+            [.action("Automations", "", { [weak self] in guard let self else { return }; self.push(eliteAutomationsController(context: self.context)) }),
+             .action("PRIVATE CHAT BUTTONS", "", { [weak self] in guard let self else { return }; self.push(elitePrivateChatButtonsController(context: self.context)) })],
             [.header(self.l("Конфиденциальность", "Privacy")),
              .toggle(self.l("Не отправлять прочтения", "Don't send read receipts"), settings.isEnabled, { settings.isEnabled = $0 }),
              .toggle(self.l("Скрывать активность", "Hide activity"), settings.activityMode == .hidden, { settings.activityMode = $0 ? .hidden : .normal }),
              .toggle(self.l("Подтверждать звонки", "Confirm calls"), settings.confirmCalls, { settings.confirmCalls = $0 })],
             [.header(self.l("Оформление", "Appearance")),
-             .action(self.l("Аватарки", "Avatars"), "", { [weak self] in guard let self else { return }; self.push(EliteAvatarController(context: self.context)) }),
-             .action(self.l("Локальное оформление", "Local Customization"), "", { [weak self] in guard let self else { return }; self.push(eliteLocalCustomizationController(context: self.context)) })],
+             .action(self.l("Аватары", "Avatars"), "", { [weak self] in guard let self else { return }; self.push(EliteAvatarController(context: self.context)) })],
             [.header(self.l("Уведомления", "Notifications")),
              .action(self.l("Диагностика push", "Push diagnostics"), "", { [weak self] in guard let self else { return }; self.push(ElitePushDiagnosticsController(context: self.context)) })],
             [.header(self.l("История сообщений", "Message history")),
@@ -132,19 +131,6 @@ final class EliteToolsController: EliteListController {
              .toggle(self.l("Очищать открываемые ссылки", "Clean links when opening"), settings.cleanLinks, { settings.cleanLinks = $0 }),
              .action(self.l("Проверить ссылки", "Inspect links"), "", { [weak self] in guard let self else { return }; self.push(eliteLinkToolsController(context: self.context)) })]
         ]
-        let quickActionTitles: [(EliteChatQuickAction, String)] = [
-            (.deleteIncoming, self.l("Удалить последнее входящее", "Delete last incoming message")),
-            (.deleteOutgoing, self.l("Удалить последнее своё", "Delete my last message")),
-            (.clearForEveryone, self.l("Очистить чат для всех", "Clear chat for everyone")),
-            (.toggleBlock, self.l("Блокировка собеседника", "Block or unblock contact"))
-        ]
-        result.insert([.header(self.l("Кнопки в личных чатах", "Private chat buttons"))] + quickActionTitles.map { action, title -> EliteRow in
-            .toggle(title, settings.chatQuickActions.contains(action), { enabled in
-                var actions = settings.chatQuickActions.filter { $0 != action }
-                if enabled { actions.append(action) }
-                settings.chatQuickActions = actions
-            })
-        }, at: 2)
         if let peerId = self.peerId {
             let mode = settings.nextDelivery(peerId: peerId.toInt64())
             let title = mode == "online" ? self.l("Когда онлайн", "When online") : (mode == "reply" ? self.l("После ответа", "After reply") : self.l("Обычная отправка", "Normal"))

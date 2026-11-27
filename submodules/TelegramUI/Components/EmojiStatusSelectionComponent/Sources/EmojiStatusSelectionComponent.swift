@@ -1293,6 +1293,22 @@ public final class EmojiStatusSelectionController: ViewController {
                             
                             if let result, let previewItem = strongSelf.previewItem {
                                 let expirationDate: Int32? = result.timestamp
+                                // A callback picker is used by draft editors as well as profile screens.
+                                // Long-press expiration must have the same no-write behavior as a tap.
+                                if let controller = strongSelf.controller {
+                                    switch controller.mode {
+                                    case let .customStatusSelection(completion):
+                                        completion(previewItem.item.itemFile?._parse(), expirationDate)
+                                        controller.dismiss()
+                                        return
+                                    case let .backgroundSelection(completion):
+                                        completion(previewItem.item.itemFile?._parse())
+                                        controller.dismiss()
+                                        return
+                                    default:
+                                        break
+                                    }
+                                }
                                 if let itemGift = previewItem.item.itemGift {
                                     let _ = (strongSelf.context.engine.accountData.setStarGiftStatus(starGift: itemGift, expirationDate: expirationDate)
                                     |> deliverOnMainQueue).start()

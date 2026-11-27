@@ -8,27 +8,33 @@ import ItemListUI
 import AvatarNode
 
 public func eliteLocalCustomizationController(context: AccountContext) -> ViewController {
-    EliteLocalCustomizationController(context: context)
+    EliteAvatarController(context: context)
 }
 
-private final class EliteLocalCustomizationController: EliteListController {
+final class EliteAvatarController: EliteListController {
     private var peers: [EnginePeer] = []
     private let request = MetaDisposable()
     init(context: AccountContext) {
-        super.init(context: context, title: eliteText(context, "Локальное оформление", "Local Customization"))
+        super.init(context: context, title: eliteText(context, "Аватары", "Avatars"))
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit { self.request.dispose() }
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         let ids = self.context.account.network.eliteSettings.localPresentationPeerIds.map(EnginePeer.Id.init)
+        guard !ids.isEmpty else {
+            self.request.set(nil)
+            self.peers = []
+            self.reloadEntries()
+            return
+        }
         self.request.set((combineLatest(ids.map { self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: $0)) }) |> deliverOnMainQueue).start(next: { [weak self] peers in
             self?.peers = peers.compactMap { $0 }
             self?.reloadEntries()
         }))
     }
     override func navigationAction() -> ItemListNavigationButton? {
-        ItemListNavigationButton(content: .text(self.l("Добавить", "Add")), style: .bold, enabled: true, action: { [weak self] in
+        ItemListNavigationButton(content: .text(self.l("Добавить пользователя", "Add User")), style: .bold, enabled: true, action: { [weak self] in
             guard let self else { return }
             eliteAutomationSelectPeer(self, context: self.context) { [weak self] peer in
                 guard let self else { return }
@@ -37,17 +43,24 @@ private final class EliteLocalCustomizationController: EliteListController {
         })
     }
     override func sections() -> [[EliteRow]] {
-        var result: [[EliteRow]] = [[.info(self.l("Имена и оформление видны только на этом устройстве. Оригинальные профили Telegram сохраняются.", "Names and appearance are visible only on this device. Original Telegram profiles are preserved."))]]
-        result.append(self.peers.map { peer in
-            .action(peer.debugDisplayTitle, "", { [weak self] in
+        var result: [[EliteRow]] = [[
+            .action(self.l("Общий стиль", "Default Style"), "", { [weak self] in
+                guard let self else { return }
+                self.push(EliteAvatarStyleController(context: self.context))
+            }),
+            .info(self.l("Изменения видны только вам.", "Changes are visible only to you."))
+        ]]
+        let peers = self.peers.sorted { self.peerTitle($0).localizedCaseInsensitiveCompare(self.peerTitle($1)) == .orderedAscending }
+        result.append([.header(self.l("Для отдельных пользователей", "For Individual Users"))] + peers.map { peer in
+            .action(self.peerTitle(peer), "", { [weak self] in
                 guard let self else { return }
                 self.push(EliteLocalPeerCustomizationController(context: self.context, peer: peer))
             })
         })
         if !self.peers.isEmpty {
-            result.append([.action(self.l("Сбросить всё оформление", "Reset all customizations"), "", { [weak self] in
+            result.append([.action(self.l("Сбросить индивидуальное оформление", "Reset Individual Appearance"), "", { [weak self] in
                 guard let self else { return }
-                eliteActions(self, context: self.context, title: self.l("Восстановить оригинальное оформление всех профилей?", "Restore the original appearance of all profiles?"), actions: [(self.l("Сбросить", "Reset"), true, { [weak self] in
+                eliteActions(self, context: self.context, title: self.l("Сбросить индивидуальное оформление всех пользователей?", "Reset Individual Styles for All Users?"), actions: [(self.l("Сбросить", "Reset"), true, { [weak self] in
                     self?.context.account.network.eliteSettings.resetLocalPresentation()
                     self?.peers = []
                     self?.reloadEntries()
@@ -55,6 +68,12 @@ private final class EliteLocalCustomizationController: EliteListController {
             })])
         }
         return result
+    }
+    private func peerTitle(_ peer: EnginePeer) -> String {
+        var first = peer.debugDisplayTitle
+        var last = ""
+        if case let .user(user) = peer { first = user.firstName ?? ""; last = user.lastName ?? "" }
+        return self.context.account.network.eliteSettings.localDisplayTitle(peerId: peer.id.toInt64(), original: peer.debugDisplayTitle, first: first, last: last)
     }
 }
 
@@ -88,19 +107,20 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
         let title = value.alias ?? value.firstName ?? original
         let preview = eliteLocalAvatarImage(settings: self.context.account.network.eliteSettings, peerId: self.peer.id.toInt64(), size: CGSize(width: 52, height: 52), round: true) ?? eliteAvatarImage(style: style, first: title, last: value.lastName ?? "", title: title, size: CGSize(width: 52, height: 52), round: true)
         var result: [[EliteRow]] = [
-            [.preview(title, preview), .info(self.l("Оригинальное имя: ", "Original name: ") + original),
+            [.preview(title, preview), .info(self.l("Изменения видны только вам.", "Changes are visible only to you.")),
+             .info(self.l("Оригинальное имя: ", "Original name: ") + original),
              .action(self.l("Оригинальные данные Telegram", "Original Telegram profile"), "", { [weak self] in
                  guard let self else { return }
                  self.push(EliteOriginalPeerPresentationController(context: self.context, peer: self.peer))
              })],
-            [.header(self.l("Имя только для вас", "Name only for you")),
+            [.header(self.l("Имя", "Name")),
              .action(self.l("Псевдоним", "Alias"), value.alias ?? self.l("Оригинал", "Original"), { [weak self] in guard let self else { return }; self.edit(self.l("Псевдоним", "Alias"), \.alias) }),
              .action(self.l("Имя", "First name"), value.firstName ?? self.l("Оригинал", "Original"), { [weak self] in guard let self else { return }; self.edit(self.l("Имя", "First name"), \.firstName) }),
              .action(self.l("Фамилия", "Last name"), value.lastName ?? self.l("Оригинал", "Original"), { [weak self] in guard let self else { return }; self.edit(self.l("Фамилия", "Last name"), \.lastName) }),
              .action(self.l("Инициалы", "Initials"), value.initials ?? self.l("Автоматически", "Automatic"), { [weak self] in guard let self else { return }; self.edit(self.l("Инициалы", "Initials"), \.initials) })],
             [.header(self.l("Аватар", "Avatar")),
-             .action(self.l("Локальное фото", "Local photo"), value.avatarImageId == nil ? self.l("Выбрать", "Choose") : self.l("Изменить", "Change"), { [weak self] in self?.choosePhoto() }),
-             .action(self.l("Градиент", "Gradient"), gradient == nil ? self.l("Оригинал", "Original") : gradient!.mode.rawValue.capitalized, { [weak self] in self?.chooseGradient() }),
+             .action(self.l("Фото", "Photo"), value.avatarImageId == nil ? self.l("Выбрать", "Choose") : self.l("Изменить", "Change"), { [weak self] in self?.choosePhoto() }),
+             .action(self.l("Градиент", "Gradient"), gradient.map { self.gradientModeTitle($0.mode) } ?? self.l("По умолчанию", "Default"), { [weak self] in self?.chooseGradient() }),
              .action(self.l("Цвет текста", "Text color"), "", { [weak self] in
                  guard let self else { return }
                  self.push(EliteAutomationColorController(context: self.context, color: style.foreground) { [weak self] color in
@@ -109,7 +129,7 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
              })]
         ]
         if value.avatarImageId != nil {
-            result.append([.action(self.l("Убрать локальное фото", "Remove local photo"), "", { [weak self] in
+            result.append([.action(self.l("Убрать фото", "Remove Photo"), "", { [weak self] in
                 guard let self else { return }
                 self.context.account.network.eliteSettings.removeLocalAvatarImage(peerId: self.peer.id.toInt64())
                 self.reloadEntries()
@@ -117,10 +137,10 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
         }
         if let gradient {
             var rows: [EliteRow] = [.header(self.l("Анимация градиента", "Gradient animation")),
-                .action(self.l("Движение", "Motion"), gradient.mode.rawValue.capitalized, { [weak self] in
+                .action(self.l("Движение", "Motion"), self.gradientModeTitle(gradient.mode), { [weak self] in
                     guard let self else { return }
                     let modes = EliteAvatarGradientAnimation.Mode.allCases
-                    self.choices(self.l("Движение", "Motion"), labels: [self.l("Без анимации", "Still"), self.l("Плавный переход", "Flow"), self.l("Вращение", "Rotation"), "Aurora", self.l("Пульсация", "Pulse"), self.l("Радуга", "Rainbow")]) { [weak self] index in self?.update { $0.gradientAnimation?.mode = modes[index] } }
+                    self.choices(self.l("Движение", "Motion"), labels: modes.map(self.gradientModeTitle)) { [weak self] index in self?.update { $0.gradientAnimation?.mode = modes[index] } }
                 }),
                 .action(self.l("Продолжительность цикла", "Cycle duration"), "\(Int(gradient.resolvedDuration)) s", { [weak self] in
                     guard let self else { return }
@@ -144,12 +164,22 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
             }
             result.append(rows)
         }
-        result.append([.action(self.l("Восстановить оригинальный профиль", "Restore original profile"), "", { [weak self] in
+        result.append([.action(self.l("Сбросить оформление", "Reset Appearance"), "", { [weak self] in
             guard let self else { return }
             self.context.account.network.eliteSettings.setLocalPresentationOverride(peerId: self.peer.id.toInt64(), value: nil)
             self.reloadEntries()
         })])
         return result
+    }
+    private func gradientModeTitle(_ mode: EliteAvatarGradientAnimation.Mode) -> String {
+        switch mode {
+        case .still: return self.l("Без анимации", "No Animation")
+        case .shift: return self.l("Плавная смена цветов", "Color Flow")
+        case .rotate: return self.l("Вращение", "Rotation")
+        case .aurora: return self.l("Северное сияние", "Aurora")
+        case .pulse: return self.l("Пульсация", "Pulse")
+        case .rainbow: return self.l("Радуга", "Rainbow")
+        }
     }
     private func choosePhoto() {
         let picker = EliteLocalAvatarPhotoPicker { [weak self] image in
@@ -174,7 +204,7 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
         self.present(picker.controller, animated: true)
     }
     private func chooseGradient() {
-        self.choices(self.l("Градиент", "Gradient"), labels: [self.l("Оригинал", "Original"), "Aurora", self.l("Рассвет", "Sunrise"), self.l("Полночь", "Midnight"), self.l("Радуга", "Rainbow")]) { [weak self] index in
+        self.choices(self.l("Градиент", "Gradient"), labels: [self.l("По умолчанию", "Default"), self.l("Северное сияние", "Aurora"), self.l("Рассвет", "Sunrise"), self.l("Полночь", "Midnight"), self.l("Радуга", "Rainbow")]) { [weak self] index in
             self?.update { value in
                 value.gradientAnimation = index == 0 ? nil : .preset(["", "aurora", "sunrise", "midnight", "rainbow"][index])
             }

@@ -16,14 +16,17 @@ func eliteAutomationSelectPeer(_ controller: ViewController, context: AccountCon
         picker?.dismiss()
         selected(peer)
     }
-    controller.present(picker, in: .window(.root))
+    // PeerSelectionController dismisses itself through Telegram's navigation stack.
+    // A root-window presentation leaves it without a navigation controller, so the
+    // selected peer is delivered but the picker keeps covering the destination.
+    controller.push(picker)
 }
 
 func eliteAutomationSelectPeers(_ controller: ViewController, context: AccountContext, selected: @escaping ([EnginePeer]) -> Void) {
     let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.excludeDisabled, .doNotSearchMessages], hasFilters: true, hasGlobalSearch: false, multipleSelection: true, immediatelyActivateMultipleSelection: true))
     picker.multiplePeersSelected = { [weak picker] peers, _, _, _, _, _ in picker?.dismiss(); if !peers.isEmpty { selected(peers) } }
     picker.peerSelected = { [weak picker] peer, _ in picker?.dismiss(); selected([peer]) }
-    controller.present(picker, in: .window(.root))
+    controller.push(picker)
 }
 
 func eliteAutomationEditText(_ controller: ViewController, context: AccountContext, title: String, value: String, updated: @escaping (String) -> Void) {
@@ -93,19 +96,33 @@ final class EliteAutomationColorController: ViewController {
 final class EliteAutomationIconController: EliteListController {
     private let selected: (String) -> Void
     private var query = ""
-    private let symbols = ["bolt.fill", "eye", "eye.slash", "message.fill", "paperplane.fill", "person.fill", "person.2.fill", "bell.fill", "bell.slash.fill", "moon.fill", "sun.max.fill", "clock.fill", "calendar", "checkmark.circle.fill", "xmark.circle.fill", "heart.fill", "star.fill", "flame.fill", "sparkles", "paintpalette.fill", "photo.fill", "folder.fill", "archivebox.fill", "lock.fill", "lock.open.fill", "hand.raised.fill", "arrow.triangle.2.circlepath", "play.fill", "pause.fill", "stop.fill", "number", "list.bullet", "text.bubble.fill", "doc.fill", "gearshape.fill", "waveform", "gift.fill"]
+    private let symbols: [(name: String, ru: String, en: String)] = [
+        ("bolt.fill", "Молния", "Lightning"), ("eye", "Глаз", "Eye"), ("eye.slash", "Скрытый глаз", "Hidden Eye"),
+        ("message.fill", "Сообщение", "Message"), ("paperplane.fill", "Отправка", "Send"), ("person.fill", "Человек", "Person"),
+        ("person.2.fill", "Группа", "Group"), ("bell.fill", "Колокольчик", "Bell"), ("bell.slash.fill", "Без звука", "Muted"),
+        ("moon.fill", "Луна", "Moon"), ("sun.max.fill", "Солнце", "Sun"), ("clock.fill", "Часы", "Clock"),
+        ("calendar", "Календарь", "Calendar"), ("checkmark.circle.fill", "Галочка", "Checkmark"), ("xmark.circle.fill", "Крестик", "Cross"),
+        ("heart.fill", "Сердце", "Heart"), ("star.fill", "Звезда", "Star"), ("flame.fill", "Огонь", "Flame"),
+        ("sparkles", "Искры", "Sparkles"), ("paintpalette.fill", "Палитра", "Palette"), ("photo.fill", "Фотография", "Photo"),
+        ("folder.fill", "Папка", "Folder"), ("archivebox.fill", "Архив", "Archive"), ("lock.fill", "Замок", "Lock"),
+        ("lock.open.fill", "Открытый замок", "Unlocked"), ("hand.raised.fill", "Ладонь", "Hand"),
+        ("arrow.triangle.2.circlepath", "Обновление", "Refresh"), ("play.fill", "Воспроизведение", "Play"),
+        ("pause.fill", "Пауза", "Pause"), ("stop.fill", "Стоп", "Stop"), ("number", "Счётчик", "Counter"),
+        ("list.bullet", "Список", "List"), ("text.bubble.fill", "Текст", "Text"), ("doc.fill", "Документ", "Document"),
+        ("gearshape.fill", "Настройки", "Settings"), ("waveform", "Звук", "Sound"), ("gift.fill", "Подарок", "Gift")
+    ]
     init(context: AccountContext, selected: @escaping (String) -> Void) {
         self.selected = selected
         super.init(context: context, title: eliteText(context, "Значок", "Icon"))
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func sections() -> [[EliteRow]] {
-        let symbols = self.symbols.filter { self.query.isEmpty || $0.localizedCaseInsensitiveContains(self.query) }
+        let symbols = self.symbols.filter { self.query.isEmpty || ($0.ru + " " + $0.en).localizedCaseInsensitiveContains(self.query) }
         return [[.input(self.l("Поиск значков", "Search icons"), self.query, { [weak self] in self?.query = $0; self?.reloadEntries() })], symbols.map { symbol in
             .custom { [weak self] data in
-                ItemListDisclosureItem(presentationData: data, icon: UIImage(systemName: symbol), title: symbol.replacingOccurrences(of: ".fill", with: "").replacingOccurrences(of: ".", with: " ").capitalized, label: "", sectionId: 1, style: .blocks, disclosureStyle: .none, action: { [weak self] in
+                ItemListDisclosureItem(presentationData: data, icon: eaAutomationIcon(name: symbol.name, color: 0x2481cc), title: self?.l(symbol.ru, symbol.en) ?? symbol.en, label: "", sectionId: 1, style: .blocks, disclosureStyle: .none, action: { [weak self] in
                     guard let self else { return }
-                    self.selected(symbol)
+                    self.selected(symbol.name)
                     (self.navigationController as? NavigationController)?.filterController(self, animated: true)
                 })
             }
