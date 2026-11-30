@@ -1474,7 +1474,8 @@ public final class AvatarNode: ASDisplayNode {
         displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0),
         storeUnrounded: Bool = false
     ) {
-        if self.updateEliteAvatar(settings: network.eliteSettings, peer: peer, overrideImage: overrideImage, dimensions: displayDimensions, clip: clipStyle, refresh: { [weak self] in
+        let effectiveOverride: AvatarNodeImageOverride? = overrideImage ?? (peer.map { network.eliteSettings.presentationMask(peerId: $0.id.toInt64()).ghost == true } == true ? .deletedIcon : nil)
+        if self.updateEliteAvatar(settings: network.eliteSettings, peer: peer, overrideImage: effectiveOverride, dimensions: displayDimensions, clip: clipStyle, refresh: { [weak self] in
             self?.setPeer(accountPeerId: accountPeerId, postbox: postbox, network: network, contentSettings: contentSettings, theme: theme, peer: peer, authorOfMessage: authorOfMessage, overrideImage: overrideImage, emptyColor: emptyColor, clipStyle: clipStyle, synchronousLoad: synchronousLoad, displayDimensions: displayDimensions, storeUnrounded: storeUnrounded)
         }) { return }
         self.contentNode.setPeer(
@@ -1485,7 +1486,7 @@ public final class AvatarNode: ASDisplayNode {
             theme: theme,
             peer: peer,
             authorOfMessage: authorOfMessage,
-            overrideImage: overrideImage,
+            overrideImage: effectiveOverride,
             emptyColor: emptyColor,
             clipStyle: clipStyle,
             synchronousLoad: synchronousLoad,
@@ -1506,7 +1507,8 @@ public final class AvatarNode: ASDisplayNode {
         displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0),
         storeUnrounded: Bool = false
     ) {
-        if self.updateEliteAvatar(settings: genericContext.account.network.eliteSettings, peer: peer, overrideImage: overrideImage, dimensions: displayDimensions, clip: clipStyle, refresh: { [weak self] in
+        let effectiveOverride: AvatarNodeImageOverride? = overrideImage ?? (peer.map { genericContext.account.network.eliteSettings.presentationMask(peerId: $0.id.toInt64()).ghost == true } == true ? .deletedIcon : nil)
+        if self.updateEliteAvatar(settings: genericContext.account.network.eliteSettings, peer: peer, overrideImage: effectiveOverride, dimensions: displayDimensions, clip: clipStyle, refresh: { [weak self] in
             self?.setPeerV2(context: genericContext, theme: theme, peer: peer, authorOfMessage: authorOfMessage, overrideImage: overrideImage, emptyColor: emptyColor, clipStyle: clipStyle, synchronousLoad: synchronousLoad, displayDimensions: displayDimensions, storeUnrounded: storeUnrounded)
         }) { return }
         self.contentNode.setPeerV2(
@@ -1514,7 +1516,7 @@ public final class AvatarNode: ASDisplayNode {
             theme: theme,
             peer: peer,
             authorOfMessage: authorOfMessage,
-            overrideImage: overrideImage,
+            overrideImage: effectiveOverride,
             emptyColor: emptyColor,
             clipStyle: clipStyle,
             synchronousLoad: synchronousLoad,
@@ -1537,7 +1539,8 @@ public final class AvatarNode: ASDisplayNode {
         storeUnrounded: Bool = false,
         cutoutRect: CGRect? = nil
     ) {
-        if self.updateEliteAvatar(settings: (account ?? context.account).network.eliteSettings, peer: peer, overrideImage: overrideImage, dimensions: displayDimensions, clip: clipStyle, cutout: cutoutRect, refresh: { [weak self] in
+        let effectiveOverride: AvatarNodeImageOverride? = overrideImage ?? (peer.map { (account ?? context.account).network.eliteSettings.presentationMask(peerId: $0.id.toInt64()).ghost == true } == true ? .deletedIcon : nil)
+        if self.updateEliteAvatar(settings: (account ?? context.account).network.eliteSettings, peer: peer, overrideImage: effectiveOverride, dimensions: displayDimensions, clip: clipStyle, cutout: cutoutRect, refresh: { [weak self] in
             self?.setPeer(context: context, account: account, theme: theme, peer: peer, authorOfMessage: authorOfMessage, overrideImage: overrideImage, emptyColor: emptyColor, clipStyle: clipStyle, synchronousLoad: synchronousLoad, displayDimensions: displayDimensions, storeUnrounded: storeUnrounded, cutoutRect: cutoutRect)
         }) { return }
         self.contentNode.setPeer(
@@ -1546,7 +1549,7 @@ public final class AvatarNode: ASDisplayNode {
             theme: theme,
             peer: peer,
             authorOfMessage: authorOfMessage,
-            overrideImage: overrideImage,
+            overrideImage: effectiveOverride,
             emptyColor: emptyColor,
             clipStyle: clipStyle,
             synchronousLoad: synchronousLoad,

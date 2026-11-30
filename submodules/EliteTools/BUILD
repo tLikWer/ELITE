@@ -14,6 +14,8 @@ swift_library(
         "//submodules/ItemListUI",
         "//submodules/PresentationDataUtils",
         "//submodules/AvatarNode",
+        "//submodules/MapResourceToAvatarSizes",
+        "//submodules/TelegramUI/Components/AvatarEditorScreen",
         "//submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen",
         "//submodules/TelegramUI/Components/EmojiStatusComponent",
         "//submodules/TelegramUI/Components/EntityKeyboard",

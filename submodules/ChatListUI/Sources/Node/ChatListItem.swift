@@ -193,7 +193,9 @@ public enum ChatListItemContent {
             customMessageListData: CustomMessageListData? = nil,
             isSideListAllThreadsItem: Bool = false
         ) {
-            self.messages = messages
+            self.messages = messages.filter { message in
+                !message.attributes.contains(where: { ($0 as? EliteDeletedMessageAttribute)?.isHidden == true })
+            }
             self.peer = peer
             self.avatarPeer = avatarPeer
             self.threadInfo = threadInfo
@@ -3794,9 +3796,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                                 currentCredibilityIconContent = nil
                             } else if case .savedMessagesChats = item.chatListLocation, peer.id == item.context.account.peerId {
                                 currentCredibilityIconContent = nil
-                            } else if peer.isScam {
+                            } else if peer.isScam || (!peer.isFake && item.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).warningLabel == "scam") {
                                 currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_ScamAccount.uppercased())
-                            } else if peer.isFake {
+                            } else if peer.isFake || (!peer.isScam && item.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).warningLabel == "fake") {
                                 currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_FakeAccount.uppercased())
                             } else if let emojiStatus = peer.emojiStatus {
                                 currentStatusIconContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))
@@ -3825,9 +3827,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         currentCredibilityIconContent = nil
                     } else if case let .savedMessagesChats(peerId) = item.chatListLocation, peer.id == peerId {
                         currentCredibilityIconContent = nil
-                    } else if peer.isScam {
+                    } else if peer.isScam || (!peer.isFake && item.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).warningLabel == "scam") {
                         currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_ScamAccount.uppercased())
-                    } else if peer.isFake {
+                    } else if peer.isFake || (!peer.isScam && item.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).warningLabel == "fake") {
                         currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_FakeAccount.uppercased())
                     } else if let emojiStatus = peer.emojiStatus {
                         currentStatusIconContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))

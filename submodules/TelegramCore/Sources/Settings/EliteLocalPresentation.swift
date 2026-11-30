@@ -9,6 +9,10 @@ public enum EliteAvatarPresentationSurface: Equatable {
 /// A missing field inherits Telegram's original value (or the existing global Elite avatar style).
 public struct EliteLocalPresentationOverride: Codable, Equatable {
     public var version: Int = 1
+    public var ghost: Bool?
+    public var deletedName: Bool?
+    public var warningLabel: String?
+    public var preventSending: Bool?
     public var alias: String?
     public var firstName: String?
     public var lastName: String?
@@ -20,9 +24,18 @@ public struct EliteLocalPresentationOverride: Codable, Equatable {
 
     public init() {}
 
-    public var hasName: Bool { self.alias != nil || self.firstName != nil || self.lastName != nil }
+    public func inheritingMask(_ defaults: Self) -> Self {
+        var result = self
+        result.ghost = self.ghost ?? defaults.ghost
+        result.deletedName = self.deletedName ?? defaults.deletedName
+        result.warningLabel = self.warningLabel ?? defaults.warningLabel
+        return result
+    }
+
+    public var hasName: Bool { self.deletedName == true || self.alias != nil || self.firstName != nil || self.lastName != nil }
 
     public func displayTitle(original: String, first: String, last: String, lastNameFirst: Bool = false) -> String {
+        if self.deletedName == true { return "Deleted Account" }
         if let alias = self.alias, !alias.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return alias }
         guard self.firstName != nil || self.lastName != nil else { return original }
         let first = self.firstName ?? first

@@ -345,7 +345,8 @@ final class PeerInfoAvatarTransformContainerNode: ASDisplayNode {
             self.item = item
             
             var overrideImage: AvatarNodeImageOverride?
-            if peer.isDeleted {
+            if peer.isDeleted || self.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).ghost == true {
+                item = nil
                 overrideImage = .deletedIcon
             } else if let previousItem = previousItem, item == nil {
                 if case let .image(_, representations, _, _, _, _) = previousItem, let rep = representations.last {

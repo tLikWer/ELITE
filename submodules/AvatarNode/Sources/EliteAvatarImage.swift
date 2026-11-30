@@ -36,10 +36,11 @@ public func eliteLocalAvatarImage(settings: EliteReadReceiptSettings, peerId: In
     return result
 }
 
-public func eliteAvatarImage(style: EliteAvatarStyle, first: String, last: String, title: String, size: CGSize, round: Bool = false, drawBackground: Bool = true) -> UIImage {
+public func eliteAvatarImage(style: EliteAvatarStyle, first: String, last: String, title: String, size: CGSize, round: Bool = false, drawBackground: Bool = true, colors: [UInt32]? = nil) -> UIImage {
     let label = style.label(first: first, last: last, title: title)
     let side = max(1, min(256, max(size.width, size.height)))
-    let key = "\(label)|\(style.foreground)|\(style.background)|\(style.secondary)|\(style.gradient)|\(style.fontScale)|\(side)|\(round)|\(drawBackground)" as NSString
+    let gradientColors = colors ?? [style.background, style.secondary]
+    let key = "\(gradientColors)|\(label)|\(style.foreground)|\(style.background)|\(style.secondary)|\(style.gradient)|\(style.fontScale)|\(side)|\(round)|\(drawBackground)" as NSString
     if let image = eliteAvatarCache.object(forKey: key) { return image }
     func color(_ rgb: UInt32) -> UIColor {
         return UIColor(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
@@ -54,7 +55,7 @@ public func eliteAvatarImage(style: EliteAvatarStyle, first: String, last: Strin
             color(style.background).setFill()
             renderer.fill(CGRect(x: 0, y: 0, width: side, height: side))
         }
-        if drawBackground, style.gradient, let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [color(style.background).cgColor, color(style.secondary).cgColor] as CFArray, locations: [0, 1]) {
+        if drawBackground, style.gradient, let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: gradientColors.map { color($0).cgColor } as CFArray, locations: nil) {
             renderer.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: side, y: side), options: [])
         }
         let text = label as NSString

@@ -96,7 +96,7 @@ final class EliteAutomationColorController: ViewController {
 final class EliteAutomationIconController: EliteListController {
     private let selected: (String) -> Void
     private var query = ""
-    private let symbols: [(name: String, ru: String, en: String)] = [
+    private static let favorites: [(name: String, ru: String, en: String)] = [
         ("bolt.fill", "Молния", "Lightning"), ("eye", "Глаз", "Eye"), ("eye.slash", "Скрытый глаз", "Hidden Eye"),
         ("message.fill", "Сообщение", "Message"), ("paperplane.fill", "Отправка", "Send"), ("person.fill", "Человек", "Person"),
         ("person.2.fill", "Группа", "Group"), ("bell.fill", "Колокольчик", "Bell"), ("bell.slash.fill", "Без звука", "Muted"),
@@ -111,14 +111,40 @@ final class EliteAutomationIconController: EliteListController {
         ("list.bullet", "Список", "List"), ("text.bubble.fill", "Текст", "Text"), ("doc.fill", "Документ", "Document"),
         ("gearshape.fill", "Настройки", "Settings"), ("waveform", "Звук", "Sound"), ("gift.fill", "Подарок", "Gift")
     ]
+    private static let library: [(name: String, ru: String, en: String)] = {
+        let groups = [
+            ("Общение", "Communication", "bubble.left bubble.right bubble.left.and.bubble.right envelope tray paperplane phone video microphone mic antenna.radiowaves.left.and.right at quote.bubble megaphone ellipsis.message teletype"),
+            ("Люди", "People", "person person.2 person.3 person.crop.circle person.badge.plus person.badge.minus person.text.rectangle figure.walk hand.wave hand.point.up hand.thumbsup hand.thumbsdown face.smiling mustache eyes"),
+            ("Медиа", "Media", "camera camera.aperture photo photo.on.rectangle film play.rectangle music.note music.note.list speaker speaker.wave.1 speaker.wave.2 speaker.wave.3 speaker.slash headphones radio tv playpause forward backward shuffle repeat record.circle"),
+            ("Инструменты", "Tools", "pencil trash scissors paintbrush eyedropper wrench hammer screwdriver ruler level flashlight.on.fill lightbulb gear timer alarm calendar clock hourglass magnifyingglass slider.horizontal.3 dial.min speedometer wand.and.stars scope"),
+            ("Файлы", "Files", "doc doc.text doc.on.doc doc.richtext folder folder.badge.plus tray tray.2 archivebox shippingbox externaldrive bookmark book books.vertical note.text list.bullet list.number link paperclip tag printer clipboard square.and.arrow.up square.and.arrow.down"),
+            ("Природа", "Nature", "sun.max sun.min sunrise sunset moon moon.stars cloud cloud.sun cloud.rain cloud.bolt cloud.snow snowflake wind tornado drop flame leaf tree pawprint hare tortoise bird fish ant ladybug"),
+            ("Места", "Places", "house building building.2 map mappin location globe airplane car bicycle bus tram train.side.front.car ferry sailboat suitcase bed.double fork.knife cart bag creditcard banknote"),
+            ("Символы", "Symbols", "heart star diamond flag bell trophy crown gift balloon party.popper sparkles bolt shield lock key eye power infinity target puzzlepiece dice gamecontroller command option return checkmark xmark plus minus multiply divide exclamationmark questionmark info arrow.up arrow.down arrow.left arrow.right arrow.uturn.left arrow.uturn.right chevron.left chevron.right chevron.up chevron.down")
+        ]
+        var result = favorites
+        var seen = Set(result.map(\.name))
+        for (ru, en, names) in groups {
+            for root in names.split(separator: " ") {
+                for suffix in ["", ".fill", ".circle", ".circle.fill", ".square", ".square.fill"] {
+                    let name = String(root) + suffix
+                    guard seen.insert(name).inserted, UIImage(systemName: name) != nil else { continue }
+                    let label = name.replacingOccurrences(of: ".", with: " ").capitalized
+                    result.append((name, ru + " · " + label, en + " · " + label))
+                }
+            }
+        }
+        return result
+    }()
+    private var visibleCount = 48
     init(context: AccountContext, selected: @escaping (String) -> Void) {
         self.selected = selected
         super.init(context: context, title: eliteText(context, "Значок", "Icon"))
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func sections() -> [[EliteRow]] {
-        let symbols = self.symbols.filter { self.query.isEmpty || ($0.ru + " " + $0.en).localizedCaseInsensitiveContains(self.query) }
-        return [[.input(self.l("Поиск значков", "Search icons"), self.query, { [weak self] in self?.query = $0; self?.reloadEntries() })], symbols.map { symbol in
+        let symbols = Self.library.filter { self.query.isEmpty || ($0.ru + " " + $0.en).localizedCaseInsensitiveContains(self.query) }
+        var rows: [EliteRow] = symbols.prefix(self.visibleCount).map { symbol in
             .custom { [weak self] data in
                 ItemListDisclosureItem(presentationData: data, icon: eaAutomationIcon(name: symbol.name, color: 0x2481cc), title: self?.l(symbol.ru, symbol.en) ?? symbol.en, label: "", sectionId: 1, style: .blocks, disclosureStyle: .none, action: { [weak self] in
                     guard let self else { return }
@@ -126,6 +152,8 @@ final class EliteAutomationIconController: EliteListController {
                     (self.navigationController as? NavigationController)?.filterController(self, animated: true)
                 })
             }
-        }]
+        }
+        if rows.count < symbols.count { rows.append(.action(self.l("Показать ещё", "Show More"), "", { [weak self] in self?.visibleCount += 48; self?.reloadEntries() })) }
+        return [[.input(self.l("Поиск значков", "Search icons"), self.query, { [weak self] in self?.visibleCount = 48; self?.query = $0; self?.reloadEntries() })], rows]
     }
 }

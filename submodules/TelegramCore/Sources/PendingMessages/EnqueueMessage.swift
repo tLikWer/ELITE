@@ -762,7 +762,48 @@ private func opportunisticallyTransformOutgoingMedia(network: Network, postbox: 
     return combineLatest(signals)
 }
 
+func eliteBlocksOutgoing(network: Network, accountPeerId: PeerId, to peerId: PeerId) -> Bool {
+    return peerId.namespace == Namespaces.Peer.CloudUser && peerId != accountPeerId &&
+        network.eliteSettings.localPresentationOverride(peerId: peerId.toInt64())?.preventSending == true
+}
+
+// A failed bubble is local history. It must never enter the pending, scheduled or ephemeral queues.
+private func eliteFailedBubbles(transaction: Transaction, account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> [MessageId?] {
+    let timestamp = max(Int32(account.network.context.globalTime()), transaction.getTopPeerMessageIndex(peerId: peerId, namespace: Namespaces.Message.Cloud)?.timestamp ?? 0)
+    return messages.map { message in
+        let text: String
+        let media: [Media]
+        var attributes: [MessageAttribute]
+        let thread: Int64?
+        let group: Int64?
+        switch message {
+        case let .message(body, requested, _, reference, threadId, reply, _, groupingKey, _, _):
+            text = body
+            media = reference.map { [$0.media] } ?? []
+            attributes = requested.filter { $0 is TextEntitiesMessageAttribute || $0 is RichTextMessageAttribute }
+            if let reply = replyMessageAttributeForEphemeralOutgoingMessage(transaction: transaction, peerId: peerId, replySubject: reply) { attributes.append(reply) }
+            thread = threadId
+            group = groupingKey
+        case let .forward(id, threadId, _, _, _):
+            guard let source = transaction.getMessage(id), !source.isCopyProtectedLocally(),
+                  transaction.getPeer(id.peerId)?.isCopyProtectionEnabled != true else { return nil }
+            text = source.text
+            media = source.media
+            attributes = source.attributes.filter { $0 is TextEntitiesMessageAttribute || $0 is RichTextMessageAttribute }
+            attributes.append(ForwardSourceInfoAttribute(messageId: id))
+            thread = threadId
+            group = nil
+        }
+        let uniqueId = Int64.random(in: Int64.min ... Int64.max)
+        let bubble = StoreMessage(peerId: peerId, namespace: Namespaces.Message.Local, customStableId: nil, globallyUniqueId: uniqueId, groupingKey: group, threadId: thread, timestamp: timestamp, flags: [.Failed], tags: [], globalTags: [], localTags: [], forwardInfo: nil, authorId: account.peerId, text: text, attributes: attributes, media: media)
+        return transaction.addMessages([bubble], location: .Random)[uniqueId]
+    }
+}
+
 public func enqueueMessages(account: Account, peerId: PeerId, messages: [EnqueueMessage]) -> Signal<[MessageId?], NoError> {
+    if eliteBlocksOutgoing(network: account.network, accountPeerId: account.peerId, to: peerId) {
+        return account.postbox.transaction { eliteFailedBubbles(transaction: $0, account: account, peerId: peerId, messages: messages) }
+    }
     let signal: Signal<[(Bool, EnqueueMessage)], NoError>
     if let transformOutgoingMessageMedia = account.transformOutgoingMessageMedia {
         signal = opportunisticallyTransformOutgoingMedia(network: account.network, postbox: account.postbox, transformOutgoingMessageMedia: transformOutgoingMessageMedia, messages: messages, userInteractive: true)
@@ -772,6 +813,7 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
     return signal
     |> mapToSignal { messages -> Signal<[MessageId?], NoError> in
         return account.postbox.transaction { transaction -> ([MessageId?], [MessageId]) in
+            if eliteBlocksOutgoing(network: account.network, accountPeerId: account.peerId, to: peerId) { return (eliteFailedBubbles(transaction: transaction, account: account, peerId: peerId, messages: messages.map { $0.1 }), []) }
             var resultIds = Array<MessageId?>(repeating: nil, count: messages.count)
             var ephemeralMessageIds: [MessageId] = []
             var normalMessages: [(Bool, EnqueueMessage)] = []
@@ -842,6 +884,7 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
     return account.postbox.transaction { transaction -> Void in
         var removeMessageIds: [MessageId] = []
         for (peerId, ids) in messagesIdsGroupedByPeerId(messageIds) {
+            if eliteBlocksOutgoing(network: account.network, accountPeerId: account.peerId, to: peerId) { continue }
             var sendPaidMessageStars: StarsAmount?
             let peer = transaction.getPeer(peerId)
             if let user = peer as? TelegramUser, user.flags.contains(.requireStars) {
@@ -898,6 +941,7 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
 }
 
 func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
+    if eliteBlocksOutgoing(network: account.network, accountPeerId: account.peerId, to: peerId) { return eliteFailedBubbles(transaction: transaction, account: account, peerId: peerId, messages: messages.map { $0.1 }) }
     let nextDelivery = account.network.eliteSettings.nextDelivery(peerId: peerId.toInt64())
     let messages = messages.map { transformed, message -> (Bool, EnqueueMessage) in
         return (transformed, message.withUpdatedAttributes { original in

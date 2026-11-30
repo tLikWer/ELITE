@@ -105,6 +105,7 @@ extension EliteAutomationService {
         if var descriptor = self.registry.descriptor(id: "presentation.set") {
             descriptor.parameters.append(contentsOf: [
                 .init(id: "avatarColor", title: "Avatar Color", types: [.color], required: false),
+                .init(id: "colors", title: "Background Colors", types: [.list], required: false),
                 .init(id: "animation", title: "Gradient Animation", types: [.text], required: false),
                 .init(id: "duration", title: "Animation Duration in Seconds", types: [.number], required: false),
                 .init(id: "intensity", title: "Animation Intensity (0–1)", types: [.number], required: false),
@@ -112,6 +113,15 @@ extension EliteAutomationService {
             ])
             self.registry.register(descriptor)
         }
+        let allChats = EAParameterDescriptor(id: "allChats", title: "Apply to All Chats", types: [.boolean], defaultValue: .bool(false))
+        action("presentation.ghost", "Set Ghost Avatar", "Avatars", [chat, allChats, bool], .boolean, "local.presentation")
+        action("presentation.deletedName", "Show Deleted Account Name", "Avatars", [chat, allChats, bool], .boolean, "local.presentation")
+        action("presentation.warningLabel", "Set Chat Label", "Avatars", [chat, allChats, .init(id: "label", title: "Label", types: [.text], defaultValue: .text("fake"))], .boolean, "local.presentation")
+        action("presentation.blockSending", "Block My Outgoing Messages", "Chats", [chat, bool], .boolean, "local.settings")
+        let retainedFilters = [chat, EAParameterDescriptor(id: "incoming", title: "Messages From", types: [.boolean], required: false), EAParameterDescriptor(id: "lastDay", title: "Deleted in the Last 24 Hours", types: [.boolean], defaultValue: .bool(false))]
+        action("history.hideDeleted", "Hide Deleted Messages in Chat", "Messages", retainedFilters, .number, "local.presentation")
+        action("history.showDeleted", "Show Deleted Messages in Chat", "Messages", retainedFilters, .number, "local.presentation")
+        action("history.purgeDeleted", "Erase Local Copies of Deleted Messages", "Messages", retainedFilters, .number, "local.history.erase")
         action("text.cleanLinks", "Remove Tracking from Links", "Text", [.init(id: "text", title: "Text", types: [.text])], .text)
         action("local.clipboard", "Copy Value", "Device", [.init(id: "text", title: "Text", types: [.text])], .boolean, "local.clipboard")
         action("local.haptic", "Play Haptic Feedback", "Device", [], .boolean)

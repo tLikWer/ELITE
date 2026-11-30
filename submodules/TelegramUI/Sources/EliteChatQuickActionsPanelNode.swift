@@ -6,6 +6,7 @@ import TelegramCore
 import ChatPresentationInterfaceState
 import LegacyChatHeaderPanelComponent
 import EliteAutomation
+import EliteTools
 
 /// A separate header panel, so pinned messages, calls and translation keep their own height.
 final class EliteChatQuickActionsPanelNode: ChatTitleAccessoryPanelNode {
@@ -159,7 +160,7 @@ private final class EliteAutomationQuickButton: UIButton {
         self.accessibilityLabel = definition.title
         self.accessibilityValue = definition.badge + " " + definition.state.rawValue
         let icon = definition.state == .success ? "checkmark" : definition.state == .error ? "exclamationmark.triangle" : definition.icon
-        self.setImage(UIImage(systemName: icon, withConfiguration: UIImage.SymbolConfiguration(pointSize: 21)), for: .normal)
+        self.setImage(eliteButtonIcon(icon, configuration: UIImage.SymbolConfiguration(pointSize: 21)), for: .normal)
         self.badge.text = definition.badge
         self.badge.textColor = .white
         self.badge.backgroundColor = .systemRed

@@ -711,15 +711,16 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         self.presentationData = presentationData
         
         let premiumConfiguration = PremiumConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 })
+        let localWarning = peer.flatMap { self.context.account.network.eliteSettings.presentationMask(peerId: $0.id.toInt64()).warningLabel }
         var credibilityIcon: CredibilityIcon = .none
         var verifiedIcon: CredibilityIcon = .none
         var statusIcon: CredibilityIcon = .none
         if let peer {
             if peer.id == self.context.account.peerId && !self.isSettings && !self.isMyProfile {
                 credibilityIcon = .none
-            } else if peer.isFake {
+            } else if peer.isFake || (!peer.isScam && localWarning == "fake") {
                 credibilityIcon = .fake
-            } else if peer.isScam {
+            } else if peer.isScam || localWarning == "scam" {
                 credibilityIcon = .scam
             } else if let emojiStatus = peer.emojiStatus {
                 statusIcon = .emojiStatus(emojiStatus)
@@ -1275,7 +1276,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         if let peer = peer {
             isPremium = peer.isPremium
             isVerified = peer.isVerified
-            isFake = peer.isFake || peer.isScam
+            isFake = peer.isFake || peer.isScam || localWarning == "fake" || localWarning == "scam"
         }
         
         let titleShadowColor: UIColor? = nil

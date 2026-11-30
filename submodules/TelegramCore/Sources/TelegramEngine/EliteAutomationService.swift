@@ -273,7 +273,7 @@ public final class EliteAutomationService {
         }
         let settings = self.engine.account.network.eliteSettings
         values["originalName"] = .text(peer.debugDisplayTitle)
-        values["localName"] = .text(settings.localPresentationOverride(peerId: peer.id.toInt64())?.displayTitle(original: peer.debugDisplayTitle, first: values["firstName"]?.string ?? peer.debugDisplayTitle, last: values["lastName"]?.string ?? "") ?? peer.debugDisplayTitle)
+        values["localName"] = .text(settings.localDisplayTitle(peerId: peer.id.toInt64(), original: peer.debugDisplayTitle, first: values["firstName"]?.string ?? peer.debugDisplayTitle, last: values["lastName"]?.string ?? ""))
         let current = self.currentChatSnapshot.with { $0 }
         if current["chat"] == values["chat"] {
             for key in ["isContact", "unreadCount", "isArchived", "presence", "presenceUntil"] { values[key] = current[key] }
@@ -519,6 +519,12 @@ public final class EliteAutomationService {
         self.settingsCausation = request.context.event.causation
         defer { self.settingsCausation = [] }
         do {
+            if ["telegram.sendText", "telegram.sendTemplate", "telegram.sendMedia", "telegram.reply", "telegram.forward", "elite.spam", "elite.editAnimation"].contains(request.action) {
+                let peer = try self.resolvePeer(p["chat"], context: request.context)
+                if eliteBlocksOutgoing(network: self.engine.account.network, accountPeerId: self.engine.account.peerId, to: peer) {
+                    throw EliteAutomationAdapterError("Outgoing messages are blocked locally for this chat")
+                }
+            }
             if ["ui.openChat", "ui.openProfile", "telegram.archive", "telegram.read"].contains(request.action) {
                 let peer = try self.resolvePeer(p["chat"], context: request.context)
                 self.expectedEvents = self.expectedEvents.filter { $0.value.expires > Date() }
@@ -642,6 +648,11 @@ public final class EliteAutomationService {
                 if let name = p["lastName"]?.string { value.lastName = name }
                 if let initials = p["initials"]?.string { value.initials = initials }
                 if let gradient = p["gradient"]?.string, !gradient.isEmpty { value.gradientAnimation = .preset(gradient) }
+                if let colors = try self.avatarColors(p["colors"]) {
+                    var gradient = value.gradientAnimation ?? EliteAvatarGradientAnimation()
+                    gradient.colors = colors
+                    value.gradientAnimation = gradient
+                }
                 if let mode = p["animation"]?.string, let mode = EliteAvatarGradientAnimation.Mode(rawValue: mode) {
                     var gradient = value.gradientAnimation ?? EliteAvatarGradientAnimation()
                     gradient.mode = mode; value.gradientAnimation = gradient
@@ -665,6 +676,31 @@ public final class EliteAutomationService {
                 }
                 settings.setLocalPresentationOverride(peerId: peer.toInt64(), value: value)
                 completion(.success(.bool(true)))
+            case "presentation.ghost", "presentation.deletedName", "presentation.warningLabel", "presentation.blockSending":
+                let global = request.action != "presentation.blockSending" && p["allChats"]?.bool == true
+                let peer = global ? nil : try self.resolvePeer(p["chat"], context: request.context)
+                var mask = peer.flatMap { settings.localPresentationOverride(peerId: $0.toInt64()) } ?? (global ? settings.defaultPresentationMask : .init())
+                let enabled = p["enabled"]?.bool ?? true
+                switch request.action {
+                case "presentation.ghost": mask.ghost = enabled
+                case "presentation.deletedName": mask.deletedName = enabled
+                case "presentation.warningLabel":
+                    guard let label = p["label"]?.string, ["", "fake", "scam"].contains(label) else { throw EliteAutomationAdapterError("Choose a label") }
+                    mask.warningLabel = label
+                default:
+                    guard let peer, peer.namespace == Namespaces.Peer.CloudUser, peer != self.engine.account.peerId else { throw EliteAutomationAdapterError("Choose a private chat") }
+                    mask.preventSending = enabled
+                }
+                if let peer { settings.setLocalPresentationOverride(peerId: peer.toInt64(), value: mask) }
+                else { settings.defaultPresentationMask = mask }
+                completion(.success(.bool(true)))
+            case "history.hideDeleted", "history.showDeleted", "history.purgeDeleted":
+                let peer = try self.resolvePeer(p["chat"], context: request.context)
+                let action: TelegramEngine.Messages.RetainedMessageAction = request.action == "history.purgeDeleted" ? .purge : request.action == "history.hideDeleted" ? .hide : .show
+                let since = p["lastDay"]?.bool == true ? Int32(Date().timeIntervalSince1970 - 86400) : nil
+                disposable.set(self.engine.messages.manageRetainedMessages(peerId: peer, action: action, incoming: p["incoming"]?.bool, since: since).start(next: { count in
+                    completion(.success(.number(Double(count))))
+                }))
             case "text.cleanLinks": completion(.success(.text(EliteContentTools.cleanLinks(in: p["text"]?.string ?? ""))))
             default:
                 if try self.performAvatarScopeAction(request, canApply: { [weak self] peer in self?.foreground == true && self?.accountSelected == true && self?.currentChat == peer }, disposable: disposable, completion: completion) { return }

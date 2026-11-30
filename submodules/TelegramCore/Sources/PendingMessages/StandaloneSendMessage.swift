@@ -126,6 +126,7 @@ public func standaloneSendEnqueueMessages(
     threadId: Int64?,
     messages: [StandaloneSendEnqueueMessage]
 ) -> Signal<StandaloneSendMessageStatus, StandaloneSendMessagesError> {
+    if eliteBlocksOutgoing(network: network, accountPeerId: accountPeerId, to: peerId) { return .fail(.init(peerId: peerId, reason: nil)) }
     struct MessageResult {
         var result: PendingMessageUploadedContentResult
         var media: [Media]
@@ -204,6 +205,7 @@ public func standaloneSendEnqueueMessages(
         return StandaloneSendMessagesError(peerId: peerId, reason: nil)
     }
     |> mapToSignal { contentResults -> Signal<StandaloneSendMessageStatus, StandaloneSendMessagesError> in
+        if eliteBlocksOutgoing(network: network, accountPeerId: accountPeerId, to: peerId) { return .fail(.init(peerId: peerId, reason: nil)) }
         var progressSum: Float = 0.0
         var allResults: [(result: PendingMessageUploadedContentAndReuploadInfo, media: [Media], attributes: [MessageAttribute])] = []
         var allDone = true
@@ -651,6 +653,7 @@ private func sendUploadedMessageContent(
 }
 
 public func standaloneSendMessage(account: Account, peerId: PeerId, text: String, attributes: [MessageAttribute], media: StandaloneMedia?, replyToMessageId: MessageId?, threadId: Int32? = nil) -> Signal<Float, StandaloneSendMessageError> {
+    if eliteBlocksOutgoing(network: account.network, accountPeerId: account.peerId, to: peerId) { return .fail(.generic) }
     let content: Signal<StandaloneSendMessageEvent, StandaloneSendMessageError>
     if let media = media {
         switch media {
@@ -698,6 +701,7 @@ public func standaloneSendMessage(account: Account, peerId: PeerId, text: String
 
 private func sendMessageContent(account: Account, peerId: PeerId, attributes: [MessageAttribute], content: StandaloneMessageContent, threadId: Int32?) -> Signal<Void, StandaloneSendMessageError> {
     return account.postbox.transaction { transaction -> Signal<Void, StandaloneSendMessageError> in
+        if eliteBlocksOutgoing(network: account.network, accountPeerId: account.peerId, to: peerId) { return .fail(.generic) }
         if peerId.namespace == Namespaces.Peer.SecretChat {
             // Secret chats cannot be written to from here.
             return .fail(.generic)

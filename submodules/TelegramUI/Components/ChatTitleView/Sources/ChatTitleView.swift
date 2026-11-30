@@ -301,7 +301,7 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                                 } else if peerView.peerId.isAnonymousSavedMessages {
                                     segments = [.text(0, NSAttributedString(string: self.strings.ChatList_AuthorHidden, font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
                                 } else {
-                                    if self.context.account.network.eliteSettings.localPresentationOverride(peerId: peer.id.toInt64())?.hasName == true {
+                                    if self.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).hasName {
                                         segments = [.text(0, NSAttributedString(string: EnginePeer(peer).displayTitle(strings: self.strings, displayOrder: self.nameDisplayOrder, localSettings: self.context.account.network.eliteSettings), font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
                                     } else if !peerView.isContact, let user = peer as? TelegramUser, !user.flags.contains(.isSupport), user.botInfo == nil, let phone = user.phone, !phone.isEmpty {
                                         segments = [.text(0, NSAttributedString(string: formatPhoneNumber(context: self.context, number: phone), font: titleFont, textColor: titleTheme.rootController.navigationBar.primaryTextColor))]
@@ -311,9 +311,9 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                                 }
                                 if peer.id != self.context.account.peerId {
                                     let premiumConfiguration = PremiumConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 })
-                                    if peer.isFake {
+                                    if peer.isFake || (!peer.isScam && self.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).warningLabel == "fake") {
                                         titleCredibilityIcon = .fake
-                                    } else if peer.isScam {
+                                    } else if peer.isScam || (!peer.isFake && self.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).warningLabel == "scam") {
                                         titleCredibilityIcon = .scam
                                     } else if !hidePeerStatus, let emojiStatus = peer.emojiStatus {
                                         titleStatusIcon = .emojiStatus(emojiStatus)

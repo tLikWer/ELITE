@@ -6,6 +6,7 @@ import TelegramCore
 import SwiftSignalKit
 import ItemListUI
 import EliteAutomation
+import AvatarEditorScreen
 
 final class EliteAutomationCatalogController: EliteListController {
     private let store: EAStore
@@ -448,11 +449,27 @@ private final class EliteAutomationBlockController: EliteListController {
             if parameter.id == "emoji", block.component == "telegram.emojiStatus.set", case let .literal(.reference(.emoji, id)) = value, let fileId = Int64(id) {
                 return eliteAutomationEmojiStatusRow(context: self.context, fileId: fileId, action: { [weak self] in self?.editParameter(parameter, block: block) })
             }
+            if block.component.hasPrefix("history.") && parameter.id == "lastDay" {
+                let lastDay = value == .literal(.bool(true))
+                return .action(self.l("Когда удалены", "Deleted"), lastDay ? self.l("За 24 часа", "Last 24 Hours") : self.l("За всё время", "Any Time"), { [weak self] in
+                    self?.editParameter(parameter, block: block)
+                })
+            }
+            if block.component.hasPrefix("history.") && parameter.id == "incoming" {
+                let direction: String
+                switch value {
+                case .literal(.bool(true)): direction = self.l("Собеседника", "Incoming")
+                case .literal(.bool(false)): direction = self.l("Мои", "Mine")
+                case .literal(.null): direction = self.l("Все", "All")
+                default: direction = eaParameterTitle(parameter.id, expression: value, session: self.session)
+                }
+                return .action(self.l("Чьи сообщения", "Messages From"), direction, { [weak self] in self?.editParameter(parameter, block: block) })
+            }
             let title: String
             if parameter.id == "caption" && block.component == "telegram.sendMedia" && block.parameters[parameter.id] == nil { title = self.l("Сохранить исходную подпись", "Keep Original Caption") }
             else if parameter.id == "caption" && block.component == "telegram.sendMedia" && value == .literal(.text("")) { title = self.l("Без подписи", "No Caption") }
             else if parameter.id == "duration" && block.component == "telegram.emojiStatus.set" && block.parameters[parameter.id] == nil { title = self.l("Пока не изменю", "Until Changed") }
-            else if parameter.id == "incoming" && block.component == "telegram.latestMessage" && block.parameters[parameter.id] == nil { title = self.l("Любое сообщение", "Any Message") }
+            else if parameter.id == "incoming" && (block.component == "telegram.latestMessage" || block.component.hasPrefix("history.")) && block.parameters[parameter.id] == nil { title = self.l("Любое сообщение", "Any Message") }
             else { title = value == .literal(.null) ? self.l("Выбрать", "Choose") : eaParameterTitle(parameter.id, expression: value, session: self.session) }
             return .action(parameter.title, title, { [weak self] in self?.editParameter(parameter, block: block) })
         })
@@ -493,7 +510,11 @@ private final class EliteAutomationBlockController: EliteListController {
     }
     private func editParameter(_ parameter: EAParameterDescriptor, block: EABlock) {
         let update: (EAExpression) -> Void = { [weak self] value in guard let self else { return }; self.session.updateBlock(self.blockId) { $0.parameters[parameter.id] = value }; self.reloadEntries() }
-        if parameter.id == "caption" && block.component == "telegram.sendMedia" {
+        if block.component.hasPrefix("history.") && parameter.id == "lastDay" {
+            self.choices(self.l("Когда удалены", "Deleted"), labels: [self.l("За всё время", "Any Time"), self.l("За последние 24 часа", "Last 24 Hours")]) { update(.literal(.bool($0 == 1))) }
+        } else if block.component == "presentation.warningLabel" && parameter.id == "label" {
+            self.choices(self.l("Метка", "Label"), labels: [self.l("Без метки", "None"), "FAKE", "SCAM"]) { update(.literal(.text(["", "fake", "scam"][$0]))) }
+        } else if parameter.id == "caption" && block.component == "telegram.sendMedia" {
             self.choices(parameter.title, labels: [self.l("Сохранить исходную подпись", "Keep Original Caption"), self.l("Своя подпись с переменными", "Custom Caption with Variables"), self.l("Без подписи", "No Caption")]) { [weak self] index in
                 guard let self else { return }
                 if index == 0 { self.session.updateBlock(self.blockId) { $0.parameters.removeValue(forKey: "caption") }; self.reloadEntries() }
@@ -536,14 +557,28 @@ private final class EliteAutomationBlockController: EliteListController {
             self.choices(parameter.title, labels: [self.l("Обычная", "Normal"), self.l("Скрыта", "Hidden"), self.l("Печатает", "Typing"), self.l("Записывает голосовое", "Recording Voice"), self.l("Загружает фото", "Uploading Photo"), self.l("Загружает видео", "Uploading Video"), self.l("Загружает файл", "Uploading File"), self.l("Играет", "Playing Game"), self.l("Записывает видеосообщение", "Recording Video Message"), self.l("Загружает видеосообщение", "Uploading Video Message"), self.l("Выбирает стикер", "Choosing Sticker")]) { update(.literal(.text(EliteActivityMode.allCases[$0].rawValue))) }
         } else if parameter.id == "style" && block.component == "elite.editAnimation" {
             self.choices(parameter.title, labels: [self.l("Печатать текст", "Type Text"), self.l("Курсор", "Cursor"), self.l("По словам", "Word by Word"), self.l("Проявление", "Uncover"), self.l("Стереть и напечатать", "Erase and Type")]) { update(.literal(.number(Double($0)))) }
-        } else if parameter.id == "incoming" && block.component == "telegram.latestMessage" {
+        } else if parameter.id == "incoming" && (block.component == "telegram.latestMessage" || block.component.hasPrefix("history.")) {
             self.choices(parameter.title, labels: [self.l("Любое сообщение", "Any Message"), self.l("Только входящие", "Incoming Only"), self.l("Только мои", "My Messages Only")]) { [weak self] index in
                 guard let self else { return }
                 if index == 0 { self.session.updateBlock(self.blockId) { $0.parameters.removeValue(forKey: "incoming") }; self.reloadEntries() }
                 else { update(.literal(.bool(index == 1))) }
             }
+        } else if parameter.id == "colors" && ["presentation.set", "presentation.scopeGradient"].contains(block.component) {
+            var colors: [UInt32] = []
+            if case let .literal(.list(values)) = block.parameters[parameter.id] { colors = values.compactMap { $0.string.flatMap { UInt32($0.dropFirst(), radix: 16) } } }
+            let picker = AvatarBackgroundPickerController(context: self.context, title: self.l("Цвета фона", "Background Colors"), colors: colors) { selected in
+                update(.literal(.list(selected.map { .reference(type: .color, id: eaColorText($0)) })))
+            }
+            self.present(UINavigationController(rootViewController: picker), animated: true)
         } else if parameter.id == "gradient" && ["presentation.set", "presentation.scopeGradient"].contains(block.component) {
-            self.choices(parameter.title, labels: ["Aurora", self.l("Рассвет", "Sunrise"), self.l("Полночь", "Midnight"), self.l("Радуга", "Rainbow")]) { update(.literal(.text(["aurora", "sunrise", "midnight", "rainbow"][$0]))) }
+            self.choices(parameter.title, labels: ["Aurora", self.l("Рассвет", "Sunrise"), self.l("Полночь", "Midnight"), self.l("Радуга", "Rainbow")]) { [weak self] index in
+                guard let self else { return }
+                self.session.updateBlock(self.blockId) {
+                    $0.parameters["gradient"] = .literal(.text(["aurora", "sunrise", "midnight", "rainbow"][index]))
+                    $0.parameters.removeValue(forKey: "colors")
+                }
+                self.reloadEntries()
+            }
         } else if parameter.id == "animation" && ["presentation.set", "presentation.scopeGradient"].contains(block.component) {
             let modes = ["still", "shift", "rotate", "aurora", "pulse", "rainbow"]
             self.choices(parameter.title, labels: [self.l("Без движения", "Still"), self.l("Плавный переход", "Flow"), self.l("Вращение", "Rotate"), "Aurora", self.l("Пульсация", "Pulse"), self.l("Радуга", "Rainbow")]) { update(.literal(.text(modes[$0]))) }

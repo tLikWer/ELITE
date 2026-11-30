@@ -304,6 +304,9 @@ def main():
             ROOT / 'submodules/ContactsPeerItem/Sources/ContactsPeerItem.swift',
             ROOT / 'submodules/ChatListUI/Sources/Node/ChatListItem.swift',
             ROOT / 'submodules/TelegramUI/Components/ChatTitleView/Sources/ChatTitleView.swift',
+            ROOT / 'submodules/TelegramUI/Components/AvatarEditorScreen/Sources/AvatarBackgroundPickerController.swift',
+            CORE / 'PendingMessages/StandaloneSendMessage.swift',
+            ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoAvatarTransformContainerNode.swift',
             ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift',
             ROOT / 'submodules/TelegramUI/Components/PeerNameTextComponent/Sources/PeerNameTextComponent.swift',
         ])

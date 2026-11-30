@@ -1,5 +1,16 @@
 import Foundation
 
+struct EliteRetainedMessageFilter {
+    let incoming: Bool?
+    let since: Int32?
+
+    func matches(incoming: Bool, deletedAt: Int32) -> Bool {
+        if let expected = self.incoming, expected != incoming { return false }
+        if let since = self.since, deletedAt < since { return false }
+        return true
+    }
+}
+
 public struct EliteArchivedMessage: Codable, Equatable {
     public enum Kind: String { case edited, deleted }
     public let peerId: Int64

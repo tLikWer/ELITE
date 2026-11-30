@@ -7,7 +7,7 @@ import TelegramCore
 import TelegramPresentationData
 import SwiftSignalKit
 import AvatarNode
-import WallpaperGalleryScreen
+import AvatarEditorScreen
 
 final class EliteAvatarStyleController: EliteListController {
     private var style: EliteAvatarStyle { self.context.account.network.eliteSettings.avatarStyle }
@@ -23,7 +23,7 @@ final class EliteAvatarStyleController: EliteListController {
     override func sections() -> [[EliteRow]] {
         let style = self.style
         let name = self.l("Анна Иванова", "Anna Ivanova")
-        let image = eliteAvatarImage(style: style, first: self.l("Анна", "Anna"), last: self.l("Иванова", "Ivanova"), title: name, size: CGSize(width: 40, height: 40), round: true)
+        let image = eliteAvatarImage(style: style, first: self.l("Анна", "Anna"), last: self.l("Иванова", "Ivanova"), title: name, size: CGSize(width: 40, height: 40), round: true, colors: self.gradient.resolvedColors)
         let scope = style.scope == "selected" ? self.l("Из списка", "Selected") : (style.scope == "except" ? self.l("Все кроме списка", "Everyone except selected") : self.l("Все", "Everyone"))
         func action(_ title: String, _ detail: String = "", _ section: Int, _ row: Int) -> EliteRow {
             .action(title, detail, { [weak self] in self?.select(IndexPath(row: row, section: section)) })
@@ -42,12 +42,27 @@ final class EliteAvatarStyleController: EliteListController {
              action(self.l("Размер текста", "Text size"), "\(Int(style.fontScale * 100))%", 2, 3)],
             [.header(self.l("Цвета", "Colors")),
              action(self.l("Цвет текста", "Text color"), "", 3, 0),
-             action(self.l("Цвет фона", "Background color"), "", 3, 1),
-             .toggle(self.l("Градиент", "Gradient"), style.gradient, { [weak self] value in self?.update { $0.gradient = value } }),
-             action(self.l("Второй цвет", "Second color"), "", 3, 3),
-             action(self.l("Готовые сочетания", "Color presets"), "", 3, 4),
+             action(self.l("Фон", "Background"), "", 3, 1),
+             action(self.l("Движение", "Motion"), self.motionTitles[self.modes.firstIndex(of: self.gradient.mode) ?? 0], 3, 2),
              action(self.l("Сбросить оформление", "Reset appearance"), "", 3, 5)]
         ]
+    }
+    private let modes = EliteAvatarGradientAnimation.Mode.allCases
+    private var motionTitles: [String] {
+        [self.l("Без движения", "Still"), self.l("Смена цветов", "Color Flow"), self.l("Вращение", "Rotation"), "Aurora", self.l("Пульсация", "Pulse"), self.l("Радуга", "Rainbow")]
+    }
+    private var gradient: EliteAvatarGradientAnimation {
+        self.context.account.network.eliteSettings.defaultPresentationMask.gradientAnimation ?? .init(colors: self.style.gradient ? [self.style.background, self.style.secondary] : [self.style.background])
+    }
+    private func setGradient(_ change: (inout EliteAvatarGradientAnimation) -> Void) {
+        var gradient = self.gradient
+        change(&gradient)
+        self.context.account.network.eliteSettings.defaultPresentationMask.gradientAnimation = gradient
+        self.update {
+            $0.background = gradient.resolvedColors.first ?? $0.background
+            $0.secondary = gradient.resolvedColors.last ?? $0.secondary
+            $0.gradient = gradient.colors.count > 1
+        }
     }
     private func select(_ indexPath: IndexPath) {
         switch (indexPath.section, indexPath.row) {
@@ -60,64 +75,21 @@ final class EliteAvatarStyleController: EliteListController {
                 (editor.navigationController as? NavigationController)?.filterController(editor, animated: true)
             }))
         case (2, 3): self.choices(self.l("Размер текста", "Text size"), labels: ["75%", "100%", "125%", "150%"]) { [weak self] index in self?.update { $0.fontScale = [0.75, 1, 1.25, 1.5][index] } }
-        case (3, 0), (3, 1), (3, 3): self.push(EliteAvatarColorController(context: self.context, field: indexPath.row))
-        case (3, 4): self.choices(self.l("Готовые сочетания", "Color presets"), labels: [self.l("Чёрный / белый", "Black / white"), self.l("Белый / чёрный", "White / black"), self.l("Синий / фиолетовый", "Blue / violet"), self.l("Зелёный / бирюзовый", "Green / teal"), self.l("Оранжевый / розовый", "Orange / pink")]) { [weak self] index in
-            self?.update { value in
-                let colors: [(UInt32, UInt32, UInt32)] = [(0xffffff, 0, 0), (0, 0xffffff, 0xffffff), (0xffffff, 0x2481cc, 0x865bdb), (0xffffff, 0x239961, 0x19b6b6), (0xffffff, 0xed9045, 0xe65386)]
-                (value.foreground, value.background, value.secondary) = colors[index]; value.gradient = index >= 2
+        case (3, 0): self.push(EliteAutomationColorController(context: self.context, color: self.style.foreground) { [weak self] color in self?.update { $0.foreground = color } })
+        case (3, 1):
+            let picker = AvatarBackgroundPickerController(context: self.context, title: self.l("Фон", "Background"), colors: self.gradient.colors) { [weak self] colors in
+                self?.setGradient { $0.colors = colors }
             }
+            self.present(UINavigationController(rootViewController: picker), animated: true)
+        case (3, 2): self.choices(self.l("Движение", "Motion"), labels: self.motionTitles) { [weak self] index in
+            guard let self else { return }
+            self.setGradient { $0.mode = self.modes[index] }
         }
-        case (3, 5): self.update { value in let old = value; value = EliteAvatarStyle(); value.enabled = old.enabled; value.scope = old.scope; value.peerIds = old.peerIds }
+        case (3, 5):
+            self.context.account.network.eliteSettings.defaultPresentationMask.gradientAnimation = nil
+            self.update { value in let old = value; value = EliteAvatarStyle(); value.enabled = old.enabled; value.scope = old.scope; value.peerIds = old.peerIds }
         default: break
         }
-    }
-}
-
-private final class EliteAvatarColorController: ViewController {
-    private let context: AccountContext
-    private let panel: WallpaperColorPanelNode
-    private let preview = UIImageView()
-    private var style: EliteAvatarStyle
-    private var presentationDisposable: Disposable?
-    init(context: AccountContext, field: Int) {
-        self.context = context; self.style = context.account.network.eliteSettings.avatarStyle
-        let data = context.sharedContext.currentPresentationData.with { $0 }
-        self.panel = WallpaperColorPanelNode(theme: data.theme, strings: data.strings)
-        super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: data))
-        self.title = eliteText(context, "Цвет аватарки", "Avatar color")
-        self.panel.updateState { state in
-            var state = state; state.selection = 0; state.maximumNumberOfColors = 1
-            state.colors = [HSBColor(rgb: field == 0 ? self.style.foreground : (field == 1 ? self.style.background : self.style.secondary))]
-            return state
-        }
-        self.panel.colorsChanged = { [weak self] colors, _, ended in
-            guard let self, let color = colors.first else { return }
-            if field == 0 { self.style.foreground = color.rgb & 0xffffff } else if field == 1 { self.style.background = color.rgb & 0xffffff } else { self.style.secondary = color.rgb & 0xffffff }
-            self.updatePreview()
-            if ended { self.context.account.network.eliteSettings.avatarStyle = self.style }
-        }
-    }
-    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { self.presentationDisposable?.dispose() }
-    override func loadDisplayNode() {
-        self.displayNode = ASDisplayNode(); self.displayNode.backgroundColor = self.context.sharedContext.currentPresentationData.with { $0.theme.list.blocksBackgroundColor }
-        self.displayNodeDidLoad(); self.displayNode.addSubnode(self.panel); self.view.addSubview(self.preview)
-        self.preview.layer.cornerRadius = 50; self.preview.clipsToBounds = true; self.updatePreview()
-        self.presentationDisposable = (self.context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] data in
-            guard let self else { return }
-            self.displayNode.backgroundColor = data.theme.list.blocksBackgroundColor
-            self.panel.updateTheme(data.theme)
-            self.navigationBar?.updatePresentationData(NavigationBarPresentationData(presentationData: data), transition: .immediate)
-        })
-    }
-    private func updatePreview() { self.preview.image = eliteAvatarImage(style: self.style, first: "Anna", last: "Ivanova", title: "Anna Ivanova", size: CGSize(width: 100, height: 100)) }
-    override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
-        super.containerLayoutUpdated(layout, transition: transition)
-        let top = self.navigationLayout(layout: layout).navigationFrame.maxY
-        self.preview.frame = CGRect(x: (layout.size.width - 100) / 2, y: top + 16, width: 100, height: 100)
-        let height = min(360, max(160, layout.size.height - top - 140 - layout.insets(options: [.input]).bottom))
-        self.panel.frame = CGRect(x: 0, y: top + 132, width: layout.size.width, height: height)
-        self.panel.updateLayout(size: self.panel.frame.size, bottomInset: 0, transition: transition)
     }
 }
 

@@ -27,6 +27,12 @@ private struct LegacyArchiveSettings: Codable {
 @main
 struct EliteArchivePostboxTests {
     static func main() throws {
+        let oneDay = EliteRetainedMessageFilter(incoming: true, since: 86400)
+        expect(oneDay.matches(incoming: true, deletedAt: 86400), "Deletion exactly at the time boundary is included")
+        expect(!oneDay.matches(incoming: true, deletedAt: 86399), "Older deletion is excluded")
+        expect(!oneDay.matches(incoming: false, deletedAt: 86401), "Incoming filter excludes my messages")
+        expect(EliteRetainedMessageFilter(incoming: false, since: nil).matches(incoming: false, deletedAt: 0), "Mine over all time includes old messages")
+        expect(EliteRetainedMessageFilter(incoming: nil, since: nil).matches(incoming: true, deletedAt: 0), "No direction or time restriction")
         // Exercise the real comparison dependency as well as Codable persistence.
         let prefix = MemoryBuffer(data: Data([1]))
         let longer = MemoryBuffer(data: Data([1, 2]))

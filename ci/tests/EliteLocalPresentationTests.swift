@@ -20,6 +20,33 @@ func testEliteLocalPresentation() {
     presentationExpect(first.localDisplayTitle(peerId: 1, original: original) == "Sister", "Alias applies locally")
     presentationExpect(second.localDisplayTitle(peerId: 1, original: original) == original, "Same peer in another account is isolated")
     presentationExpect(first.localDisplayTitle(peerId: 2, original: original) == original, "Unselected peer preserves original")
+    var global = EliteLocalPresentationOverride()
+    global.deletedName = true
+    global.ghost = true
+    global.warningLabel = "scam"
+    global.gradientAnimation = .init(mode: .rotate, colors: [1, 2, 3, 4])
+    first.defaultPresentationMask = global
+    presentationExpect(first.localDisplayTitle(peerId: 1, original: original) == "Deleted Account", "Global mask takes priority over alias")
+    presentationExpect(second.presentationMask(peerId: 1).ghost == nil, "Global mask is isolated by account")
+    var exception = value
+    exception.deletedName = false
+    exception.ghost = false
+    exception.warningLabel = ""
+    exception.preventSending = true
+    first.setLocalPresentationOverride(peerId: 1, value: exception)
+    presentationExpect(first.localDisplayTitle(peerId: 1, original: original) == "Sister", "An individual chat may opt out")
+    presentationExpect(first.presentationMask(peerId: 1).warningLabel == "" && first.presentationMask(peerId: 2).warningLabel == "scam", "A label exception affects only one chat")
+    let restoredMask = EliteReadReceiptSettings(accountId: 100, defaults: defaults)
+    presentationExpect(restoredMask.presentationMask(peerId: 1).preventSending == true && restoredMask.presentationMask(peerId: 2).preventSending == nil, "Send blocking survives relaunch only for the chosen chat")
+    var globalStyle = EliteAvatarStyle()
+    globalStyle.enabled = true
+    globalStyle.onlyMissingPhotos = true
+    first.avatarStyle = globalStyle
+    presentationExpect(first.avatarPresentationOverride(peerId: 2, hasPhoto: false)?.gradientAnimation?.colors == [1, 2, 3, 4], "All selected colors survive global fallback")
+    presentationExpect(first.avatarPresentationOverride(peerId: 2, hasPhoto: true) == nil, "Real photo respects the global missing-photo filter")
+    first.avatarStyle = EliteAvatarStyle()
+    first.defaultPresentationMask = EliteLocalPresentationOverride()
+    first.setLocalPresentationOverride(peerId: 1, value: value)
     let persistentBeforeScope = defaults.dictionaryRepresentation()
     first.setChatHeaderGradient(peerId: 1, value: .preset("rainbow"))
     presentationExpect(first.avatarPresentationOverride(peerId: 1, hasPhoto: false, surface: .chatHeader)?.gradientAnimation == .preset("rainbow"), "Open header receives transient gradient")

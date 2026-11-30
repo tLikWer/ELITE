@@ -87,6 +87,9 @@ public func peerAvatarImageData(postbox: Postbox, peerReference: PeerReference?,
 
 public func peerAvatarCompleteImage(account: Account, peer: EnginePeer, forceProvidedRepresentation: Bool = false, representation: TelegramMediaImageRepresentation? = nil, size: CGSize, round: Bool = true, font: UIFont = avatarPlaceholderFont(size: 13.0), drawLetters: Bool = true, fullSize: Bool = false, blurred: Bool = false) -> Signal<UIImage?, NoError> {
     let settings = account.network.eliteSettings
+    if !forceProvidedRepresentation, settings.presentationMask(peerId: peer.id.toInt64()).ghost == true {
+        return .single(generateDeletedAccountAvatarImage(size: size))
+    }
     if !forceProvidedRepresentation, let style = settings.resolvedAvatarStyle(peerId: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil) {
         if let image = eliteLocalAvatarImage(settings: settings, peerId: peer.id.toInt64(), size: size, round: round) { return .single(image) }
         var first = peer.debugDisplayTitle; var last = ""
@@ -94,7 +97,7 @@ public func peerAvatarCompleteImage(account: Account, peer: EnginePeer, forcePro
         let local = settings.localPresentationOverride(peerId: peer.id.toInt64())
         first = local?.firstName ?? first; last = local?.lastName ?? last
         let title = settings.localDisplayTitle(peerId: peer.id.toInt64(), original: peer.debugDisplayTitle, first: first, last: last)
-        return .single(eliteAvatarImage(style: style, first: first, last: last, title: title, size: size, round: round))
+        return .single(eliteAvatarImage(style: style, first: first, last: last, title: title, size: size, round: round, colors: settings.avatarPresentationOverride(peerId: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil)?.gradientAnimation?.resolvedColors))
     }
 
     return peerAvatarCompleteImage(

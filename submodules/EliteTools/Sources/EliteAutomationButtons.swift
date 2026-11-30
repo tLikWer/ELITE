@@ -111,6 +111,7 @@ final class EliteAutomationButtonController: EliteListController {
     private var activeGesture = "tap"
     private var sessions: [String: EliteAutomationEditorSession] = [:]
     private var editors: [String: EliteAutomationWorkflowEditor] = [:]
+    private var photoPicker: EliteLocalAvatarPhotoPicker?
     private var showAppearance = false
     private var showSettings = false
     private var workflowOffset = 0
@@ -139,6 +140,7 @@ final class EliteAutomationButtonController: EliteListController {
         let settings: [[EliteRow]] = [
             [.input(self.l("Название", "Title"), button.title, { [weak self] value in self?.update { $0.title = value } }),
              .action(self.l("Значок", "Icon"), "", { [weak self] in guard let self else { return }; self.push(EliteAutomationIconController(context: self.context) { [weak self] value in self?.update { $0.icon = value } }) }),
+             .action(self.l("Своё изображение", "Choose Image"), "", { [weak self] in self?.chooseImage() }),
              .action(self.l("Цвет значка", "Icon Color"), "", { [weak self] in self?.color(button.color) { $0.color = $1 } }),
              .action(self.l("Цвет фона", "Background Color"), "", { [weak self] in self?.color(button.background) { $0.background = $1 } }),
              .action(self.l("Градиент", "Gradient"), button.gradient.isEmpty ? self.l("Нет", "None") : self.l("Включён", "Enabled"), { [weak self] in self?.gradient() }),
@@ -197,6 +199,25 @@ final class EliteAutomationButtonController: EliteListController {
     }
     override func reorderEntries(from: Int, to: Int) -> Bool {
         self.workflow?.reorder(from: from, to: to, offset: self.workflowOffset) ?? false
+    }
+    private func chooseImage() {
+        let picker = EliteLocalAvatarPhotoPicker { [weak self] image in
+            guard let self else { return }
+            self.photoPicker = nil
+            guard let image, image.size.width > 0, image.size.height > 0 else { return }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let size = CGSize(width: 63, height: 63)
+            let factor = min(size.width / image.size.width, size.height / image.size.height)
+            let width = image.size.width * factor
+            let height = image.size.height * factor
+            let data = UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
+                image.draw(in: CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height))
+            }
+            self.update { $0.icon = "elite-png:" + data.base64EncodedString() }
+        }
+        self.photoPicker = picker
+        self.present(picker.controller, animated: true)
     }
     private func gestureTitle(_ gesture: String) -> String {
         switch gesture { case "long": return self.l("Долгое нажатие", "Long Press"); case "double": return self.l("Двойное нажатие", "Double Tap"); default: return self.l("Обычное нажатие", "Tap") }

@@ -172,6 +172,7 @@ func chatHistoryEntriesForView(
     let elitePhrases = eliteSettings.filterEnabled ? EliteContentTools.filterPhrases(eliteSettings.filterWords) : []
     var count = 0
     loop: for entry in view.entries {
+        if entry.message.attributes.contains(where: { ($0 as? EliteDeletedMessageAttribute)?.isHidden == true }) { continue }
         var message = entry.message.withAppliedEphemeralReplacementMessage()
         if message.flags.contains(.Incoming), !message.media.contains(where: { $0 is TelegramMediaAction }),
             EliteContentTools.matches(message.text, phrases: elitePhrases) {
@@ -494,6 +495,7 @@ func chatHistoryEntriesForView(
                     let selection: ChatHistoryMessageSelection = .none
                     
                     let topMessage = messages[0]
+                    if topMessage.attributes.contains(where: { ($0 as? EliteDeletedMessageAttribute)?.isHidden == true }) { continue loop }
                     
                     var hasTopicCreated = false
                     inner: for media in topMessage.media {

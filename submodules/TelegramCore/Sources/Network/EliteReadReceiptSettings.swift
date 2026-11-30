@@ -241,7 +241,13 @@ public final class EliteReadReceiptSettings {
     }
 
     public func avatarPresentationOverride(peerId: Int64, hasPhoto: Bool, surface: EliteAvatarPresentationSurface = .standard) -> EliteLocalPresentationOverride? {
-        let value = self.localPresentationOverride(peerId: peerId)
+        var value = self.localPresentationOverride(peerId: peerId)
+        if value?.gradientAnimation == nil, value?.avatarStyle == nil, value?.avatarImageId == nil,
+           let gradient = self.defaultPresentationMask.gradientAnimation, self.avatarStyle.applies(to: peerId, hasPhoto: hasPhoto) {
+            var inherited = value ?? EliteLocalPresentationOverride()
+            inherited.gradientAnimation = gradient
+            value = inherited
+        }
         guard surface == .chatHeader, let gradient = self.chatHeaderGradient(peerId: peerId), !hasPhoto, value?.avatarImageId == nil else { return value }
         return (value ?? EliteLocalPresentationOverride()).applyingChatHeaderGradient(gradient, fallback: self.avatarStyle, hasPhoto: hasPhoto)
     }
@@ -254,8 +260,24 @@ public final class EliteReadReceiptSettings {
         return fallback.applies(to: peerId, hasPhoto: hasPhoto) ? fallback : nil
     }
 
+    public var defaultPresentationMask: EliteLocalPresentationOverride {
+        get {
+            guard let data = self.defaults?.data(forKey: self.prefix + "presentationMask"),
+                  let value = try? JSONDecoder().decode(EliteLocalPresentationOverride.self, from: data) else { return .init() }
+            return value
+        }
+        set {
+            if let data = try? JSONEncoder().encode(newValue) { self.set(data, key: "presentationMask") }
+        }
+    }
+
+    public func presentationMask(peerId: Int64) -> EliteLocalPresentationOverride {
+        return (self.localPresentationOverride(peerId: peerId) ?? .init()).inheritingMask(self.defaultPresentationMask)
+    }
+
     public func localDisplayTitle(peerId: Int64, original: String, first: String = "", last: String = "", lastNameFirst: Bool = false) -> String {
-        return self.localPresentationOverride(peerId: peerId)?.displayTitle(original: original, first: first, last: last, lastNameFirst: lastNameFirst) ?? original
+        let mask = self.presentationMask(peerId: peerId)
+        return mask.displayTitle(original: original, first: first, last: last, lastNameFirst: lastNameFirst)
     }
 
     public func nextDelivery(peerId: Int64) -> String {

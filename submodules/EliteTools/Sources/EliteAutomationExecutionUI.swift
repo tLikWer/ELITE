@@ -12,6 +12,7 @@ func eaPermissionTitle(_ permission: String, context: AccountContext) -> String 
     switch permission {
     case "telegram.write": return eliteText(context, "Отправка сообщений, изменения чатов и своего профиля в Telegram", "Send messages and change chats and your Telegram profile")
     case "local.settings": return eliteText(context, "Изменение настроек Elite на устройстве", "Change Elite settings on this device")
+    case "local.history.erase": return eliteText(context, "Удаление сохранённых копий сообщений с устройства", "Erase retained messages from this device")
     case "local.presentation": return eliteText(context, "Изменение оформления профилей только для вас", "Customize how profiles appear to you")
     case "local.clipboard": return eliteText(context, "Копирование в буфер обмена", "Copy to clipboard")
     case "local.navigation": return eliteText(context, "Открытие чатов и профилей", "Open chats and profiles")

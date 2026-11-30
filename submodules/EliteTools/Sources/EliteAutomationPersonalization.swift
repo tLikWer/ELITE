@@ -6,6 +6,8 @@ import TelegramCore
 import SwiftSignalKit
 import ItemListUI
 import AvatarNode
+import MapResourceToAvatarSizes
+import AvatarEditorScreen
 
 public func eliteLocalCustomizationController(context: AccountContext) -> ViewController {
     EliteAvatarController(context: context)
@@ -50,6 +52,17 @@ final class EliteAvatarController: EliteListController {
             }),
             .info(self.l("Изменения видны только вам.", "Changes are visible only to you."))
         ]]
+        result[0].insert(.action(self.l("Мой аватар", "My Avatar"), "", { [weak self] in
+            guard let self else { return }
+            self.request.set((self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId)) |> deliverOnMainQueue).start(next: { [weak self] peer in
+                guard let self, let peer else { return }
+                self.push(EliteLocalPeerCustomizationController(context: self.context, peer: peer))
+            }))
+        }), at: 0)
+        result.append([.action(self.l("Оформление всех чатов", "Appearance for All Chats"), "", { [weak self] in
+            guard let self else { return }
+            self.push(EliteProfileMaskController(context: self.context, peer: nil))
+        })])
         let peers = self.peers.sorted { self.peerTitle($0).localizedCaseInsensitiveCompare(self.peerTitle($1)) == .orderedAscending }
         result.append([.header(self.l("Для отдельных пользователей", "For Individual Users"))] + peers.map { peer in
             .action(self.peerTitle(peer), "", { [weak self] in
@@ -79,6 +92,9 @@ final class EliteAvatarController: EliteListController {
 
 private final class EliteLocalPeerCustomizationController: EliteListController {
     private let peer: EnginePeer
+    private let upload = MetaDisposable()
+    private var uploading = false
+    deinit { self.upload.dispose() }
     private var photoPicker: EliteLocalAvatarPhotoPicker?
     private var value: EliteLocalPresentationOverride {
         self.context.account.network.eliteSettings.localPresentationOverride(peerId: self.peer.id.toInt64()) ?? EliteLocalPresentationOverride()
@@ -104,8 +120,10 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
         let gradient = value.gradientAnimation
         let original = self.peer.debugDisplayTitle
         let style = value.resolvedAvatarStyle(fallback: self.context.account.network.eliteSettings.avatarStyle, peerId: self.peer.id.toInt64(), hasPhoto: false) ?? EliteAvatarStyle()
-        let title = value.alias ?? value.firstName ?? original
-        let preview = eliteLocalAvatarImage(settings: self.context.account.network.eliteSettings, peerId: self.peer.id.toInt64(), size: CGSize(width: 52, height: 52), round: true) ?? eliteAvatarImage(style: style, first: title, last: value.lastName ?? "", title: title, size: CGSize(width: 52, height: 52), round: true)
+        let settings = self.context.account.network.eliteSettings
+        let mask = settings.presentationMask(peerId: self.peer.id.toInt64())
+        let title = mask.displayTitle(original: original, first: self.peerFirst, last: self.peerLast)
+        let preview = self.avatarImage(size: CGSize(width: 52, height: 52), round: true, style: style, title: title)
         var result: [[EliteRow]] = [
             [.preview(title, preview), .info(self.l("Изменения видны только вам.", "Changes are visible only to you.")),
              .info(self.l("Оригинальное имя: ", "Original name: ") + original),
@@ -128,6 +146,16 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
                  })
              })]
         ]
+        result.append([.action(self.l("Облик и отправка", "Appearance and Sending"), "", { [weak self] in
+            guard let self else { return }
+            self.push(EliteProfileMaskController(context: self.context, peer: self.peer))
+        })])
+        if value.avatarImageId != nil || gradient != nil || value.avatarStyle != nil || value.initials != nil || mask.ghost == true {
+            result.append([.action(self.uploading ? self.l("Загрузка…", "Uploading…") : self.l("Установить как моё фото Telegram", "Set as My Telegram Photo"), "", { [weak self] in
+                guard let self, !self.uploading else { return }
+                eliteActions(self, context: self.context, title: self.l("Опубликовать это фото в вашем профиле Telegram?", "Publish this photo to your Telegram profile?"), actions: [(self.l("Установить фото", "Set Photo"), false, { [weak self] in self?.publish(style: style, title: title) })])
+            })])
+        }
         if value.avatarImageId != nil {
             result.append([.action(self.l("Убрать фото", "Remove Photo"), "", { [weak self] in
                 guard let self else { return }
@@ -136,7 +164,7 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
             })])
         }
         if let gradient {
-            var rows: [EliteRow] = [.header(self.l("Анимация градиента", "Gradient animation")),
+            let rows: [EliteRow] = [.header(self.l("Анимация градиента", "Gradient animation")),
                 .action(self.l("Движение", "Motion"), self.gradientModeTitle(gradient.mode), { [weak self] in
                     guard let self else { return }
                     let modes = EliteAvatarGradientAnimation.Mode.allCases
@@ -151,18 +179,7 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
                     guard let self else { return }
                     self.choices(self.l("Интенсивность", "Intensity"), labels: ["25%", "50%", "75%", "100%"]) { [weak self] index in self?.update { $0.gradientAnimation?.intensity = [0.25, 0.5, 0.75, 1][index] } }
                 })]
-            rows += gradient.colors.enumerated().map { index, color in
-                .action(self.l("Цвет ", "Color ") + "\(index + 1)", "", { [weak self] in
-                    guard let self else { return }
-                    self.push(EliteAutomationColorController(context: self.context, color: color) { [weak self] color in
-                        self?.update { value in
-                            guard let count = value.gradientAnimation?.colors.count, index < count else { return }
-                            value.gradientAnimation?.colors[index] = color
-                        }
-                    })
-                })
-            }
-            result.append(rows)
+            result.append(rows + [.action(self.l("Сбросить фон", "Reset Background"), "", { [weak self] in self?.update { $0.gradientAnimation = nil } })])
         }
         result.append([.action(self.l("Сбросить оформление", "Reset Appearance"), "", { [weak self] in
             guard let self else { return }
@@ -204,15 +221,99 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
         self.present(picker.controller, animated: true)
     }
     private func chooseGradient() {
-        self.choices(self.l("Градиент", "Gradient"), labels: [self.l("По умолчанию", "Default"), self.l("Северное сияние", "Aurora"), self.l("Рассвет", "Sunrise"), self.l("Полночь", "Midnight"), self.l("Радуга", "Rainbow")]) { [weak self] index in
-            self?.update { value in
-                value.gradientAnimation = index == 0 ? nil : .preset(["", "aurora", "sunrise", "midnight", "rainbow"][index])
+        let picker = AvatarBackgroundPickerController(context: self.context, title: self.l("Фон", "Background"), colors: self.value.gradientAnimation?.colors ?? []) { [weak self] colors in
+            self?.update {
+                var gradient = $0.gradientAnimation ?? EliteAvatarGradientAnimation()
+                gradient.colors = colors
+                $0.gradientAnimation = gradient
             }
         }
+        self.present(UINavigationController(rootViewController: picker), animated: true)
+    }
+    private var peerFirst: String {
+        if case let .user(user) = self.peer { return user.firstName ?? "" }
+        return self.peer.debugDisplayTitle
+    }
+    private var peerLast: String {
+        if case let .user(user) = self.peer { return user.lastName ?? "" }
+        return ""
+    }
+    private func avatarImage(size: CGSize, round: Bool, style: EliteAvatarStyle, title: String) -> UIImage {
+        let settings = self.context.account.network.eliteSettings
+        let id = self.peer.id.toInt64()
+        if settings.presentationMask(peerId: id).ghost == true, let ghost = generateDeletedAccountAvatarImage(size: size) { return ghost }
+        if let photo = eliteLocalAvatarImage(settings: settings, peerId: id, size: size, round: round) { return photo }
+        let value = self.value
+        return eliteAvatarImage(style: style, first: value.firstName ?? self.peerFirst, last: value.lastName ?? self.peerLast, title: title, size: size, round: round, colors: value.gradientAnimation?.resolvedColors)
+    }
+    private func publish(style: EliteAvatarStyle, title: String) {
+        guard !self.uploading else { return }
+        let size = CGSize(width: 512, height: 512)
+        let image = self.avatarImage(size: size, round: false, style: style, title: title)
+        guard let data = image.jpegData(compressionQuality: 0.94) else { return }
+        let context = self.context
+        let resource = LocalFileMediaResource(fileId: Int64.random(in: Int64.min ... Int64.max))
+        context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data)
+        self.uploading = true
+        self.reloadEntries()
+        let signal = context.engine.peers.updatePeerPhoto(peerId: context.account.peerId, photo: context.engine.peers.uploadedPeerPhoto(resource: EngineMediaResource(resource)), mapResourceToAvatarSizes: { resource, representations in
+            mapResourceToAvatarSizes(engine: context.engine, resource: resource, representations: representations)
+        })
+        self.upload.set((signal |> deliverOnMainQueue).start(next: { [weak self] status in
+            guard let self, case .complete = status else { return }
+            self.uploading = false
+            self.reloadEntries()
+            eliteAlert(self, context: context, title: self.l("Фото профиля обновлено", "Profile Photo Updated"), text: "")
+        }, error: { [weak self] _ in
+            guard let self else { return }
+            self.uploading = false
+            self.reloadEntries()
+            eliteAlert(self, context: context, title: self.l("Не удалось установить фото", "Could Not Set Photo"), text: "")
+        }))
     }
 }
 
-private final class EliteLocalAvatarPhotoPicker: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+final class EliteProfileMaskController: EliteListController {
+    private let peer: EnginePeer?
+    init(context: AccountContext, peer: EnginePeer?) {
+        self.peer = peer
+        super.init(context: context, title: peer?.debugDisplayTitle ?? eliteText(context, "Все чаты", "All Chats"))
+    }
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    private func update(_ change: (inout EliteLocalPresentationOverride) -> Void) {
+        let settings = self.context.account.network.eliteSettings
+        if let id = self.peer?.id.toInt64() {
+            var value = settings.localPresentationOverride(peerId: id) ?? .init()
+            change(&value)
+            settings.setLocalPresentationOverride(peerId: id, value: value)
+        } else {
+            var value = settings.defaultPresentationMask
+            change(&value)
+            settings.defaultPresentationMask = value
+        }
+        self.reloadEntries()
+    }
+    override func sections() -> [[EliteRow]] {
+        let settings = self.context.account.network.eliteSettings
+        let mask = self.peer.map { settings.presentationMask(peerId: $0.id.toInt64()) } ?? settings.defaultPresentationMask
+        var rows: [EliteRow] = [
+            .toggle(self.l("Аватар-призрак", "Ghost Avatar"), mask.ghost == true, { [weak self] enabled in self?.update { $0.ghost = enabled } }),
+            .toggle(self.l("Имя Deleted Account", "Deleted Account Name"), mask.deletedName == true, { [weak self] enabled in self?.update { $0.deletedName = enabled } }),
+            .action(self.l("Метка", "Label"), mask.warningLabel?.uppercased() ?? "", { [weak self] in
+                guard let self else { return }
+                self.choices(self.l("Метка", "Label"), labels: [self.l("Без метки", "None"), "FAKE", "SCAM"]) { index in self.update { $0.warningLabel = ["", "fake", "scam"][index] } }
+            })]
+        if let peer = self.peer, case .user = peer, peer.id != self.context.account.peerId {
+            rows.append(.toggle(self.l("Блокировать мои сообщения", "Block My Outgoing Messages"), mask.preventSending == true, { [weak self] enabled in self?.update { $0.preventSending = enabled } }))
+        }
+        rows.append(.action(self.l("Сбросить", "Reset"), "", { [weak self] in self?.update {
+            $0.ghost = nil; $0.deletedName = nil; $0.warningLabel = nil; $0.preventSending = nil
+        } }))
+        return [rows]
+    }
+}
+
+final class EliteLocalAvatarPhotoPicker: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
     let controller = UIImagePickerController()
     private let completion: (UIImage?) -> Void
     init(completion: @escaping (UIImage?) -> Void) {

@@ -16,9 +16,19 @@ struct EliteMessageArchiveCaptureState {
 /// A local tombstone: the server no longer has this ordinary cloud message.
 public final class EliteDeletedMessageAttribute: MessageAttribute {
     public let deletedAt: Int32
-    public init(deletedAt: Int32) { self.deletedAt = deletedAt }
-    public init(decoder: PostboxDecoder) { self.deletedAt = decoder.decodeInt32ForKey("at", orElse: 0) }
-    public func encode(_ encoder: PostboxEncoder) { encoder.encodeInt32(self.deletedAt, forKey: "at") }
+    public let isHidden: Bool
+    public init(deletedAt: Int32, isHidden: Bool = false) {
+        self.deletedAt = deletedAt
+        self.isHidden = isHidden
+    }
+    public init(decoder: PostboxDecoder) {
+        self.deletedAt = decoder.decodeInt32ForKey("at", orElse: 0)
+        self.isHidden = decoder.decodeInt32ForKey("h", orElse: 0) != 0
+    }
+    public func encode(_ encoder: PostboxEncoder) {
+        encoder.encodeInt32(self.deletedAt, forKey: "at")
+        encoder.encodeInt32(self.isHidden ? 1 : 0, forKey: "h")
+    }
 }
 
 private func eliteArchivedResourceIds(_ media: Media, into ids: inout Set<MediaResourceId>, depth: Int = 0) {
@@ -176,6 +186,54 @@ public func eliteDeleteMessagesFromServer(_ ids: [MessageId], transaction: Trans
 }
 
 public extension TelegramEngine.Messages {
+    enum RetainedMessageAction { case hide, show, purge }
+
+    func manageRetainedMessages(peerId: PeerId, action: RetainedMessageAction, incoming: Bool?, since: Int32?) -> Signal<Int, NoError> {
+        let namespace = Namespaces.Message.Cloud
+        let end = MessageIndex.lowerBound(peerId: peerId, namespace: namespace)
+        let filter = EliteRetainedMessageFilter(incoming: incoming, since: since)
+        func page(_ cursor: MessageIndex, _ count: Int) -> Signal<Int, NoError> {
+            return self.account.postbox.transaction { transaction -> (MessageIndex?, Int) in
+                let batch = transaction.getMessages(peerId: peerId, namespace: namespace, from: cursor, includeFrom: false, to: end, limit: 128)
+                var affected = 0
+                var purge = Set<Int32>()
+                for message in batch {
+                    guard let marker = message.attributes.compactMap({ $0 as? EliteDeletedMessageAttribute }).first,
+                          filter.matches(incoming: message.flags.contains(.Incoming), deletedAt: marker.deletedAt) else { continue }
+                    if action == .purge {
+                        purge.insert(message.id.id)
+                    } else {
+                        guard marker.isHidden != (action == .hide) else { continue }
+                        transaction.updateMessage(message.id, update: { message in
+                            let attributes = message.attributes.filter { !($0 is EliteDeletedMessageAttribute) } + [EliteDeletedMessageAttribute(deletedAt: marker.deletedAt, isHidden: action == .hide)]
+                            return .update(StoreMessage(id: message.id, customStableId: nil, globallyUniqueId: message.globallyUniqueId, groupingKey: message.groupingKey, threadId: message.threadId, timestamp: message.timestamp, flags: StoreMessageFlags(message.flags), tags: message.tags, globalTags: message.globalTags, localTags: message.localTags, forwardInfo: message.forwardInfo.map { StoreMessageForwardInfo(authorId: $0.author?.id, sourceId: $0.source?.id, sourceMessageId: $0.sourceMessageId, date: $0.date, authorSignature: $0.authorSignature, psaType: $0.psaType, flags: $0.flags) }, authorId: message.author?.id, text: message.text, attributes: attributes, media: message.media))
+                        })
+                    }
+                    affected += 1
+                }
+                if action == .purge && (!purge.isEmpty || batch.count < 128) {
+                    transaction.deleteMessages(purge.map { MessageId(peerId: peerId, namespace: namespace, id: $0) }, forEachMedia: nil)
+                    var archive = transaction.getPreferencesEntry(key: PreferencesKeys.eliteMessageArchive)?.get(EliteMessageArchive.self) ?? EliteMessageArchive()
+                    if batch.count < 128 {
+                        for record in archive.records where record.peerId == peerId.toInt64() && record.namespace == namespace && record.kind == .deleted && filter.matches(incoming: record.incoming, deletedAt: record.capturedAt) {
+                            if purge.insert(record.messageId).inserted { affected += 1 }
+                        }
+                    }
+                    let before = archive.records.count
+                    archive.records.removeAll { $0.peerId == peerId.toInt64() && $0.namespace == namespace && purge.contains($0.messageId) }
+                    if archive.records.count != before {
+                        transaction.updatePreferencesEntry(key: PreferencesKeys.eliteMessageArchive, { _ in PreferencesEntry(archive) })
+                    }
+                }
+                return (batch.count == 128 ? batch.last?.index : nil, count + affected)
+            } |> mapToSignal { next, count in
+                if let next { return page(next, count) }
+                return .single(count)
+            }
+        }
+        return page(.upperBound(peerId: peerId, namespace: namespace), 0)
+    }
+
     func eliteRemoveDeletedMessage(id: EngineMessage.Id) -> Signal<Void, NoError> {
         return self.account.postbox.transaction { transaction in
             guard let message = transaction.getMessage(id), message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) else { return }
