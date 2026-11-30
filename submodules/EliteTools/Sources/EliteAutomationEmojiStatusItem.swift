@@ -48,11 +48,9 @@ private final class EliteAutomationEmojiStatusNode: ListViewItemNode, ItemListIt
     private let title = UILabel()
     private let chevron = UIImageView()
     private var item: EliteAutomationEmojiStatusItem?
-    private var visible = false
     private var hierarchyVisible = false
     override var visibility: ListViewItemNodeVisibility {
         didSet {
-            if case .none = self.visibility { self.visible = false } else { self.visible = true }
             self.updateEmoji()
         }
     }
@@ -89,7 +87,7 @@ private final class EliteAutomationEmojiStatusNode: ListViewItemNode, ItemListIt
         let _ = self.emoji.update(transition: .immediate, component: AnyComponent(EmojiStatusComponent(
             context: item.context, animationCache: item.context.animationCache, animationRenderer: item.context.animationRenderer,
             content: .animation(content: .customEmoji(fileId: item.fileId), size: CGSize(width: 32, height: 32), placeholderColor: item.presentation.theme.list.itemSecondaryTextColor.withAlphaComponent(0.15), themeColor: item.presentation.theme.list.itemAccentColor, loopMode: .count(1)),
-            isVisibleForAnimations: self.visible && self.hierarchyVisible, action: nil
+            isVisibleForAnimations: self.visibility != .none && self.hierarchyVisible, action: nil
         )), environment: {}, containerSize: CGSize(width: 32, height: 32))
         if let view = self.emoji.view, view.superview == nil { view.isUserInteractionEnabled = false; self.view.addSubview(view) }
     }
