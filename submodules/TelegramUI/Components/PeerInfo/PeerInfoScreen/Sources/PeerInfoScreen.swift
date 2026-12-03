@@ -6838,37 +6838,31 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                 if let primary = primary {
                     let size = CGSize(width: 31.0, height: 31.0)
                     let inset: CGFloat = 3.0
-                    if let signal = peerAvatarImage(account: primary.0, peerReference: PeerReference(primary.1), authorOfMessage: nil, representation: primary.1.profileImageRepresentations.first, displayDimensions: size, inset: 3.0, emptyColor: nil, synchronousLoad: false) {
-                        return signal
-                        |> map { imageVersions -> (UIImage, UIImage)? in
-                            if let image = imageVersions?.0 {
-                                return (image.withRenderingMode(.alwaysOriginal), image.withRenderingMode(.alwaysOriginal))
-                            } else {
-                                return nil
-                            }
+                    let settings = primary.0.network.eliteSettings
+                    let id = primary.1.id.toInt64()
+                    let appearance = Signal<(EliteLocalPresentationOverride, EliteAvatarStyle, EliteAvatarGradientAnimation?), NoError> { subscriber in
+                        let emit = {
+                            let gradient = settings.avatarPresentationOverride(peerId: id, hasPhoto: primary.1.smallProfileImage != nil)?.gradientAnimation
+                            subscriber.putNext((settings.presentationMask(peerId: id), settings.avatarStyle, gradient))
                         }
-                    } else {
-                        return Signal { subscriber in
-                            let avatarFont = avatarPlaceholderFont(size: 13.0)
-                            var displayLetters = primary.1.displayLetters
-                            if displayLetters.count == 2 && displayLetters[0].isSingleEmoji && displayLetters[1].isSingleEmoji {
-                                displayLetters = [displayLetters[0]]
-                            }
-                            let image = generateImage(size, rotatedContext: { size, context in
-                                context.clear(CGRect(origin: CGPoint(), size: size))
-                                context.translateBy(x: inset, y: inset)
-                                
-                                drawPeerAvatarLetters(context: context, size: CGSize(width: size.width - inset * 2.0, height: size.height - inset * 2.0), font: avatarFont, letters: displayLetters, peerId: primary.1.id, nameColor: primary.1.nameColor)
-                            })?.withRenderingMode(.alwaysOriginal)
-                            if let image = image {
-                                subscriber.putNext((image, image))
-                            } else {
-                                subscriber.putNext(nil)
-                            }
-                            subscriber.putCompletion()
-                            return EmptyDisposable
+                        let observer = EliteReadReceiptSettings.observeChanges(emit)
+                        emit()
+                        return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
+                    }
+                    return appearance
+                    |> distinctUntilChanged(isEqual: { $0.0 == $1.0 && $0.1 == $1.1 && $0.2 == $1.2 })
+                    |> mapToSignal { _ in
+                        let diameter = size.width - inset * 2
+                        return peerAvatarCompleteImage(account: primary.0, peer: primary.1, size: CGSize(width: diameter, height: diameter))
+                        |> map { avatar -> (UIImage, UIImage)? in
+                            guard let avatar, let image = generateImage(size, rotatedContext: { size, cg in
+                                cg.clear(CGRect(origin: .zero, size: size))
+                                UIGraphicsPushContext(cg)
+                                avatar.draw(in: CGRect(x: inset, y: inset, width: diameter, height: diameter))
+                                UIGraphicsPopContext()
+                            })?.withRenderingMode(.alwaysOriginal) else { return nil }
+                            return (image, image)
                         }
-                        |> runOn(.concurrentDefaultQueue())
                     }
                 } else {
                     return .single(nil)
@@ -7265,7 +7259,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                         title = presentationData.strings.DialogList_SavedMessages
                         iconSource = nil
                     } else {
-                        title = itemPeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+                        title = itemPeer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder, localSettings: context.account.network.eliteSettings)
                         iconSource = ContextMenuActionItemIconSource(size: avatarSize, signal: peerAvatarCompleteImage(account: context.account, peer: itemPeer, size: avatarSize))
                     }
                 }

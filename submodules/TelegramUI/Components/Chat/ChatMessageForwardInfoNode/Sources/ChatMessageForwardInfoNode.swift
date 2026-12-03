@@ -294,9 +294,9 @@ public class ChatMessageForwardInfoNode: ASDisplayNode {
             let peerString: String
             if let peer = peer {
                 if let authorName = authorName {
-                    peerString = "\(peer.displayTitle(strings: strings, displayOrder: presentationData.nameDisplayOrder)) (\(authorName))"
+                    peerString = "\(peer.displayTitle(strings: strings, displayOrder: presentationData.nameDisplayOrder, localSettings: context.account.network.eliteSettings)) (\(authorName))"
                 } else {
-                    peerString = peer.displayTitle(strings: strings, displayOrder: presentationData.nameDisplayOrder)
+                    peerString = peer.displayTitle(strings: strings, displayOrder: presentationData.nameDisplayOrder, localSettings: context.account.network.eliteSettings)
                 }
             } else if let authorName = authorName {
                 peerString = authorName

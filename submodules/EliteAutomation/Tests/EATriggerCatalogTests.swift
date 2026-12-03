@@ -13,7 +13,9 @@ final class EATriggerCatalogTests: XCTestCase {
         let registry = self.registry(["message.received", "custom.deviceEvent"])
         registry.register(.init(id: "notAnEvent", title: "Not an Event", category: "Test", kind: .action))
         let entries = EATriggerCatalog.entries(registry: registry)
-        XCTAssertEqual(Set(entries.map(\.id)), Set(registry.components(kind: .trigger).map(\.id)))
+        XCTAssertEqual(Set(entries.map(\.id)), Set(registry.components(kind: .trigger).map(\.id)).subtracting(["button.pressed"]))
+        XCTAssertEqual(entries.filter { $0.categoryId == "buttons" }.map(\.id), ["button.anyPressed"])
+        XCTAssertNotNil(registry.descriptor(id: "button.pressed"))
         XCTAssertFalse(entries.contains { $0.id == "account.profileChanged" || $0.id == "message.edited" })
         XCTAssertEqual(entries.first { $0.id == "custom.deviceEvent" }?.title, "custom.deviceEvent")
     }
@@ -86,6 +88,16 @@ final class EATriggerCatalogTests: XCTestCase {
         XCTAssertEqual(EAAutomationLibrary.standaloneAutomations(in: state).map(\.id), ["incoming", "manual", "orphan"])
         state.buttons.removeAll()
         XCTAssertEqual(EAAutomationLibrary.standaloneAutomations(in: state), state.automations)
+    }
+
+    func testLibraryShowsUnpublishedEditsOnceAndKeepsButtonGestureDraftsInTheirEditor() {
+        var state = EAState()
+        let saved = EAAutomation(name: "Saved")
+        let fresh = EAAutomation(name: "My Draft")
+        let gesture = EAAutomation(name: "Long Press", trigger: "button.pressed")
+        state.automations = [saved]
+        state.drafts = [saved.id: saved, fresh.id: fresh, gesture.id: gesture]
+        XCTAssertEqual(EAAutomationLibrary.standaloneAutomations(in: state).map(\.id), [saved.id, fresh.id])
     }
 
     func testSnapshotInitialLoadingAndDuplicateViewsDoNotGenerateEvents() {

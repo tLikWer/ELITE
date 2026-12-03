@@ -16,6 +16,7 @@ struct EliteAutomationCanvasRow {
     var depth: Int
     var role: String? = nil
     var canReorder: Bool = true
+    var valueIcon: String? = nil
 }
 
 /// Telegram's ListView owns scrolling, selection and drag reordering, including accessibility.
@@ -35,9 +36,6 @@ final class EliteAutomationCanvasController: EliteListController {
         super.init(context: context, title: title)
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    override func navigationAction() -> ItemListNavigationButton? {
-        ItemListNavigationButton(content: .text(self.l("Добавить", "Add")), style: .bold, enabled: true, action: { [weak self] in guard let self else { return }; self.add(self) })
-    }
     override func sections() -> [[EliteRow]] {
         self.entries = self.rows()
         let blocks: [EliteRow] = self.entries.map { row in
@@ -45,7 +43,7 @@ final class EliteAutomationCanvasController: EliteListController {
                 EliteAutomationBlockItem(presentation: data, row: row, action: { [weak self] in guard let self else { return }; self.selected(row.id, self) })
             }
         }
-        return [blocks.isEmpty ? [.info(self.l("Добавьте первое действие", "Add your first action"))] : blocks,
+        return [blocks + [.action(self.l("Добавить действие", "Add Action"), "", { [weak self] in guard let self else { return }; self.add(self) })],
             [.action(self.l("Отменить изменение", "Undo"), "", { [weak self] in self?.undo(); self?.reloadEntries() }),
              .action(self.l("Повторить изменение", "Redo"), "", { [weak self] in self?.redo(); self?.reloadEntries() }),
              .action(self.l("Тест без отправки", "Test without sending"), "", { [weak self] in guard let self else { return }; self.run(self) })]]
@@ -62,9 +60,10 @@ final class EliteAutomationBlockItem: ListViewItem, ItemListItem {
     let presentation: ItemListPresentationData
     let row: EliteAutomationCanvasRow
     let action: () -> Void
+    let editValue: (() -> Void)?
     var selectable: Bool { true }
-    init(presentation: ItemListPresentationData, row: EliteAutomationCanvasRow, action: @escaping () -> Void) {
-        self.presentation = presentation; self.row = row; self.action = action
+    init(presentation: ItemListPresentationData, row: EliteAutomationCanvasRow, editValue: (() -> Void)? = nil, action: @escaping () -> Void) {
+        self.presentation = presentation; self.row = row; self.action = action; self.editValue = editValue
     }
     func selected(listView: ListView) { listView.clearHighlightAnimated(true); self.action() }
     func nodeConfiguredForParams(async: @escaping (@escaping () -> Void) -> Void, params: ListViewItemLayoutParams, synchronousLoads: Bool, neighbors: ListViewItemNeighbors, completion: @escaping (ListViewItemNode, @escaping () -> (Signal<Void, NoError>?, (ListViewItemApply) -> Void)) -> Void) {
@@ -89,6 +88,20 @@ private final class EliteAutomationBlockNode: ListViewItemNode, ItemListItemNode
     private let card = ASDisplayNode()
     private let heading = UILabel()
     private let detail = UILabel()
+    private let valueButton = UIButton(type: .system)
+    private var editValue: (() -> Void)?
+    private var openBlock: (() -> Void)?
+    @objc private func valuePressed() { self.editValue?() }
+    @objc private func editAccessibleValue() -> Bool {
+        guard let editValue = self.editValue else { return false }
+        editValue()
+        return true
+    }
+    override func accessibilityActivate() -> Bool {
+        guard let openBlock = self.openBlock else { return false }
+        openBlock()
+        return true
+    }
     private let symbol = UIImageView()
     private let symbolBackground = UIView()
     private let role = UILabel()
@@ -100,6 +113,9 @@ private final class EliteAutomationBlockNode: ListViewItemNode, ItemListItemNode
         self.addSubnode(self.card)
         self.card.view.addSubview(self.heading)
         self.card.view.addSubview(self.detail)
+        self.card.view.addSubview(self.valueButton)
+        self.valueButton.layer.cornerRadius = 8
+        self.valueButton.addTarget(self, action: #selector(self.valuePressed), for: .touchUpInside)
         self.card.view.addSubview(self.symbolBackground)
         self.card.view.addSubview(self.symbol)
         self.card.view.addSubview(self.role)
@@ -118,9 +134,9 @@ private final class EliteAutomationBlockNode: ListViewItemNode, ItemListItemNode
         let left = params.leftInset + 16 + CGFloat(min(item.row.depth, 6)) * 14
         let width = max(60, params.width - left - params.rightInset - 100)
         let title = (item.row.title as NSString).boundingRect(with: CGSize(width: width, height: 300), options: .usesLineFragmentOrigin, attributes: [.font: Font.semibold(item.presentation.fontSize.itemListBaseFontSize)], context: nil).height
-        let detail = (item.row.detail as NSString).boundingRect(with: CGSize(width: width, height: 72), options: .usesLineFragmentOrigin, attributes: [.font: Font.regular(item.presentation.fontSize.itemListBaseFontSize - 2)], context: nil).height
+        let detail = item.editValue != nil ? 44 : (item.row.detail as NSString).boundingRect(with: CGSize(width: width, height: 72), options: .usesLineFragmentOrigin, attributes: [.font: Font.regular(item.presentation.fontSize.itemListBaseFontSize - 2)], context: nil).height
         let roleHeight: CGFloat = item.row.role == nil ? 0 : 18
-        return ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: max(78, ceil(title + detail) + 35 + roleHeight)), insets: .zero)
+        return ListViewItemNodeLayout(contentSize: CGSize(width: params.width, height: max(item.editValue == nil ? 60 : 90, ceil(title + detail) + 35 + roleHeight)), insets: .zero)
     }
     @discardableResult func configure(_ item: EliteAutomationBlockItem, params: ListViewItemLayoutParams) -> ListViewItemNodeLayout {
         let layout = self.measure(item, params: params)
@@ -133,6 +149,21 @@ private final class EliteAutomationBlockNode: ListViewItemNode, ItemListItemNode
         self.heading.text = item.row.title
         self.heading.font = Font.semibold(item.presentation.fontSize.itemListBaseFontSize)
         self.heading.textColor = item.presentation.theme.list.itemPrimaryTextColor
+        self.editValue = item.editValue
+        self.openBlock = item.action
+        self.view.accessibilityCustomActions = item.editValue == nil ? nil : [
+            UIAccessibilityCustomAction(name: item.presentation.strings.Common_Edit + " · " + item.row.detail, target: self, selector: #selector(self.editAccessibleValue))
+        ]
+        self.detail.isHidden = item.editValue != nil
+        self.valueButton.isHidden = item.editValue == nil
+        self.valueButton.backgroundColor = accent.withAlphaComponent(0.13)
+        self.valueButton.setTitleColor(item.presentation.theme.list.itemAccentColor, for: .normal)
+        self.valueButton.titleLabel?.font = Font.semibold(item.presentation.fontSize.itemListBaseFontSize - 2)
+        self.valueButton.titleLabel?.lineBreakMode = .byTruncatingTail
+        let valueIcon = item.row.valueIcon.flatMap { eliteButtonIcon($0, configuration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)) }
+        self.valueButton.setImage(valueIcon, for: .normal)
+        self.valueButton.tintColor = item.presentation.theme.list.itemAccentColor
+        self.valueButton.setTitle(valueIcon == nil ? item.row.detail : " " + item.row.detail, for: .normal)
         self.detail.text = item.row.detail
         self.detail.font = Font.regular(item.presentation.fontSize.itemListBaseFontSize - 2)
         self.detail.textColor = item.presentation.theme.list.itemSecondaryTextColor
@@ -151,6 +182,7 @@ private final class EliteAutomationBlockNode: ListViewItemNode, ItemListItemNode
         let titleTop: CGFloat = item.row.role == nil ? 13 : 30
         self.heading.frame = CGRect(x: 56, y: titleTop, width: width, height: titleHeight)
         self.detail.frame = CGRect(x: 56, y: titleTop + 5 + titleHeight, width: width, height: max(0, self.card.bounds.height - titleTop - titleHeight - 14))
+        self.valueButton.frame = CGRect(x: 56, y: titleTop + titleHeight + 4, width: min(width, self.valueButton.intrinsicContentSize.width + 20), height: 44)
         self.chevron.tintColor = item.presentation.theme.list.itemSecondaryTextColor
         self.chevron.isHidden = item.row.canReorder
         self.chevron.frame = CGRect(x: self.card.bounds.width - 22, y: (self.card.bounds.height - 16) / 2, width: 10, height: 16)

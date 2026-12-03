@@ -480,7 +480,7 @@ public final class ChatMessageWebpageBubbleContentNode: ChatMessageBubbleContent
                             actionTitle = item.presentationData.strings.Conversation_OpenChatFolder
                         case "telegram_story":
                             if let story = webpage.story, let peer = item.message.peers[story.storyId.peerId] {
-                                title = EnginePeer(peer).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder)
+                                title = EnginePeer(peer).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
                                 subtitle = nil
                             }
                             actionTitle = item.presentationData.strings.Chat_OpenStory

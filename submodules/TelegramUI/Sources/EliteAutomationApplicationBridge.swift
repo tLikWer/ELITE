@@ -10,16 +10,28 @@ import EliteAutomation
 import PresentationDataUtils
 
 private final class EliteAutomationDoneButton: UIBarButtonItem {
-    private var handler: (() -> Void)?
+    private var handler: ((@escaping () -> Void) -> Void)?
+    private var completion: ((Bool) -> Void)?
 
-    convenience init(title: String, handler: @escaping () -> Void) {
+    convenience init(title: String, completion: ((Bool) -> Void)?, handler: @escaping (@escaping () -> Void) -> Void) {
         self.init(title: title, style: .done, target: nil, action: nil)
         self.handler = handler
+        self.completion = completion
         self.target = self
         self.action = #selector(performAction)
     }
 
-    @objc private func performAction() { self.handler?() }
+    @objc private func performAction() {
+        self.handler? { [weak self] in
+            guard let self else { return }
+            let completion = self.completion
+            self.completion = nil
+            completion?(true)
+        }
+    }
+    deinit {
+        if let completion = self.completion { DispatchQueue.main.async { completion(false) } }
+    }
 }
 
 /// Retained by AccountContextImpl. It owns UI capabilities; the engine remains UIKit-free.
@@ -35,19 +47,23 @@ final class EliteAutomationApplicationBridge {
 
     init(context: AccountContext) {
         self.context = context
-        context.engine.automations.editMessageTemplate = { [weak context] templateId in
-            guard let context = context else { return }
+        context.engine.automations.editMessageTemplate = { [weak context] templateId, completion in
+            guard let context, let window = context.sharedContext.mainWindow else { completion?(false); return }
             do {
                 let controller = try eliteAutomationMessageComposer(context: context, templateId: templateId)
                 let data = context.sharedContext.currentPresentationData.with { $0 }
                 let navigation = NavigationController(mode: .single, theme: NavigationControllerTheme(presentationTheme: data.theme))
                 navigation.setViewControllers([controller], animated: false)
-                controller.navigationItem.leftBarButtonItem = EliteAutomationDoneButton(title: data.strings.Common_Done, handler: { [weak navigation, weak controller] in
-                    guard let controller = controller, eliteAutomationCanDismissMessageComposer(controller) else { return }
-                    navigation?.dismiss(animated: true, completion: nil)
+                controller.navigationItem.leftBarButtonItem = EliteAutomationDoneButton(title: data.strings.Common_Done, completion: completion, handler: { [weak navigation, weak controller] finish in
+                    guard let controller else { return }
+                    eliteAutomationFinishMessageComposer(controller) { [weak navigation] in
+                        finish()
+                        navigation?.dismiss(animated: true, completion: nil)
+                    }
                 })
-                context.sharedContext.mainWindow?.present(navigation, on: .root, blockInteraction: false, completion: {})
+                window.present(navigation, on: .root, blockInteraction: false, completion: {})
             } catch {
+                completion?(false)
                 let data = context.sharedContext.currentPresentationData.with { $0 }
                 context.sharedContext.presentGlobalController(textAlertController(context: context, title: nil, text: error.localizedDescription, actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), nil)
             }

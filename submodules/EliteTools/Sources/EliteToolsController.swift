@@ -13,6 +13,14 @@ public func eliteText(_ context: AccountContext, _ ru: String, _ en: String) -> 
     return context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.lowercased().hasPrefix("ru") } ? ru : en
 }
 
+func eliteAutomationsTitle(_ context: AccountContext) -> String {
+    eliteText(context, "Автоматизации", "Automations")
+}
+
+func elitePrivateButtonsTitle(_ context: AccountContext) -> String {
+    eliteText(context, "Кнопки в чатах", "Private Chat Buttons")
+}
+
 public func eliteToolsController(context: AccountContext, peerId: EnginePeer.Id? = nil, threadId: Int64? = nil) -> ViewController {
     return EliteToolsController(context: context, peerId: peerId, threadId: threadId)
 }
@@ -41,10 +49,11 @@ func eliteAlert(_ presenter: ViewController, context: AccountContext, title: Str
     presenter.present(textAlertController(context: context, title: title, text: text, actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root))
 }
 
-func eliteShare(_ presenter: UIViewController, items: [Any]) {
+func eliteShare(_ presenter: UIViewController, items: [Any], completion: (() -> Void)? = nil) {
     let sheet = UIActivityViewController(activityItems: items, applicationActivities: nil)
     sheet.popoverPresentationController?.sourceView = presenter.view
     sheet.popoverPresentationController?.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+    sheet.completionWithItemsHandler = { _, _, _, _ in completion?() }
     presenter.present(sheet, animated: true)
 }
 
@@ -82,15 +91,73 @@ final class EliteTextEditor: ViewController {
         })
         self.editor.textContainerInset = UIEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
         self.editor.accessibilityLabel = self.title
-        self.view.addSubview(self.editor)
+        self.editor.keyboardDismissMode = .interactive
+        self.displayNode.view.addSubview(self.editor)
     }
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
         let top = self.navigationLayout(layout: layout).navigationFrame.maxY
         self.editor.frame = CGRect(x: 0, y: top, width: layout.size.width, height: max(0, layout.size.height - top - layout.insets(options: [.input]).bottom))
     }
+    private var hasPresentedEditor = false
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if self.editable && !self.hasPresentedEditor {
+            self.hasPresentedEditor = true
+            self.editor.becomeFirstResponder()
+        }
+    }
+    override func viewWillDisappear(_ animated: Bool) {
+        self.editor.resignFirstResponder()
+        super.viewWillDisappear(animated)
+    }
     deinit { self.presentationDisposable?.dispose() }
     @objc private func save() { self.editor.resignFirstResponder(); self.submit(self.editor.text ?? "", self) }
+}
+
+private final class EliteFilterWordsController: EliteListController {
+    private var text: String
+    private struct InputTag: ItemListItemTag {
+        func isEqual(to other: ItemListItemTag) -> Bool { other is InputTag }
+    }
+    private var appeared = false
+    override var initialFocusTag: ItemListItemTag? { self.appeared ? InputTag() : nil }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !self.appeared else { return }
+        self.appeared = true
+        self.reloadEntries()
+    }
+    init(context: AccountContext, text: String) {
+        self.text = text
+        super.init(context: context, title: eliteText(context, "Слова и фразы", "Words and phrases"))
+    }
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func sections() -> [[EliteRow]] {
+        let value = self.text
+        let hint = self.l("По одной фразе на строку", "One phrase per line")
+        return [[.custom { [weak self] data in
+            ItemListMultilineInputItem(presentationData: data, text: value, placeholder: hint, maxLength: nil, sectionId: 0, style: .blocks, capitalization: false, autocorrection: false, minimalHeight: 96, textUpdated: { [weak self] text in
+                guard let self, text != self.text else { return }
+                self.text = text
+                self.reloadEntries()
+            }, tag: InputTag())
+        }, .info(self.l("Совпадение ищется в любой части текста без учёта регистра.", "Matches anywhere in the message, ignoring capitalization."))]]
+    }
+    override func navigationAction() -> ItemListNavigationButton? {
+        ItemListNavigationButton(content: .text(self.l("Сохранить", "Save")), style: .bold, enabled: true, action: { [weak self] in
+            guard let self else { return }
+            let phrases = self.text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            guard EliteContentTools.filterPhrases(self.text) == phrases else {
+                eliteAlert(self, context: self.context, title: self.l("Список слишком длинный", "Filter exceeds the limit"), text: self.l("Можно сохранить до 100 фраз по 256 символов каждая.", "Use up to 100 phrases of up to 256 characters each."))
+                return
+            }
+            self.view.endEditing(true)
+            self.context.account.network.eliteSettings.filterWords = self.text
+            (self.navigationController as? NavigationController)?.filterController(self, animated: true)
+        })
+    }
 }
 
 final class EliteToolsController: EliteListController {
@@ -99,7 +166,7 @@ final class EliteToolsController: EliteListController {
     private let peerId: EnginePeer.Id?
     init(context: AccountContext, peerId: EnginePeer.Id? = nil, threadId: Int64? = nil) {
         self.peerId = peerId
-        super.init(context: context, title: eliteText(context, "Настройки Elite", "Elite Settings"))
+        super.init(context: context, title: eliteText(context, "Инструменты Elite", "Elite Tools"))
         self.requests.add((context.engine.messages.eliteMessageArchive() |> deliverOnMainQueue).start(next: { [weak self] value in
             self?.archive = value; self?.reloadEntries()
         }))
@@ -109,8 +176,8 @@ final class EliteToolsController: EliteListController {
     override func sections() -> [[EliteRow]] {
         let settings = self.context.account.network.eliteSettings
         var result: [[EliteRow]] = [
-            [.action("Automations", "", { [weak self] in guard let self else { return }; self.push(eliteAutomationsController(context: self.context)) }),
-             .action("PRIVATE CHAT BUTTONS", "", { [weak self] in guard let self else { return }; self.push(elitePrivateChatButtonsController(context: self.context)) })],
+            [.action(eliteAutomationsTitle(self.context), "", { [weak self] in guard let self else { return }; self.push(eliteAutomationsController(context: self.context)) }),
+             .action(elitePrivateButtonsTitle(self.context), "", { [weak self] in guard let self else { return }; self.push(elitePrivateChatButtonsController(context: self.context)) })],
             [.header(self.l("Конфиденциальность", "Privacy")),
              .toggle(self.l("Не отправлять прочтения", "Don't send read receipts"), settings.isEnabled, { settings.isEnabled = $0 }),
              .toggle(self.l("Скрывать активность", "Hide activity"), settings.activityMode == .hidden, { settings.activityMode = $0 ? .hidden : .normal }),
@@ -124,14 +191,15 @@ final class EliteToolsController: EliteListController {
              .toggle(self.l("Сохранять удалённые сообщения", "Save deleted messages"), self.archive.saveDeleted, { [weak self] in self?.updateArchive(edits: false, value: $0) }),
              .action(self.l("Архив сообщений", "Message archive"), "", { [weak self] in guard let self else { return }; self.push(EliteArchiveController(context: self.context)) })],
             [.header(self.l("Фильтры сообщений", "Message filters")),
-             .toggle(self.l("Фильтровать входящие сообщения", "Filter incoming messages"), settings.filterEnabled, { settings.filterEnabled = $0 }),
-             .action(self.l("Слова и фразы", "Words and phrases"), "", { [weak self] in self?.editFilter() })],
+             .toggle(self.l("Скрывать сообщения по словам", "Hide messages by keyword"), settings.filterEnabled, { settings.filterEnabled = $0 }),
+             .action(self.l("Слова и фразы", "Words and phrases"), String(EliteContentTools.filterPhrases(settings.filterWords).count), { [weak self] in self?.editFilter() }),
+             .info(self.l("Скрывает в истории чата входящие сообщения с указанным словом или фразой. Выключите фильтр, чтобы снова их увидеть.", "Hides incoming messages containing a listed word or phrase from your chat history. Turn the filter off to see them again."))],
             [.header(self.l("Воспроизведение и ссылки", "Playback and links")),
              .toggle(self.l("Не включать следующее голосовое", "Stop after voice message"), settings.stopAfterVoice, { settings.stopAfterVoice = $0 }),
              .toggle(self.l("Очищать открываемые ссылки", "Clean links when opening"), settings.cleanLinks, { settings.cleanLinks = $0 }),
              .action(self.l("Проверить ссылки", "Inspect links"), "", { [weak self] in guard let self else { return }; self.push(eliteLinkToolsController(context: self.context)) })]
         ]
-        if let peerId = self.peerId {
+        if let peerId = self.deliveryPeerId {
             let mode = settings.nextDelivery(peerId: peerId.toInt64())
             let title = mode == "online" ? self.l("Когда онлайн", "When online") : (mode == "reply" ? self.l("После ответа", "After reply") : self.l("Обычная отправка", "Normal"))
             result.insert([.header(self.l("Этот чат", "This chat")),
@@ -150,15 +218,17 @@ final class EliteToolsController: EliteListController {
     }
     private func editFilter() {
         let settings = self.context.account.network.eliteSettings
-        self.push(EliteTextEditor(context: self.context, title: self.l("Слова и фразы", "Words and phrases"), text: settings.filterWords, button: self.l("Сохранить", "Save"), submit: { text, editor in
-            settings.filterWords = text
-            (editor.navigationController as? NavigationController)?.filterController(editor, animated: true)
-        }))
+        // The multiline list has its own compact editor so commas inside a phrase are preserved.
+        let editor = EliteFilterWordsController(context: self.context, text: settings.filterWords)
+        self.push(editor)
+    }
+    private var deliveryPeerId: EnginePeer.Id? {
+        guard let peerId = self.peerId, peerId.namespace == Namespaces.Peer.CloudUser,
+              peerId != self.context.account.peerId, peerId.id._internalGetInt64Value() != 777000 else { return nil }
+        return peerId
     }
     private func chooseDelivery() {
-        guard let peerId = self.peerId, peerId.namespace == Namespaces.Peer.CloudUser, peerId != self.context.account.peerId, peerId.id._internalGetInt64Value() != 777000 else {
-            eliteAlert(self, context: self.context, title: self.l("Откройте из личного чата", "Open from a private chat"), text: ""); return
-        }
+        guard let peerId = self.deliveryPeerId else { return }
         let settings = self.context.account.network.eliteSettings
         self.choices(self.l("Следующая отправка", "Next send"), labels: [self.l("Обычная отправка", "Send normally"), self.l("Когда онлайн", "When online"), self.l("После ответа", "After reply")]) { [weak self] index in
             guard let self else { return }

@@ -17,10 +17,14 @@ final class EliteAutomationCatalogController: EliteListController {
     private var query = ""
     private var category: String?
     private var advanced = false
-    init(context: AccountContext, store: EAStore, kind: EAComponentKind, inputType: EAValueType? = nil, controlSelected: ((EABlock) -> Void)? = nil, selected: @escaping (EAComponentDescriptor) -> Void) {
+    private let editorSession: EliteAutomationEditorSession?
+    private weak var parentCatalog: EliteAutomationCatalogController?
+    init(context: AccountContext, store: EAStore, kind: EAComponentKind, inputType: EAValueType? = nil, category: String? = nil, editorSession: EliteAutomationEditorSession? = nil, controlSelected: ((EABlock) -> Void)? = nil, selected: @escaping (EAComponentDescriptor) -> Void) {
         self.store = store; self.kind = kind; self.inputType = inputType; self.selected = selected; self.controlSelected = controlSelected
+        self.category = category
+        self.editorSession = editorSession
         let title = kind == .trigger ? eliteText(context, "Когда запускать", "When to Run") : kind == .transformation ? eliteText(context, "Преобразовать значение", "Transform Value") : eliteText(context, "Добавить действие", "Add Action")
-        super.init(context: context, title: title)
+        super.init(context: context, title: category.map { eaCategoryTitle($0, context: context) } ?? title)
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func sections() -> [[EliteRow]] {
@@ -35,7 +39,9 @@ final class EliteAutomationCatalogController: EliteListController {
                     self.choices(self.l("События", "Events"), labels: [self.l("Все события", "All Events")] + categories.map(\.title)) { [weak self] index in self?.category = index == 0 ? nil : categories[index - 1].id; self?.reloadEntries() }
                 })]]
             for category in categories {
-                let group = entries.filter { $0.categoryId == category.id }
+                let group = entries.filter { entry in
+                    entry.categoryId == category.id && (!self.query.isEmpty || !eaIncomingTypes.dropFirst().contains(where: { $0.id == entry.id }))
+                }
                 if !group.isEmpty { result.append([.header(category.title)] + group.map { entry in eaTriggerRow(entry) { [weak self] in self?.choose(entry.descriptor) } }) }
             }
             if entries.isEmpty { result.append([.info(self.l("Нет подходящих событий. Попробуйте другое слово.", "No matching events. Try another word."))]) }
@@ -46,46 +52,110 @@ final class EliteAutomationCatalogController: EliteListController {
             return descriptor.inputTypes.contains(.any) || descriptor.inputTypes.contains(inputType)
         }
         let state = self.store.snapshot()
-        let entries = all.filter { (self.category == nil || $0.category == self.category) && (self.query.isEmpty || (eaEditorComponentTitle($0, context: self.context) + " " + $0.title + " " + $0.category).localizedCaseInsensitiveContains(self.query)) }
+        let entries = all.filter { (self.category == nil || $0.category == self.category) && (self.query.isEmpty || (eaEditorComponentTitle($0, context: self.context) + " " + $0.title + " " + eaCategoryTitle($0.category, context: self.context) + " " + $0.category).localizedCaseInsensitiveContains(self.query)) }
         func row(_ descriptor: EAComponentDescriptor) -> EliteRow {
             .custom { [weak self] data in
                 ItemListDisclosureItem(presentationData: data, icon: eaAutomationIcon(name: eaComponentIcon(descriptor.category), color: 0x2481cc), title: self.map { eaEditorComponentTitle(descriptor, context: $0.context) } ?? descriptor.title, label: "", sectionId: 1, style: .blocks, action: { [weak self] in self?.choose(descriptor) })
             }
         }
-        var result: [[EliteRow]] = [[.input(self.l("Найти действие", "Find an Action"), self.query, { [weak self] in self?.query = $0; self?.reloadEntries() }),
-            .action(self.l("Категория", "Category"), self.category ?? self.l("Все действия", "All Actions"), { [weak self] in
-                guard let self else { return }
-                let categories = Array(Set(all.map(\.category))).sorted()
-                self.choices(self.l("Категория", "Category"), labels: [self.l("Все действия", "All Actions")] + categories) { [weak self] index in self?.category = index == 0 ? nil : categories[index - 1]; self?.reloadEntries() }
-            })]]
-        if self.query.isEmpty && self.category == nil {
-            let favorites = all.filter { state.favoriteComponents.contains($0.id) }
-            let recent = state.recentComponents.compactMap { id in all.first { $0.id == id } }
-            if !favorites.isEmpty { result.append([.header(self.l("Избранное", "Favorites"))] + favorites.map(row)) }
-            if !recent.isEmpty { result.append([.header(self.l("Недавние", "Recent"))] + Array(recent.prefix(4)).map(row)) }
+        let prompt = self.kind == .transformation ? self.l("Найти преобразование", "Find a Transformation") : self.l("Найти действие", "Find an Action")
+        var result: [[EliteRow]] = [[.input(prompt, self.query, { [weak self] in self?.query = $0; self?.reloadEntries() })]]
+        if self.kind == .action, self.query.isEmpty, self.category == nil {
+            var shown = Set<String>()
+            func group(_ title: String, _ descriptors: [EAComponentDescriptor]) {
+                let unique = descriptors.filter { shown.insert($0.id).inserted }
+                if !unique.isEmpty { result.append([.header(title)] + unique.map(row)) }
+            }
+            group(self.l("Избранное", "Favorites"), all.filter { state.favoriteComponents.contains($0.id) })
+            let byId = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+            group(self.l("Недавние", "Recent"), Array(state.recentComponents.compactMap { byId[$0] }.prefix(4)))
+            group(self.l("Частые действия", "Common Actions"), ["telegram.sendTemplate", "telegram.sendText", "anonymous.toggle", "button.setIcon"].compactMap { byId[$0] })
+            let categories = Set(all.map(\.category)).sorted { eaCategoryTitle($0, context: self.context).localizedCaseInsensitiveCompare(eaCategoryTitle($1, context: self.context)) == .orderedAscending }
+            result.append([.header(self.l("Категории", "Categories"))] + categories.map { category in
+                .custom { [weak self] data in
+                    ItemListDisclosureItem(presentationData: data, icon: eaAutomationIcon(name: eaComponentIcon(category), color: 0x2481cc), title: self.map { eaCategoryTitle(category, context: $0.context) } ?? category, label: "", sectionId: 1, style: .blocks, action: { [weak self] in
+                        guard let self else { return }
+                        let child = EliteAutomationCatalogController(context: self.context, store: self.store, kind: self.kind, inputType: self.inputType, category: category, editorSession: self.editorSession, controlSelected: self.controlSelected, selected: self.selected)
+                        child.parentCatalog = self
+                        self.push(child)
+                    })
+                }
+            })
+        } else {
+            for category in Set(entries.map(\.category)).sorted() {
+                let header: [EliteRow] = self.category == nil ? [.header(eaCategoryTitle(category, context: self.context))] : []
+                result.append(header + entries.filter { $0.category == category }.map(row))
+            }
         }
-        for category in Array(Set(entries.map(\.category))).sorted() { result.append([.header(category)] + entries.filter { $0.category == category }.map(row)) }
         if self.controlSelected != nil, self.category == nil {
             let controls = eaControlBlocks(context: self.context).filter { self.query.isEmpty || $0.0.localizedCaseInsensitiveContains(self.query) }
             let visible = self.advanced || !self.query.isEmpty ? controls : Array(controls.prefix(3))
-            var rows: [EliteRow] = [.header(self.l("Условия и повторения", "Conditions and Repeats"))]
-            rows += visible.map { title, block in .action(title, "", { [weak self] in
-                guard let self else { return }
-                self.controlSelected?(block)
-                (self.navigationController as? NavigationController)?.filterController(self, animated: true)
-            }) }
-            if !self.advanced && self.query.isEmpty { rows.append(.action(self.l("Переменные и управление", "Variables and Control"), "", { [weak self] in self?.advanced = true; self?.reloadEntries() })) }
-            result.insert(rows, at: 1)
+            if !visible.isEmpty {
+                var rows: [EliteRow] = [.header(self.l("Условия и повторения", "Conditions and Repeats"))]
+                rows += visible.map { title, block in .action(title, "", { [weak self] in
+                    guard let self else { return }
+                    self.controlSelected?(block)
+                    self.closeCatalog()
+                }) }
+                if !self.advanced && self.query.isEmpty { rows.append(.action(self.l("Все блоки управления", "All Control Blocks"), "", { [weak self] in self?.advanced = true; self?.reloadEntries() })) }
+                result.append(rows)
+            }
         }
-        if entries.isEmpty && self.controlSelected == nil { result.append([.info(self.l("Ничего не найдено", "No Results"))]) }
+        if result.count == 1 { result.append([.info(self.l("Ничего не найдено", "No Results"))]) }
         return result
     }
+    private func closeCatalog(animated: Bool = true) {
+        guard let navigation = self.navigationController as? NavigationController else { return }
+        navigation.setViewControllers(navigation.viewControllers.filter { $0 !== self && $0 !== self.parentCatalog }, animated: animated)
+    }
+
     private func choose(_ descriptor: EAComponentDescriptor) {
         do { try self.store.update { state in state.recentComponents.removeAll { $0 == descriptor.id }; state.recentComponents.insert(descriptor.id, at: 0); state.recentComponents = Array(state.recentComponents.prefix(24)) } }
         catch { eliteAlert(self, context: self.context, title: self.l("Не удалось сохранить", "Could not save"), text: error.localizedDescription); return }
+        if descriptor.id == "telegram.sendTemplate", let added = self.controlSelected {
+            guard let compose = self.context.engine.automations.editMessageTemplate else {
+                eliteAlert(self, context: self.context, title: self.l("Редактор сообщений недоступен", "Message Composer Unavailable"), text: self.l("Откройте настройки этого аккаунта ещё раз.", "Reopen settings for this account."))
+                return
+            }
+            let templates = self.context.engine.automations.messageTemplates
+            do {
+                let value = try templates.create(name: self.editorSession?.document.name ?? self.l("Сообщение", "Message"))
+                compose(value.id) { [weak self] confirmed in
+                    do {
+                        let saved = try templates.load(id: value.id)
+                        if saved.messages.isEmpty { try templates.delete(id: saved.id); return }
+                        guard confirmed, let self else { return }
+                        added(EABlock(kind: .action, component: descriptor.id, parameters: ["templateId": .literal(.text(saved.id))]))
+                        self.closeCatalog()
+                    } catch {
+                        if let self { eliteAlert(self, context: self.context, title: self.l("Не удалось сохранить сообщение", "Could Not Save Message"), text: error.localizedDescription) }
+                    }
+                }
+            } catch { eliteAlert(self, context: self.context, title: self.l("Не удалось открыть редактор", "Could Not Open Composer"), text: error.localizedDescription) }
+            return
+        }
+        if ["telegram.sendText", "telegram.reply"].contains(descriptor.id), let session = self.editorSession, let added = self.controlSelected {
+            self.push(EliteAutomationTextController(context: self.context, session: session, expression: .literal(.text("")), commitOnDone: true) { [weak self] value in
+                added(EABlock(kind: .action, component: descriptor.id, parameters: ["text": value]))
+                self?.closeCatalog(animated: false)
+            })
+            return
+        }
+        if descriptor.id == "button.setIcon", let added = self.controlSelected {
+            self.push(EliteAutomationIconController(context: self.context) { [weak self] icon in
+                added(EABlock(kind: .action, component: descriptor.id, parameters: ["value": .literal(.text(icon))]))
+                self?.closeCatalog(animated: false)
+            })
+            return
+        }
         self.selected(descriptor)
-        (self.navigationController as? NavigationController)?.filterController(self, animated: true)
+        self.closeCatalog()
     }
+}
+
+private func eaCategoryTitle(_ category: String, context: AccountContext) -> String {
+    let russian = ["Buttons": "Кнопки", "Avatars": "Аватары", "Text": "Текст", "Numbers": "Числа", "Date": "Дата", "Time": "Время", "Lists": "Списки", "Chats": "Чаты", "Messages": "Сообщения", "Device": "Устройство", "Automation": "Автоматизации", "Interface": "Интерфейс", "Appearance": "Оформление", "Clipboard": "Буфер обмена", "Local Customization": "Оформление", "Logic": "Логика", "Math": "Математика", "List": "Список"]
+    return eliteText(context, russian[category] ?? category, category)
 }
 
 private func eaComponentIcon(_ category: String) -> String {
@@ -96,10 +166,24 @@ private func eaComponentIcon(_ category: String) -> String {
     case "text": return "textformat"
     case "numbers", "math": return "number"
     case "date", "time": return "clock.fill"
+    case "elite": return "eye.slash.fill"
+    case "device": return "iphone"
+    case "chats": return "bubble.left.and.bubble.right.fill"
+    case "interface": return "rectangle.on.rectangle"
+    case "automation": return "bolt.circle.fill"
     case "lists": return "list.bullet"
     default: return "bolt.fill"
     }
 }
+
+let eaIncomingTypes: [(id: String, ru: String, en: String)] = [
+    ("message.received", "Любой", "Any"), ("message.text", "Текст", "Text"), ("message.photo", "Фото", "Photo"),
+    ("message.video", "Видео", "Video"), ("message.sticker", "Стикер", "Sticker"), ("message.gif", "GIF", "GIF"),
+    ("message.voice", "Голосовое", "Voice"), ("message.videoMessage", "Видеосообщение", "Video message"),
+    ("message.audio", "Аудио", "Audio"), ("message.file", "Файл", "File"), ("message.contact", "Контакт", "Contact"),
+    ("message.location", "Геопозиция", "Location"), ("message.poll", "Опрос", "Poll"), ("message.dice", "Игровой эмодзи", "Dice"),
+    ("message.game", "Игра", "Game"), ("message.other", "Другое вложение", "Other attachment")
+]
 
 private func eaTriggerRow(_ entry: EATriggerCatalogEntry, selected: @escaping () -> Void) -> EliteRow {
     .custom { data in
@@ -119,7 +203,11 @@ func eaAvailability(_ availability: EAAvailability, context: AccountContext) -> 
 
 func eaBlockTitle(_ block: EABlock, context: AccountContext, registry: EARegistry) -> String {
     switch block.kind {
-    case .action: return registry.descriptor(id: block.component).map { eaEditorComponentTitle($0, context: context) } ?? eliteText(context, "Недоступное действие", "Unavailable Action")
+    case .action:
+        if block.component == "button.setIcon" || (block.component == "button.set" && block.parameters["property"] == .literal(.text("icon"))) {
+            return eliteText(context, "Изменить значок кнопки", "Set Button Icon")
+        }
+        return registry.descriptor(id: block.component).map { eaEditorComponentTitle($0, context: context) } ?? eliteText(context, "Недоступное действие", "Unavailable Action")
     case .condition: return eliteText(context, "Если", "If")
     case .repeatCount: return eliteText(context, "Повторить", "Repeat")
     case .forEach: return eliteText(context, "Для каждого элемента", "For Each Item")
@@ -137,58 +225,35 @@ func eaBlockTitle(_ block: EABlock, context: AccountContext, registry: EARegistr
 final class EliteAutomationWorkflowEditor {
     private let context: AccountContext
     private let session: EliteAutomationEditorSession
-    private var showsTriggerCatalog: Bool
-    private var query = ""
-    private var category: String?
     private var blockEntries: [Int: String] = [:]
 
-    init(context: AccountContext, session: EliteAutomationEditorSession, chooseTrigger: Bool = false) {
+    init(context: AccountContext, session: EliteAutomationEditorSession) {
         self.context = context; self.session = session
-        self.showsTriggerCatalog = chooseTrigger || (session.document.trigger == "manual" && session.document.blocks.isEmpty)
     }
 
     func sections(presenter: EliteListController, includeTrigger: Bool = true) -> [[EliteRow]] {
         self.blockEntries = [:]
         let document = self.session.document
         let language = self.context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
-        if includeTrigger && self.showsTriggerCatalog {
-            let categories = EATriggerCatalog.categories(registry: self.session.registry, languageCode: language)
-            let entries = EATriggerCatalog.entries(registry: self.session.registry, languageCode: language, query: self.query, categoryId: self.category)
-            var sections: [[EliteRow]] = [[.header(presenter.l("Когда запускать", "When to Run")),
-                .input(presenter.l("Найти событие", "Find an Event"), self.query, { [weak self, weak presenter] in self?.query = $0; presenter?.reloadEntries() }),
-                .action(presenter.l("Категория", "Category"), categories.first { $0.id == self.category }?.title ?? presenter.l("Все события", "All Events"), { [weak self, weak presenter] in
-                    guard let self, let presenter else { return }
-                    presenter.choices(presenter.l("События", "Events"), labels: [presenter.l("Все события", "All Events")] + categories.map(\.title)) { [weak self, weak presenter] index in self?.category = index == 0 ? nil : categories[index - 1].id; presenter?.reloadEntries() }
-                })]]
-            if document.trigger != "manual" || !document.blocks.isEmpty {
-                sections[0].append(.action(presenter.l("Вернуться к автоматизации", "Back to Workflow"), "", { [weak self, weak presenter] in self?.showsTriggerCatalog = false; presenter?.view.endEditing(true); presenter?.reloadEntries() }))
-            }
-            for category in categories {
-                let group = entries.filter { $0.categoryId == category.id }
-                if !group.isEmpty { sections.append([.header(category.title)] + group.map { entry in
-                    eaTriggerRow(entry) { [weak self, weak presenter] in
-                        guard let self, let presenter else { return }
-                        self.session.change { $0.trigger = entry.id }
-                        self.showsTriggerCatalog = false
-                        self.query = ""; self.category = nil
-                        presenter.view.endEditing(true)
-                        presenter.reloadEntries()
-                    }
-                }) }
-            }
-            if entries.isEmpty { sections.append([.info(presenter.l("Нет подходящих событий. Попробуйте другое слово.", "No matching events. Try another word."))]) }
-            return sections
-        }
         var sections: [[EliteRow]] = []
         if includeTrigger {
             if let descriptor = self.session.registry.descriptor(id: document.trigger) {
                 let entry = EATriggerCatalog.entry(for: descriptor, languageCode: language)
-                let row = EliteAutomationCanvasRow(id: "workflow.trigger", title: entry.title, detail: entry.summary, icon: entry.icon, color: 0x8e5ddd, depth: 0, role: presenter.l("Когда", "When"), canReorder: false)
+                let row = EliteAutomationCanvasRow(id: "workflow.trigger", title: entry.title, detail: "", icon: entry.icon, color: 0x8e5ddd, depth: 0, role: presenter.l("Когда", "When"), canReorder: false)
                 sections.append([.custom { [weak self, weak presenter] data in
                     EliteAutomationBlockItem(presentation: data, row: row, action: { [weak self, weak presenter] in guard let self, let presenter else { return }; self.editTrigger(from: presenter) })
                 }])
             } else {
-                sections.append([.action(presenter.l("Выбрать событие", "Choose an Event"), "", { [weak self, weak presenter] in self?.showsTriggerCatalog = true; presenter?.reloadEntries() })])
+                sections.append([.action(presenter.l("Выбрать событие", "Choose an Event"), "", { [weak self, weak presenter] in guard let self, let presenter else { return }; self.editTrigger(from: presenter) })])
+            }
+            if let type = eaIncomingTypes.first(where: { $0.id == document.trigger }) {
+                sections.append([.action(presenter.l("Тип сообщения", "Message type"), presenter.l(type.ru, type.en), { [weak self, weak presenter] in
+                    guard let self, let presenter else { return }
+                    presenter.choices(presenter.l("Тип сообщения", "Message type"), labels: eaIncomingTypes.map { presenter.l($0.ru, $0.en) }) { index in
+                        self.session.change { $0.trigger = eaIncomingTypes[index].id }
+                        presenter.reloadEntries()
+                    }
+                })])
             }
             if document.trigger == "schedule.due" {
                 let count = self.session.store.snapshot().schedules.filter { $0.automationId == document.id }.count
@@ -198,12 +263,12 @@ final class EliteAutomationWorkflowEditor {
             }
         }
         if let condition = document.condition {
-            let row = EliteAutomationCanvasRow(id: "workflow.condition", title: eaConditionSummary(condition, session: self.session), detail: presenter.l("Нажмите, чтобы изменить условие", "Tap to Edit Condition"), icon: "line.3.horizontal.decrease.circle.fill", color: 0xe59a24, depth: 0, role: presenter.l("Только если", "Only If"), canReorder: false)
+            let row = EliteAutomationCanvasRow(id: "workflow.condition", title: eaConditionSummary(condition, session: self.session), detail: "", icon: "line.3.horizontal.decrease.circle.fill", color: 0xe59a24, depth: 0, role: presenter.l("Только если", "Only If"), canReorder: false)
             sections.append([.custom { [weak self, weak presenter] data in
                 EliteAutomationBlockItem(presentation: data, row: row, action: { [weak self, weak presenter] in guard let self, let presenter else { return }; self.editCondition(from: presenter) })
             }])
         } else {
-            let incoming = document.trigger.hasPrefix("message.") && document.trigger != "message.sent"
+            let incoming = eaIncomingTypes.contains { $0.id == document.trigger } || ["message.mentioned", "message.replyReceived", "message.link"].contains(document.trigger)
             let hasChat = !includeTrigger || document.trigger.hasPrefix("message.") || document.trigger.hasPrefix("chat.") || document.trigger.hasPrefix("typing.") || document.trigger.hasPrefix("call.") || ["profile.opened", "profile.closed", "reaction.received"].contains(document.trigger)
             sections.append([.action(incoming ? presenter.l("От кого", "From") : hasChat ? presenter.l("В каких чатах", "In Which Chats") : presenter.l("Добавить условие", "Add a Condition"), incoming ? presenter.l("От всех", "Everyone") : hasChat ? presenter.l("Во всех", "All Chats") : "", { [weak self, weak presenter] in
                 guard let self, let presenter else { return }
@@ -213,12 +278,14 @@ final class EliteAutomationWorkflowEditor {
         var rows: [EliteRow] = [.header(presenter.l("Что сделать", "Do"))]
         let offset = sections.reduce(0) { $0 + $1.count }
         func append(_ blocks: [EABlock], depth: Int, isOtherwise: Bool = false) {
-            for block in blocks {
-                let role = block.kind == .condition ? presenter.l("Если", "If") : isOtherwise ? presenter.l("Иначе", "Otherwise") : presenter.l("Затем", "Then")
-                let row = EliteAutomationCanvasRow(id: block.id, title: eaBlockTitle(block, context: self.context, registry: self.session.registry), detail: eaBlockSummary(block, session: self.session), icon: block.kind == .condition ? "arrow.triangle.branch" : block.kind == .repeatCount || block.kind == .forEach ? "repeat" : "bolt.fill", color: block.kind == .condition ? 0xe59a24 : eaColor(document.color), depth: depth, role: role)
+            for (index, block) in blocks.enumerated() {
+                let role = isOtherwise && index == 0 ? presenter.l("Иначе", "Otherwise") : block.kind == .condition ? presenter.l("Условие", "Condition") : nil
+                let category = self.session.registry.descriptor(id: block.component)?.category ?? ""
+                let symbol = block.component == "button.set" ? "hand.tap.fill" : block.component.hasPrefix("anonymous.") ? "eye.slash.fill" : eaComponentIcon(category)
+                let row = EliteAutomationCanvasRow(id: block.id, title: eaBlockTitle(block, context: self.context, registry: self.session.registry), detail: eaBlockSummary(block, session: self.session), icon: block.kind == .condition ? "arrow.triangle.branch" : block.kind == .repeatCount || block.kind == .forEach ? "repeat" : symbol, color: block.kind == .condition ? 0xe59a24 : eaColor(document.color), depth: depth, role: role, valueIcon: eaBlockIconValue(block))
                 self.blockEntries[offset + rows.count] = block.id
                 rows.append(.custom { [weak presenter] data in
-                    EliteAutomationBlockItem(presentation: data, row: row, action: { [weak presenter] in presenter?.push(EliteAutomationBlockController(context: self.context, session: self.session, blockId: block.id)) })
+                    EliteAutomationBlockItem(presentation: data, row: row, editValue: presenter.flatMap { self.valueEditor(block, presenter: $0) }, action: { [weak presenter] in presenter?.push(EliteAutomationBlockController(context: self.context, session: self.session, blockId: block.id)) })
                 })
                 if !block.collapsed {
                     append(block.children, depth: depth + 1)
@@ -233,10 +300,56 @@ final class EliteAutomationWorkflowEditor {
             }
         }
         append(document.blocks, depth: 0)
-        if document.blocks.isEmpty { rows.append(.info(presenter.l("Выберите, что должно происходить при запуске.", "Choose what happens when this runs."))) }
         rows.append(.action(presenter.l("Добавить действие", "Add Action"), "", { [weak self, weak presenter] in guard let self, let presenter else { return }; self.addAction(from: presenter) }))
         sections.append(rows)
         return sections
+    }
+
+    private func valueEditor(_ block: EABlock, presenter: EliteListController) -> (() -> Void)? {
+        if ["telegram.sendText", "telegram.reply"].contains(block.component) {
+            return { [weak presenter] in
+                presenter?.push(EliteAutomationTextController(context: self.context, session: self.session, expression: block.parameters["text"] ?? .literal(.text("")), beforeBlockId: block.id) { [weak presenter] value in
+                    self.session.updateBlock(block.id) { $0.parameters["text"] = value }
+                    presenter?.reloadEntries()
+                })
+            }
+        }
+        if block.component == "telegram.sendTemplate" {
+            if case let .literal(.text(id)) = block.parameters["templateId"] { return { self.context.engine.automations.editMessageTemplate?(id, nil) } }
+            return { [weak presenter] in
+                guard let presenter else { return }
+                eliteAutomationSelectMessageTemplate(presenter, context: self.context) { [weak presenter] id in
+                    self.session.updateBlock(block.id) { $0.parameters["templateId"] = .literal(.text(id)) }
+                    presenter?.reloadEntries()
+                }
+            }
+        }
+        if block.component == "button.setIcon" || (block.component == "button.set" && block.parameters["property"] == .literal(.text("icon"))) {
+            return { [weak presenter] in
+                presenter?.push(EliteAutomationIconController(context: self.context) { [weak presenter] icon in
+                    self.session.updateBlock(block.id) { $0.parameters["value"] = .literal(.text(icon)) }
+                    presenter?.reloadEntries()
+                })
+            }
+        }
+        if block.component == "anonymous.set" {
+            return { [weak presenter] in
+                guard let presenter else { return }
+                presenter.choices(presenter.l("Не отправлять прочтения", "Don’t send read receipts"), labels: [presenter.l("Включить", "Turn on"), presenter.l("Выключить", "Turn off")]) { [weak presenter] index in
+                    self.session.updateBlock(block.id) { $0.parameters["enabled"] = .literal(.bool(index == 0)) }
+                    presenter?.reloadEntries()
+                }
+            }
+        }
+        if block.kind == .condition {
+            return { [weak presenter] in
+                presenter?.push(EliteAutomationConditionController(context: self.context, session: self.session, condition: block.condition ?? .all([]), beforeBlockId: block.id) { [weak presenter] condition in
+                    self.session.updateBlock(block.id) { $0.condition = condition }
+                    presenter?.reloadEntries()
+                })
+            }
+        }
+        return nil
     }
 
     func reorder(from: Int, to: Int, offset: Int) -> Bool {
@@ -293,19 +406,19 @@ final class EliteAutomationWorkflowEditor {
         }
     }
     private func editTrigger(from presenter: EliteListController) {
-        eliteActions(presenter, context: self.context, title: presenter.l("Событие запуска", "When to Run"), actions: [
-            (presenter.l("Выбрать другое событие", "Change Event"), false, { [weak self, weak presenter] in self?.showsTriggerCatalog = true; presenter?.reloadEntries() }),
-            (presenter.l("Условия запуска", "Run Conditions"), false, { [weak self, weak presenter] in guard let self, let presenter else { return }; self.editCondition(from: presenter) }),
-            (presenter.l("Когда работает", "Availability"), false, { [weak self, weak presenter] in
-                guard let self, let presenter, let descriptor = self.session.registry.descriptor(id: self.session.document.trigger) else { return }
-                eliteAlert(presenter, context: self.context, title: presenter.l("Когда работает", "Availability"), text: descriptor.availability.map { eaAvailability($0, context: self.context) }.joined(separator: "\n"))
-            })
-        ])
+        presenter.push(EliteAutomationCatalogController(context: self.context, store: self.session.store, kind: .trigger) { [weak self, weak presenter] descriptor in
+            self?.session.change { $0.trigger = descriptor.id }
+            presenter?.reloadEntries()
+        })
     }
 }
 
 func eaConditionSummary(_ condition: EACondition, session: EliteAutomationEditorSession) -> String {
     let context = session.context
+    if case let .compare(.variable(key), .equal, .literal(.bool(enabled)), _) = condition,
+       let setting = eaToggleSettings(context: context).first(where: { key == "elite." + $0.0 || (key == "anonymous" && $0.0 == key) }) {
+        return setting.1 + (enabled ? eliteText(context, " · Вкл.", " · On") : eliteText(context, " · Выкл.", " · Off"))
+    }
     if let range = eaEditorTimeRange(condition) {
         if range.start == range.end { return eliteText(context, "В любое время суток", "Any Time of Day") }
         return eliteText(context, "Время: ", "Time: ") + eaEditorClockTitle(range.start) + " – " + eaEditorClockTitle(range.end)
@@ -340,8 +453,28 @@ func eaConditionSummary(_ condition: EACondition, session: EliteAutomationEditor
     }
 }
 
+private func eaBlockIconValue(_ block: EABlock) -> String? {
+    guard block.component == "button.setIcon" || (block.component == "button.set" && block.parameters["property"] == .literal(.text("icon"))),
+          case let .literal(.text(icon)) = block.parameters["value"] else { return nil }
+    return icon
+}
+
 private func eaBlockSummary(_ block: EABlock, session: EliteAutomationEditorSession) -> String {
+    if ["telegram.sendText", "telegram.reply"].contains(block.component) {
+        guard let value = block.parameters["text"], value != .literal(.text("")), value != .interpolate([]) else { return eliteText(session.context, "Написать текст", "Write Message") }
+        return eaParameterTitle("text", expression: value, session: session)
+    }
+    if block.component == "telegram.sendTemplate" {
+        if case .literal(.text) = block.parameters["templateId"] { return eliteText(session.context, "Изменить сообщения", "Edit Messages") }
+        return eliteText(session.context, "Выбрать шаблон", "Choose Message Template")
+    }
     if let condition = block.condition, block.kind == .condition { return eaConditionSummary(condition, session: session) }
+    if block.component == "anonymous.set", case let .literal(.bool(enabled)) = block.parameters["enabled"] {
+        return enabled ? eliteText(session.context, "Включить", "Turn on") : eliteText(session.context, "Выключить", "Turn off")
+    }
+    if eaBlockIconValue(block) != nil {
+        return eliteText(session.context, "Значок", "Icon")
+    }
     let parameters = session.registry.descriptor(id: block.component)?.parameters ?? []
     if !parameters.isEmpty {
         return parameters.compactMap { parameter -> String? in
@@ -361,7 +494,7 @@ func eaCanvas(context: AccountContext, session: EliteAutomationEditorSession, pa
         var rows: [EliteAutomationCanvasRow] = []
         func append(_ blocks: [EABlock], depth: Int, prefix: String = "") {
             for block in blocks {
-                let detail = block.parameters.keys.sorted().map { eaParameterTitle($0, expression: block.parameters[$0]!, session: session) }.joined(separator: " · ")
+                let detail = eaBlockSummary(block, session: session)
                 rows.append(.init(id: block.id, title: prefix + eaBlockTitle(block, context: context, registry: session.registry), detail: detail.isEmpty && (!block.children.isEmpty || !block.otherwise.isEmpty) ? "\(block.children.count + block.otherwise.count) " + eliteText(context, "действий", "actions") : detail, icon: block.kind == .condition ? "arrow.triangle.branch" : block.kind == .repeatCount || block.kind == .forEach ? "repeat" : "bolt.fill", color: eaColor(session.document.color), depth: depth))
                 if !block.collapsed { append(block.children, depth: depth + 1); append(block.otherwise, depth: depth + 1, prefix: eliteText(context, "Иначе: ", "Otherwise: ")) }
             }
@@ -394,7 +527,7 @@ private func eaControlBlocks(context: AccountContext) -> [(String, EABlock)] {
 }
 
 private func eaAddBlock(_ presenter: ViewController, session: EliteAutomationEditorSession, added: @escaping (EABlock) -> Void) {
-    presenter.push(EliteAutomationCatalogController(context: session.context, store: session.store, kind: .action, controlSelected: added) { descriptor in
+    presenter.push(EliteAutomationCatalogController(context: session.context, store: session.store, kind: .action, editorSession: session, controlSelected: added) { descriptor in
         added(EABlock(kind: .action, component: descriptor.id, parameters: Dictionary(uniqueKeysWithValues: descriptor.parameters.filter { $0.defaultValue != .null }.map { ($0.id, .literal($0.defaultValue)) })))
     })
 }
@@ -413,8 +546,8 @@ private final class EliteAutomationBlockController: EliteListController {
     private func more() {
         guard let block = self.session.block(self.blockId) else { return }
         var actions: [(String, Bool, () -> Void)] = [
-            (self.l("Дублировать", "Duplicate"), false, { [weak self] in guard let self else { return }; self.session.duplicateBlock(self.blockId); self.dismiss() }),
-            (self.l("Удалить", "Delete"), true, { [weak self] in guard let self else { return }; self.session.removeBlock(self.blockId); self.dismiss() })
+            (self.l("Дублировать", "Duplicate"), false, { [weak self] in guard let self else { return }; self.session.duplicateBlock(self.blockId); (self.navigationController as? NavigationController)?.filterController(self, animated: true) }),
+            (self.l("Удалить", "Delete"), true, { [weak self] in guard let self else { return }; self.session.removeBlock(self.blockId); (self.navigationController as? NavigationController)?.filterController(self, animated: true) })
         ]
         if [.condition, .repeatCount, .forEach, .random].contains(block.kind) {
             actions.insert((block.collapsed ? self.l("Развернуть действия", "Expand Actions") : self.l("Свернуть действия", "Collapse Actions"), false, { [weak self] in guard let self else { return }; self.session.updateBlock(self.blockId) { $0.collapsed.toggle() }; self.reloadEntries() }), at: 0)
@@ -466,28 +599,24 @@ private final class EliteAutomationBlockController: EliteListController {
                 return .action(self.l("Чьи сообщения", "Messages From"), direction, { [weak self] in self?.editParameter(parameter, block: block) })
             }
             let title: String
-            if parameter.id == "caption" && block.component == "telegram.sendMedia" && block.parameters[parameter.id] == nil { title = self.l("Сохранить исходную подпись", "Keep Original Caption") }
+            if parameter.id == "chat" && !parameter.required && value == .literal(.null) { title = self.l("Чат события", "Event Chat") }
+            else if parameter.id == "buttonId" && value == .literal(.null) { title = self.l("Нажатая кнопка", "Pressed button") }
+            else if parameter.id == "caption" && block.component == "telegram.sendMedia" && block.parameters[parameter.id] == nil { title = self.l("Сохранить исходную подпись", "Keep Original Caption") }
             else if parameter.id == "caption" && block.component == "telegram.sendMedia" && value == .literal(.text("")) { title = self.l("Без подписи", "No Caption") }
             else if parameter.id == "duration" && block.component == "telegram.emojiStatus.set" && block.parameters[parameter.id] == nil { title = self.l("Пока не изменю", "Until Changed") }
             else if parameter.id == "incoming" && (block.component == "telegram.latestMessage" || block.component.hasPrefix("history.")) && block.parameters[parameter.id] == nil { title = self.l("Любое сообщение", "Any Message") }
             else { title = value == .literal(.null) ? self.l("Выбрать", "Choose") : eaParameterTitle(parameter.id, expression: value, session: self.session) }
-            return .action(parameter.title, title, { [weak self] in self?.editParameter(parameter, block: block) })
-        })
-        if ["anonymous.set", "anonymous.toggle", "anonymous.scope", "anonymous.release"].contains(block.component) {
-            let buttons = self.session.store.snapshot().buttons.filter { [$0.automationId, $0.longPressAutomationId, $0.doublePressAutomationId].compactMap { $0 }.contains(self.session.document.id) }
-            if !buttons.isEmpty {
-                result.append([.header(self.l("Состояние кнопки", "Button State")), .info(self.l("Значок глаза и цвет будут отражать «Не отправлять прочтения», даже если настройка изменена в другом месте.", "The eye icon and color follow DONT SEND READ RECEIPTS, including changes made elsewhere."))] + buttons.map { button in
-                    .toggle(self.l("Синхронизировать: ", "Sync: ") + button.title, button.appearance["bindAnonymous"]?.bool == true, { [weak self] enabled in
-                        guard let self else { return }
-                        do { try self.session.store.update { state in
-                            guard let index = state.buttons.firstIndex(where: { $0.id == button.id }) else { throw EAError.invalid("Button removed") }
-                            state.buttons[index].appearance["bindAnonymous"] = .bool(enabled)
-                        }; self.reloadEntries() }
-                        catch { eliteAlert(self, context: self.context, title: self.l("Не удалось сохранить", "Could Not Save"), text: error.localizedDescription) }
-                    })
-                })
+            let label: String
+            switch (block.component, parameter.id) {
+            case ("telegram.sendTemplate", "chat"), ("telegram.sendText", "chat"), ("telegram.reply", "chat"):
+                label = self.l("Куда отправить", "Recipient")
+            case ("telegram.sendTemplate", "templateId"): label = self.l("Шаблон сообщений", "Message Template")
+            case ("telegram.sendText", "text"), ("telegram.reply", "text"): label = self.l("Текст сообщения", "Message Text")
+            case ("telegram.reply", "message"): label = self.l("На какое сообщение", "Reply To")
+            default: label = parameter.title
             }
-        }
+            return .action(label, title, { [weak self] in self?.editParameter(parameter, block: block) })
+        })
         if block.component == "telegram.latestMessage" {
             result.append([.info(self.l("Ищет в истории на этом устройстве. Сеть для поиска не используется. Если подходящего сообщения нет, результат пустой.", "Searches the history stored on this device without a network request. The result is empty if no matching message is available."))])
         }
@@ -580,8 +709,14 @@ private final class EliteAutomationBlockController: EliteListController {
                 self.reloadEntries()
             }
         } else if parameter.id == "animation" && ["presentation.set", "presentation.scopeGradient"].contains(block.component) {
-            let modes = ["still", "shift", "rotate", "aurora", "pulse", "rainbow"]
-            self.choices(parameter.title, labels: [self.l("Без движения", "Still"), self.l("Плавный переход", "Flow"), self.l("Вращение", "Rotate"), "Aurora", self.l("Пульсация", "Pulse"), self.l("Радуга", "Rainbow")]) { update(.literal(.text(modes[$0]))) }
+            var preview = EliteAvatarGradientAnimation()
+            if case let .literal(.text(preset)) = block.parameters["preset"] { preview = .preset(preset) }
+            if case let .literal(.text(mode)) = block.parameters["animation"], let mode = EliteAvatarGradientAnimation.Mode(rawValue: mode) { preview.mode = mode }
+            self.chooseAvatarMotion(preview) { update(.literal(.text($0.rawValue))) }
+        } else if parameter.id == "value" && block.component == "button.setIcon" {
+            self.push(EliteAutomationIconController(context: self.context) { update(.literal(.text($0))) })
+        } else if parameter.id == "value" && ["button.setColor", "button.setBackground"].contains(block.component) {
+            self.push(EliteAutomationColorController(context: self.context, color: 0x2481cc) { update(.literal(.text(eaColorText($0)))) })
         } else if parameter.id == "value" && block.component == "button.animate" {
             self.choices(parameter.title, labels: [self.l("Пульсация", "Pulse"), self.l("Подпрыгивание", "Bounce"), self.l("Покачивание", "Shake")]) { update(.literal(.text(["pulse", "bounce", "shake"][$0]))) }
         } else if parameter.id == "value" && block.component == "button.set", case let .literal(.text(property)) = block.parameters["property"] {

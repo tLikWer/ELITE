@@ -8,6 +8,7 @@ import TelegramPresentationData
 import TelegramUIPreferences
 import ItemListUI
 import PresentationDataUtils
+import LocalizedPeerData
 import CheckNode
 import AvatarNode
 import TelegramStringFormatting
@@ -478,7 +479,7 @@ private let avatarFont = avatarPlaceholderFont(size: 16.0)
 
 public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
     private var elitePresentationObserver: NSObjectProtocol?
-    private var elitePresentationNames: [String?] = []
+    private var renderedPresentationMask: EliteLocalPresentationOverride?
     deinit {
         if let observer = self.elitePresentationObserver { NotificationCenter.default.removeObserver(observer) }
     }
@@ -684,19 +685,17 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
         self.peerPresenceManager = PeerPresenceStatusManager(update: { [weak self] in
             if let strongSelf = self, let layoutParams = strongSelf.layoutParams {
                 let (_, apply) = strongSelf.asyncLayout()(layoutParams.0, layoutParams.1, layoutParams.2, layoutParams.3, layoutParams.4, layoutParams.5)
-                let _ = apply()
+                apply().1(false, false)
             }
         })
 
         self.elitePresentationObserver = EliteReadReceiptSettings.observeChanges { [weak self] in
             DispatchQueue.main.async { [weak self] in
                 guard let self, let params = self.layoutParams, case let .peer(peer?, _) = params.0.peer else { return }
-                let value = params.0.context.account.network.eliteSettings.localPresentationOverride(peerId: peer.id.toInt64())
-                let names = [value?.alias, value?.firstName, value?.lastName]
-                guard names != self.elitePresentationNames else { return }
-                self.elitePresentationNames = names
+                let value = params.0.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64())
+                guard value != self.renderedPresentationMask else { return }
                 let (_, apply) = self.asyncLayout()(params.0, params.1, params.2, params.3, params.4, params.5)
-                let _ = apply()
+                apply().1(false, false)
             }
         }
         
@@ -904,13 +903,19 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
             var verifiedIcon: EmojiStatusComponent.Content?
             var emojiStatusIcon: EmojiStatusComponent.Content?
             var emojiStatusParticleColor: UIColor?
+            let presentationMask: EliteLocalPresentationOverride?
+            if case let .peer(peer?, _) = item.peer {
+                presentationMask = item.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64())
+            } else {
+                presentationMask = nil
+            }
             
             switch item.peer {
             case let .peer(peer, _):
                 if let peer = peer, (peer.id != item.context.account.peerId || item.peerMode == .memberList || item.aliasHandling == .standard) {
-                    if peer.isScam {
+                    if peer.isScam || (!peer.isFake && presentationMask?.warningLabel == "scam") {
                         credibilityStatusIcon = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_ScamAccount.uppercased())
-                    } else if peer.isFake {
+                    } else if peer.isFake || (!peer.isScam && presentationMask?.warningLabel == "fake") {
                         credibilityStatusIcon = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_FakeAccount.uppercased())
                     } else if let emojiStatus = peer.emojiStatus, !item.isAd {
                         emojiStatusIcon = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))
@@ -1028,12 +1033,14 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                         titleAttributedString = NSAttributedString(string: community.title, font: titleBoldFont, textColor: item.presentationData.theme.list.itemPrimaryTextColor)
                     }
                     
-                    // Resolve only presentation. Status, trust badges and peer identity remain original.
-                    if let original = titleAttributedString, peer.id != item.context.account.peerId, !peer.id.isReplies, !peer.id.isAnonymousSavedMessages {
-                        let first: String
-                        let last: String
-                        if case let .user(user) = peer { first = user.firstName ?? ""; last = user.lastName ?? "" } else { first = peer.debugDisplayTitle; last = "" }
-                        let local = item.context.account.network.eliteSettings.localDisplayTitle(peerId: peer.id.toInt64(), original: original.string, first: first, last: last, lastNameFirst: item.displayOrder == .lastFirst)
+                    let usesSavedTitle: Bool
+                    if case .generalSearch = item.peerMode, case .treatSelfAsSaved = item.aliasHandling, peer.id == item.context.account.peerId {
+                        usesSavedTitle = true
+                    } else {
+                        usesSavedTitle = false
+                    }
+                    if let original = titleAttributedString, let presentationMask, presentationMask.hasName, !usesSavedTitle, !peer.id.isReplies, !peer.id.isAnonymousSavedMessages {
+                        let local = presentationMask.displayTitle(for: peer, original: original.string, displayOrder: item.displayOrder)
                         if local != original.string {
                             titleAttributedString = NSAttributedString(string: local, font: titleBoldFont, textColor: textColor)
                         }
@@ -1329,6 +1336,7 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                     return (.complete(), { [weak strongSelf] animated, synchronousLoads in
                         if let strongSelf = strongSelf {
                             strongSelf.layoutParams = (item, params, first, last, firstWithHeader, neighbors)
+                            strongSelf.renderedPresentationMask = presentationMask
                             
                             strongSelf.accessibilityLabel = titleAttributedString?.string
                             var accessibilityValue = statusAttributedString?.string ?? ""

@@ -74,17 +74,66 @@ public final class EARuntime {
     public init(store: EAStore, registry: EARegistry, host: EAActionHost, limits: EAExecutionLimits = EAExecutionLimits()) { self.store = store; self.registry = registry; self.host = host; self.limits = limits; self.evaluator = EAEvaluator(registry: registry) }
 
     public func dispatch(event: EAEvent) {
-        self.queue.async {
-            guard event.accountId == self.store.accountId else { return }
-            let state = self.store.snapshot()
-            guard state.eventReceipts[event.id] == nil else { return }
-            let automations = state.automations.enumerated().filter { $0.element.enabled && $0.element.trigger == event.kind && !event.causation.contains($0.element.id) }.sorted { a, b in a.element.priority == b.element.priority ? a.offset < b.offset : a.element.priority > b.element.priority }.map(\.element)
-            guard !automations.isEmpty else { return }
-            do { try self.store.update { state in state.eventReceipts[event.id] = Date(); state.eventReceipts = state.eventReceipts.filter { Date().timeIntervalSince($0.value) < 86400 } } } catch { return }
-            for automation in automations where !event.causation.contains(automation.id) {
-                let run = EARun(automation: automation, event: event, dryRun: false, state: self.store.snapshot(), completion: { _ in })
-                self.enqueue(run)
+        self.queue.async { self.deliver(event) }
+    }
+    /// Route one recognized chat gesture. Only explicitly subscribed workflows and the assigned
+    /// gesture share this delivery; old, unlinked button.pressed documents are never broadcast.
+    @discardableResult public func dispatchButtonPress(event: EAEvent, completion: @escaping (EARunRecord) -> Void) -> EACancellation {
+        let token = UUID().uuidString
+        let cancellation = EACancelFlag()
+        self.queue.async { self.deliver(event, gestureRun: (token, cancellation, completion)) }
+        return self.cancellation(for: token, flag: cancellation)
+    }
+    private func deliver(_ event: EAEvent, gestureRun: (id: String, flag: EACancelFlag, completion: (EARunRecord) -> Void)? = nil) {
+        guard event.accountId == self.store.accountId else { return }
+        let state = self.store.snapshot()
+        guard state.eventReceipts[event.id] == nil else { return }
+        var targetId: String?
+        var reserved: Set<String> = []
+        if event.kind == "button.anyPressed" {
+            guard gestureRun != nil, let id = event.values["buttonId"]?.string,
+                  let button = state.buttons.first(where: { $0.id == id }) else { return }
+            switch event.values["gesture"]?.string {
+            case "tap": targetId = button.automationId
+            case "long": targetId = button.longPressAutomationId
+            case "double": targetId = button.doublePressAutomationId
+            default: return
             }
+            reserved = EAAutomationLibrary.buttonAutomationIds(in: state)
+        } else if gestureRun != nil || event.kind == "button.pressed" {
+            return
+        }
+        let automations = state.automations.enumerated().filter { _, automation in
+            guard automation.enabled, !event.causation.contains(automation.id) else { return false }
+            return automation.id == targetId || (automation.trigger == event.kind && !reserved.contains(automation.id))
+        }.sorted { a, b in a.element.priority == b.element.priority ? a.offset < b.offset : a.element.priority > b.element.priority }.map(\.element)
+        guard !automations.isEmpty else { return }
+        do {
+            try self.store.update { state in
+                state.eventReceipts[event.id] = Date()
+                state.eventReceipts = state.eventReceipts.filter { Date().timeIntervalSince($0.value) < 86400 }
+            }
+        } catch {
+            if let gestureRun, let targetId {
+                var record = EARunRecord(id: gestureRun.id, automationId: targetId, event: event, dryRun: false)
+                record.status = .failed
+                record.finishedAt = Date()
+                record.error = error.localizedDescription
+                gestureRun.completion(record)
+            }
+            return
+        }
+        for automation in automations {
+            let gesture = automation.id == targetId ? gestureRun : nil
+            var input = event
+            if gesture != nil { input.kind = "button.pressed" }
+            let run = EARun(automation: automation, event: input, dryRun: false, state: state, completion: gesture?.completion ?? { _ in })
+            if let gesture {
+                run.record.id = gesture.id
+                run.context.runId = gesture.id
+                run.cancelled = gesture.flag.isCancelled
+            }
+            self.enqueue(run)
         }
     }
     @discardableResult public func run(automationId: String, event: EAEvent, dryRun: Bool = false, completion: @escaping (EARunRecord) -> Void = { _ in }) -> EACancellation {
@@ -104,6 +153,9 @@ public final class EARuntime {
             run.cancelled = cancellation.isCancelled
             self.enqueue(run)
         }
+        return self.cancellation(for: token, flag: cancellation)
+    }
+    private func cancellation(for token: String, flag cancellation: EACancelFlag) -> EACancellation {
         return EACancellation { [weak self] in
             cancellation.cancel()
             guard let self else { return }
@@ -282,13 +334,14 @@ public final class EARuntime {
         let state = run.context.dryRun ? run.state : self.store.snapshot()
         guard let buttonId, let button = state.buttons.first(where: { $0.id == buttonId }) else { throw EAError.invalid("Choose a button") }
         if id == "button.get" || id == "button.current" { let resolved = button.resolvingAppearance(variables: run.context.variables); return .object(["id": .text(resolved.id), "title": .text(resolved.title), "state": .text(resolved.state.rawValue), "visible": .bool(resolved.visible), "enabled": .bool(resolved.enabled), "badge": .text(resolved.badge), "icon": .text(resolved.icon), "color": .text(resolved.color), "background": .text(resolved.background), "gradient": .list(resolved.gradient.map(EAValue.text)), "opacity": .number(resolved.opacity)]) }
-        if id == "button.reset" { try self.mutate(run) { state in guard let index = state.buttons.firstIndex(where: { $0.id == buttonId }) else { throw EAError.invalid("Button was removed") }; for key in ["icon", "color", "background", "gradient", "title", "badge", "visible", "enabled", "state", "animation", "animationToken"] { state.buttons[index].appearance.removeValue(forKey: key) } }; return .bool(true) }
+        if id == "button.reset" { try self.mutate(run) { state in guard let index = state.buttons.firstIndex(where: { $0.id == buttonId }) else { throw EAError.invalid("Button was removed") }; for key in ["icon", "color", "background", "gradient", "title", "badge", "visible", "enabled", "state", "opacity", "animation", "animationToken"] { state.buttons[index].appearance.removeValue(forKey: key) } }; return .bool(true) }
         let aliases = ["button.setIcon": "icon", "button.setColor": "color", "button.setBackground": "background", "button.setGradient": "gradient", "button.setTitle": "title", "button.setBadge": "badge", "button.setVisibility": "visible", "button.setEnabled": "enabled", "button.setState": "state", "button.animate": "animation"]
         guard let property = aliases[id] ?? parameters["property"]?.string, let value = parameters["value"] else { throw EAError.invalid("Choose a button property") }
-        let allowed = ["icon", "color", "background", "gradient", "title", "badge", "visible", "enabled", "state", "animation"]
+        let allowed = ["icon", "color", "background", "gradient", "title", "badge", "visible", "enabled", "state", "opacity", "animation"]
         guard allowed.contains(property) else { throw EAError.invalid("Unknown button appearance property") }
         try self.mutate(run) { state in
             guard let index = state.buttons.firstIndex(where: { $0.id == buttonId }) else { throw EAError.invalid("Button was removed") }
+            if property == "opacity" { guard let opacity = value.number, (0...1).contains(opacity) else { throw EAError.invalid("Opacity must be between 0 and 1") } }
             if property == "state" { guard let text = value.string, EAButtonState(rawValue: text) != nil else { throw EAError.invalid("Unknown button state") } }
             if property == "visible" || property == "enabled" { guard value.bool != nil else { throw EAError.invalid("Choose On or Off") } }
             if property == "animation" { guard let style = value.string, ["pulse", "bounce", "shake"].contains(style) else { throw EAError.invalid("Choose Pulse, Bounce or Shake") }; state.buttons[index].appearance["animationToken"] = .text(UUID().uuidString) }

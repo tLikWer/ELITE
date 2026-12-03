@@ -1945,8 +1945,15 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         }))
     }
     
+    var hasAuthorizedAccounts: Bool {
+        return self.activeAccountsValue?.accounts.isEmpty == false
+    }
+
     public func beginNewAuth(testingEnvironment: Bool) {
+        if let pending = self.activeAccountsValue?.currentAuth,
+           self.appDelegate?.resumePendingLogin(id: pending.id) == true { return }
         let _ = self.accountManager.transaction({ transaction -> Void in
+            guard transaction.getCurrentAuth() == nil else { return }
             let _ = transaction.createAuth([.environment(AccountEnvironmentAttribute(environment: testingEnvironment ? .test : .production))])
         }).start()
     }

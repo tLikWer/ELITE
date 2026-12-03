@@ -30,10 +30,7 @@ public extension EnginePeer {
 
     func displayTitle(strings: PresentationStrings, displayOrder: PresentationPersonNameOrder, localSettings: EliteReadReceiptSettings? = nil) -> String {
         if let value = localSettings?.presentationMask(peerId: self.id.toInt64()), value.hasName {
-            let first: String
-            let last: String
-            if case let .user(user) = self { first = user.firstName ?? ""; last = user.lastName ?? "" } else { first = self.debugDisplayTitle; last = "" }
-            return value.displayTitle(original: self.displayTitle(strings: strings, displayOrder: displayOrder), first: first, last: last, lastNameFirst: displayOrder == .lastFirst)
+            return value.displayTitle(for: self, original: self.displayTitle(strings: strings, displayOrder: displayOrder), displayOrder: displayOrder)
         }
         switch self {
         case let .user(user):
@@ -67,6 +64,15 @@ public extension EnginePeer {
         case .secretChat:
             return ""
         }
+    }
+}
+
+public extension EliteLocalPresentationOverride {
+    func displayTitle(for peer: EnginePeer, original: String, displayOrder: PresentationPersonNameOrder) -> String {
+        if case let .user(user) = peer {
+            return self.displayTitle(original: original, first: user.firstName ?? "", last: user.lastName ?? "", lastNameFirst: displayOrder == .lastFirst)
+        }
+        return self.displayTitle(original: original, first: peer.debugDisplayTitle, last: "", lastNameFirst: displayOrder == .lastFirst)
     }
 }
 

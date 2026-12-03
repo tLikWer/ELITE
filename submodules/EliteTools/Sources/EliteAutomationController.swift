@@ -117,6 +117,8 @@ final class EliteAutomationEditorSession {
     private(set) var document: EAAutomation
     private var undoStack: [EAAutomation] = []
     private var redoStack: [EAAutomation] = []
+    var canUndo: Bool { !self.undoStack.isEmpty }
+    var canRedo: Bool { !self.redoStack.isEmpty }
     var error: String?
     init(context: AccountContext, store: EAStore, document: EAAutomation) {
         self.context = context; self.store = store; self.registry = context.engine.automations.registry
@@ -135,13 +137,14 @@ final class EliteAutomationEditorSession {
         do { try self.store.update { $0.drafts[self.document.id] = self.document }; self.error = nil }
         catch { self.error = error.localizedDescription }
     }
-    func save() throws {
+    func save(onSave: (inout EAState) throws -> Void = { _ in }) throws {
         let issues = self.registry.validate(self.document).filter { $0.severity == .error }
         guard issues.isEmpty else { throw EAError.invalid(issues.map(\.message).joined(separator: "\n")) }
         try self.store.update { state in
             if let index = state.automations.firstIndex(where: { $0.id == self.document.id }) { state.automations[index] = self.document }
             else { state.automations.append(self.document) }
             state.drafts.removeValue(forKey: self.document.id)
+            try onSave(&state)
         }
         self.error = nil
     }
@@ -229,24 +232,35 @@ private final class EliteAutomationsController: EliteListController, UIDocumentP
     private var query = ""
     private var folder: String?
     private var changes: Disposable?
-    private var exportedFile: URL?
     init(context: AccountContext) {
-        super.init(context: context, title: "Automations")
+        super.init(context: context, title: eliteAutomationsTitle(context))
         self.changes = (context.engine.automations.changes |> deliverOnMainQueue).start(next: { [weak self] in self?.reloadEntries() })
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { self.changes?.dispose(); if let file = self.exportedFile { try? FileManager.default.removeItem(at: file) } }
+    deinit { self.changes?.dispose() }
     override func navigationAction() -> ItemListNavigationButton? {
-        ItemListNavigationButton(content: .icon(.add), style: .regular, enabled: self.context.engine.automations.store != nil, action: { [weak self] in self?.create() })
+        if self.libraryIsEmpty { return self.moreButton }
+        return ItemListNavigationButton(content: .icon(.add), style: .regular, enabled: self.context.engine.automations.store != nil, action: { [weak self] in self?.create() })
     }
     override func secondaryNavigationAction() -> ItemListNavigationButton? {
+        self.libraryIsEmpty ? nil : self.moreButton
+    }
+    private var libraryIsEmpty: Bool {
+        guard let store = self.context.engine.automations.store else { return true }
+        return EAAutomationLibrary.standaloneAutomations(in: store.snapshot()).isEmpty
+    }
+    private var moreButton: ItemListNavigationButton {
         ItemListNavigationButton(content: .text(self.l("Ещё", "More")), style: .regular, enabled: self.context.engine.automations.store != nil, action: { [weak self] in self?.more() })
     }
     override func sections() -> [[EliteRow]] {
         let service = self.context.engine.automations
         guard let store = service.store else { return [[.info(service.storageError ?? self.l("Не удалось открыть локальное хранилище", "Could not open local storage"))]] }
         let state = store.snapshot()
+        let liveEnabled = Dictionary(uniqueKeysWithValues: state.automations.map { ($0.id, $0.enabled) })
         let library = EAAutomationLibrary.standaloneAutomations(in: state).map { state.drafts[$0.id] ?? $0 }
+        if library.isEmpty {
+            return [[.action(self.l("Создать автоматизацию", "Create Automation"), "", { [weak self] in self?.create() })]]
+        }
         let documents = library.filter { (self.folder == nil || $0.folder == self.folder) && (self.query.isEmpty || ($0.name + " " + $0.description).localizedCaseInsensitiveContains(self.query)) }.sorted { ($0.folder, $0.name) < ($1.folder, $1.name) }
         var result: [[EliteRow]] = [[
             .input(self.l("Поиск автоматизаций", "Search automations"), self.query, { [weak self] in self?.query = $0; self?.reloadEntries() })]]
@@ -258,19 +272,21 @@ private final class EliteAutomationsController: EliteListController, UIDocumentP
             }))
         }
         if documents.isEmpty {
-            if self.query.isEmpty && self.folder == nil {
-                result.append([.info(self.l("Автоматизируйте привычные действия: выберите, когда запускать сценарий и что он должен сделать.", "Automate everyday tasks: choose when to run and what should happen.")),
-                    .action(self.l("Создать автоматизацию", "Create Automation"), "", { [weak self] in self?.create() })])
-            } else {
-                result.append([.info(self.l("Автоматизации не найдены", "No Automations Found"))])
-            }
+            result.append([.info(self.l("Автоматизации не найдены", "No Automations Found")),
+                .action(self.l("Показать все автоматизации", "Show All Automations"), "", { [weak self] in
+                    self?.query = ""; self?.folder = nil; self?.reloadEntries()
+                })])
         } else {
             var rows: [EliteRow] = []
             for document in documents {
                 let shown = state.drafts[document.id] ?? document
                 let language = self.context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
                 let trigger = service.registry.descriptor(id: shown.trigger).map { EATriggerCatalog.entry(for: $0, languageCode: language).title } ?? self.l("Событие недоступно", "Event Unavailable")
-                let status = state.drafts[document.id] != nil ? self.l("Черновик", "Draft") : document.enabled ? self.l("Включена", "On") : self.l("Выключена", "Off")
+                var status = self.l("Черновик", "Draft")
+                if let enabled = liveEnabled[document.id] {
+                    status = enabled ? self.l("Включена", "On") : self.l("Выключена", "Off")
+                    if state.drafts[document.id] != nil { status += self.l(" · Есть изменения", " · Unpublished edits") }
+                }
                 let icon = eaAutomationIcon(name: shown.icon, color: eaColor(shown.color))
                 let title = shown.name.isEmpty ? self.l("Без названия", "Untitled") : shown.name
                 rows.append(.custom { [weak self] data in
@@ -283,7 +299,7 @@ private final class EliteAutomationsController: EliteListController, UIDocumentP
     }
     private func more() {
         guard let store = self.context.engine.automations.store else { return }
-        eliteActions(self, context: self.context, title: "", actions: [
+        var actions: [(String, Bool, () -> Void)] = [
             (self.l("История выполнения", "Execution History"), false, { [weak self] in guard let self else { return }; self.push(EliteAutomationHistoryController(context: self.context, store: store)) }),
             (self.l("Переменные", "Variables"), false, { [weak self] in guard let self else { return }; self.push(EliteAutomationVariablesController(context: self.context, store: store)) }),
             (self.l("Импортировать из файла", "Import from File"), false, { [weak self] in
@@ -291,34 +307,28 @@ private final class EliteAutomationsController: EliteListController, UIDocumentP
                 let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.data], asCopy: true)
                 picker.delegate = self; self.present(picker, animated: true)
             }),
-            (self.l("Экспортировать всё", "Export All"), false, { [weak self] in self?.export(store: store) }),
             (self.l("Настройки автоматизаций", "Automation Settings"), false, { [weak self] in guard let self else { return }; self.push(EliteAutomationResourcesController(context: self.context, store: store)) })
-        ])
+        ]
+        if !store.snapshot().automations.isEmpty {
+            actions.append((self.l("Экспортировать сохранённые сценарии", "Export Saved Workflows"), false, { [weak self] in self?.export(store: store) }))
+        }
+        eliteActions(self, context: self.context, title: "", actions: actions)
     }
     private func create() {
         guard let store = self.context.engine.automations.store else { return }
-        let document = EAAutomation(name: self.l("Новая автоматизация", "New Automation"))
-        do {
-            try store.update { $0.automations.append(document) }
-            let session = EliteAutomationEditorSession(context: self.context, store: store, document: document)
-            // Saving publishes the enabled draft only after validation and permission review.
-            session.change { $0.enabled = true }
-            self.push(EliteAutomationDocumentController(context: self.context, session: session, chooseTrigger: true))
-        }
-        catch { self.show(error) }
+        let document = EAAutomation(name: self.l("Новая автоматизация", "New Automation"), enabled: true)
+        self.edit(document, store: store)
     }
     private func edit(_ document: EAAutomation, store: EAStore) {
         self.push(EliteAutomationDocumentController(context: self.context, session: EliteAutomationEditorSession(context: self.context, store: store, document: document)))
     }
-    private func show(_ error: Error) { eliteAlert(self, context: self.context, title: self.l("Не удалось сохранить", "Could not save"), text: error.localizedDescription) }
     private func export(store: EAStore) {
         do {
             let data = try store.export(automationIds: store.snapshot().automations.map(\.id))
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("Elite-Automations-" + UUID().uuidString + ".eliteautomation")
             try data.write(to: file, options: .atomic)
-            self.exportedFile = file
-            eliteShare(self, items: [file])
-        } catch { self.show(error) }
+            eliteShare(self, items: [file]) { try? FileManager.default.removeItem(at: file) }
+        } catch { eliteAlert(self, context: self.context, title: self.l("Экспорт не выполнен", "Export Failed"), text: error.localizedDescription) }
     }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first, let store = self.context.engine.automations.store else { return }
@@ -329,7 +339,7 @@ private final class EliteAutomationsController: EliteListController, UIDocumentP
             guard let size = values.fileSize, size <= 8 * 1024 * 1024 else { throw EAError.invalid(self.l("Файл слишком большой для безопасного импорта", "The file is too large to import safely")) }
             let review = try store.reviewImport(data: Data(contentsOf: url), registry: self.context.engine.automations.registry)
             self.push(EliteAutomationImportController(context: self.context, store: store, review: review))
-        } catch { self.show(error) }
+        } catch { eliteAlert(self, context: self.context, title: self.l("Импорт не выполнен", "Import Failed"), text: error.localizedDescription) }
     }
 }
 

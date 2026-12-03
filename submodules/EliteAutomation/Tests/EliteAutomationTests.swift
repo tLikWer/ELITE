@@ -92,6 +92,46 @@ final class EliteAutomationTests: XCTestCase {
         let imported = try XCTUnwrap(destination.snapshot().automations.first)
         XCTAssertNotEqual(imported.id, automation.id); XCTAssertFalse(imported.enabled); XCTAssertNotEqual(imported.blocks[0].id, automation.blocks[0].id)
     }
+    func testClearingWorkflowHistoryKeepsOtherWorkflowsActiveRunsAndNewArrivals() {
+        func run(_ id: String, workflow: String, status: EARunStatus) -> EARunRecord {
+            var record = EARunRecord(id: id, automationId: workflow, event: self.event(), dryRun: false)
+            record.status = status
+            return record
+        }
+        var state = EAState()
+        state.history = [run("old", workflow: "a", status: .succeeded), run("active", workflow: "a", status: .running),
+                         run("other", workflow: "b", status: .failed)]
+        XCTAssertEqual(state.runHistory(for: "a").map(\.id), ["active", "old"])
+        let shown = Set(state.runHistory(for: nil).map(\.id))
+        state.history.append(run("new", workflow: "a", status: .succeeded))
+        state.clearCompletedRuns(shown, for: "a")
+        XCTAssertEqual(state.runHistory(for: nil).map(\.id), ["new", "other", "active"])
+    }
+
+    func testSharingDraftIncludesLinkedWorkflowsAndLeavesLiveVersionUntouched() throws {
+        let store = EAStore.inMemory(accountId: "a")
+        let saved = EAAutomation(name: "Original", enabled: true, permissions: ["telegram.write"])
+        let target = EAAutomation(name: "Called workflow")
+        let long = EAAutomation(name: "Hold", trigger: "button.pressed")
+        var draft = saved
+        draft.name = "Unsaved title"
+        draft.blocks = [EABlock(kind: .call, parameters: ["automationId": .literal(.text(target.id))])]
+        try store.update { state in
+            state.automations = [saved, target, long]
+            state.drafts[saved.id] = draft
+            state.buttons = [EAButton(title: "Chat button", automationId: saved.id, longPressAutomationId: long.id)]
+        }
+        let package = try store.export(automationIds: [saved.id], editing: draft)
+        let review = try store.reviewImport(data: package, registry: self.registry())
+        XCTAssertEqual(Set(review.automations.map(\.id)), [saved.id, target.id, long.id])
+        let shared = try XCTUnwrap(review.automations.first { $0.id == saved.id })
+        XCTAssertEqual(shared.name, draft.name)
+        XCTAssertFalse(shared.enabled)
+        XCTAssertTrue(shared.permissions.isEmpty)
+        XCTAssertEqual(store.snapshot().automations.first, saved)
+        XCTAssertEqual(store.snapshot().drafts[saved.id], draft)
+    }
+
     func testDryRunDoesNotTouchHostOrPersistentState() throws {
         let store = EAStore.inMemory(accountId: "a"), host = TestHost()
         let automation = EAAutomation(name: "Dry", blocks: [self.set("x", .literal(.number(3))), .init(kind: .action, component: "send")])
@@ -150,6 +190,20 @@ final class EliteAutomationTests: XCTestCase {
         XCTAssertEqual(store.snapshot().buttons[0].state, .normal)
         XCTAssertEqual(try self.execute(automation, store: store, event: self.event(values: ["buttonId": .text(button.id)])).status, .succeeded)
         XCTAssertEqual(store.snapshot().buttons[0].resolvingAppearance().state, .loading)
+    }
+    func testButtonOpacityActionAndReset() throws {
+        let store = EAStore.inMemory(accountId: "a")
+        let button = EAButton(title: "Opacity", opacity: 0.8)
+        try store.update { $0.buttons = [button] }
+        let event = self.event(values: ["buttonId": .text(button.id)])
+        for (opacity, expected) in [(0.25, EARunStatus.succeeded), (2.0, .failed)] {
+            let action = EABlock(kind: .action, component: "button.set", parameters: ["property": .literal(.text("opacity")), "value": .literal(.number(opacity))])
+            XCTAssertEqual(try self.execute(EAAutomation(name: "Opacity", blocks: [action]), store: store, event: event).status, expected)
+            XCTAssertEqual(store.snapshot().buttons[0].resolvingAppearance().opacity, 0.25)
+        }
+        let reset = EAAutomation(name: "Reset", blocks: [.init(kind: .action, component: "button.reset")])
+        XCTAssertEqual(try self.execute(reset, store: store, event: event).status, .succeeded)
+        XCTAssertEqual(store.snapshot().buttons[0].resolvingAppearance().opacity, 0.8)
     }
     func testChatVariablesAreAccountAndChatScoped() throws {
         let store = EAStore.inMemory(accountId: "a"), automation = EAAutomation(name: "Count", blocks: [self.set("count", .literal(.number(7)), scope: "chat")])
@@ -230,6 +284,109 @@ final class EliteAutomationTests: XCTestCase {
         XCTAssertEqual(imported.blocks[1].parameters["buttonId"], .literal(.text(destination.snapshot().buttons[0].id)))
         XCTAssertEqual(imported.blocks[1].parameters["value"], .transform(.result(imported.blocks[0].id), "value.text", []))
     }
+    func testEditableSettingToggleUsesCurrentSettingAndOnlyThePressedButton() throws {
+        let store = EAStore.inMemory(accountId: "a")
+        let pressed = EAButton(title: "Privacy")
+        let other = EAButton(title: "Other")
+        try store.update { $0.buttons = [pressed, other] }
+        let registry = self.registry()
+        registry.register(.init(id: "anonymous.set", title: "Read receipts", category: "Elite", kind: .action, parameters: [.init(id: "enabled", title: "Enabled", types: [.boolean])], permissions: ["local.settings"]))
+        let host = TestHost()
+        host.live["anonymous"] = .bool(false)
+        host.operation = { [weak host] request, complete in
+            host?.live["anonymous"] = request.parameters["enabled"]
+            complete(.success(request.parameters["enabled"] ?? .null))
+            return nil
+        }
+        var toggle = EABlock.settingToggle(key: "anonymous")
+        toggle.otherwise[1].parameters["value"] = .literal(.text("moon.fill"))
+        var workflow = EAAutomation(name: "Privacy", trigger: "button.pressed", blocks: [toggle])
+        XCTAssertEqual(registry.permissions(for: workflow), ["local.settings"])
+        let press = { EAEvent(kind: "button.pressed", accountId: "a", values: pressed.pressValues(gesture: "tap")) }
+        let denied = try self.execute(workflow, store: store, registry: registry, host: host, event: press())
+        XCTAssertEqual(denied.status, .failed)
+        XCTAssertTrue(host.calls.isEmpty)
+        XCTAssertEqual(store.snapshot().buttons, [pressed, other])
+        workflow.permissions = registry.permissions(for: workflow)
+        for (enabled, icon) in [(true, "moon.fill"), (false, "eye")] {
+            let record = try self.execute(workflow, store: store, registry: registry, host: host, event: press())
+            XCTAssertEqual(record.status, .succeeded, record.error ?? "")
+            XCTAssertEqual(host.live["anonymous"], .bool(enabled))
+            XCTAssertEqual(store.snapshot().buttons[0].resolvingAppearance().icon, icon)
+            XCTAssertEqual(store.snapshot().buttons[1], other)
+        }
+    }
+
+    func testButtonDraftPreviewUsesGestureAndKeepsLiveButtonUntouched() throws {
+        let store = EAStore.inMemory(accountId: "a")
+        let saved = EAButton(title: "Toggle", state: .success)
+        try store.update { $0.buttons = [saved] }
+        let draft = EAAutomation(name: "Unsaved gesture", trigger: "button.pressed", blocks: [
+            .init(kind: .action, component: "button.setTitle", parameters: ["value": .event("gesture")]),
+            .init(kind: .action, component: "button.current")
+        ])
+        let host = TestHost(), runtime = EARuntime(store: store, registry: EARegistry(), host: host)
+        for gesture in ["tap", "long", "double"] {
+            let event = EAEvent(kind: "button.pressed", accountId: "a", values: saved.pressValues(gesture: gesture))
+            let done = self.expectation(description: "preview " + gesture)
+            runtime.preview(automation: draft, event: event) { record in
+                XCTAssertEqual(record.status, .succeeded, record.error ?? "")
+                XCTAssertEqual(record.event.values["buttonState"], .text("success"))
+                guard case let .object(button)? = record.steps.last?.result else { XCTFail("Missing pressed button"); done.fulfill(); return }
+                XCTAssertEqual(button["id"], .text(saved.id))
+                XCTAssertEqual(button["title"], .text(gesture))
+                done.fulfill()
+            }
+            self.wait(for: [done], timeout: 5)
+        }
+        XCTAssertEqual(store.snapshot().buttons, [saved])
+        XCTAssertTrue(store.snapshot().history.isEmpty)
+        XCTAssertTrue(store.snapshot().automations.isEmpty)
+        XCTAssertTrue(host.calls.isEmpty)
+    }
+
+    func testChatButtonDispatchRunsOnlyTheAssignedGestureAndExplicitSubscribersInPriorityOrder() throws {
+        let store = EAStore.inMemory(accountId: "a")
+        let button = EAButton(title: "A", automationId: "tap", longPressAutomationId: "long", doublePressAutomationId: "double")
+        let other = EAButton(title: "B", automationId: "foreign")
+        func workflow(_ id: String, _ trigger: String, _ priority: Int = 0) -> EAAutomation {
+            EAAutomation(id: id, name: id, trigger: trigger, enabled: true, priority: priority)
+        }
+        let documents = [
+            workflow("tap", "button.pressed"), workflow("long", "button.pressed"),
+            workflow("double", "button.anyPressed"), workflow("foreign", "button.anyPressed"),
+            workflow("orphan", "button.pressed"), workflow("first", "button.anyPressed", 1),
+            workflow("last", "button.anyPressed", -1),
+            EAAutomation(id: "disabled", name: "Disabled", trigger: "button.anyPressed"),
+            workflow("barrier", "manual", -100)
+        ]
+        try store.update { $0.buttons = [button, other]; $0.automations = documents }
+        let host = TestHost(), runtime = EARuntime(store: store, registry: EARegistry(), host: host)
+        for gesture in ["tap", "long", "double"] {
+            let event = EAEvent(kind: "button.anyPressed", accountId: "a", values: button.pressValues(gesture: gesture))
+            let handled = self.expectation(description: "bound " + gesture)
+            runtime.dispatchButtonPress(event: event) { record in
+                XCTAssertEqual(record.automationId, gesture)
+                XCTAssertEqual(record.event.kind, "button.pressed")
+                handled.fulfill()
+            }
+            runtime.dispatchButtonPress(event: event) { _ in XCTFail("Duplicate gesture") }
+            let finished = self.expectation(description: "finished " + gesture)
+            runtime.run(automationId: "barrier", event: self.event()) { _ in finished.fulfill() }
+            self.wait(for: [handled, finished], timeout: 5)
+            let records = store.snapshot().history.filter { $0.event.id == event.id }
+            XCTAssertEqual(records.map(\.automationId), ["first", gesture, "last"])
+            XCTAssertEqual(records.map(\.event.kind), ["button.anyPressed", "button.pressed", "button.anyPressed"])
+            XCTAssertTrue(records.allSatisfy { $0.status == .succeeded && $0.event.values == event.values })
+        }
+        let unassigned = EAEvent(kind: "button.anyPressed", accountId: "a", values: other.pressValues(gesture: "double"))
+        runtime.dispatchButtonPress(event: unassigned) { _ in XCTFail("No gesture is assigned") }
+        let finished = self.expectation(description: "standalone subscribers")
+        runtime.run(automationId: "barrier", event: self.event()) { _ in finished.fulfill() }
+        self.wait(for: [finished], timeout: 5)
+        XCTAssertEqual(store.snapshot().history.filter { $0.event.id == unassigned.id }.map(\.automationId), ["first", "last"])
+    }
+
     func testButtonResetKeepsUserConfigurationAndReservedVariablesCannotChange() throws {
         let store = EAStore.inMemory(accountId: "a")
         var button = EAButton(title: "Eye"); button.appearance = ["bindAnonymous": .bool(true), "haptic": .bool(true), "color": .text("red")]

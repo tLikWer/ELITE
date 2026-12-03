@@ -28,6 +28,7 @@ swift_library(
         "//submodules/ListSectionHeaderNode:ListSectionHeaderNode",
         "//submodules/ContextUI:ContextUI",
         "//submodules/PresentationDataUtils:PresentationDataUtils",
+        "//submodules/LocalizedPeerData",
         "//submodules/ComponentFlow",
         "//submodules/TelegramUI/Components/AnimationCache",
         "//submodules/TelegramUI/Components/MultiAnimationRenderer",

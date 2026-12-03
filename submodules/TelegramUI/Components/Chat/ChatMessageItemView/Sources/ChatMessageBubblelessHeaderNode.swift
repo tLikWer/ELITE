@@ -112,7 +112,7 @@ public final class ChatMessageBubblelessHeaderNode: ASDisplayNode {
                 viewsWidth = chatMessageBubblelessHeaderViewsSpacing + icon.size.width + chatMessageBubblelessHeaderViewsIconSpacing + viewsTextLayout.size.width
             }
 
-            let (nameTextLayout, nameApply) = nameLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: author.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder), font: nameFont, textColor: nameColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0.0, constrainedWidth - dateTextLayout.size.width - dateSpacing - viewsWidth), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+            let (nameTextLayout, nameApply) = nameLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: author.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings), font: nameFont, textColor: nameColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .end, constrainedSize: CGSize(width: max(0.0, constrainedWidth - dateTextLayout.size.width - dateSpacing - viewsWidth), height: CGFloat.greatestFiniteMagnitude), alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
 
             let size = CGSize(width: nameTextLayout.size.width + dateSpacing + dateTextLayout.size.width + viewsWidth, height: nameTextLayout.size.height)
 

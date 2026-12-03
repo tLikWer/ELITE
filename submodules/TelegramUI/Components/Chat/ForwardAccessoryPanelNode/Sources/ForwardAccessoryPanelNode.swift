@@ -385,7 +385,7 @@ public final class ForwardAccessoryPanelNode: AccessoryPanelNode {
             return
         }
         let peerId = peer.id
-        let peerDisplayTitle = EnginePeer(peer).displayTitle(strings: self.strings, displayOrder: self.nameDisplayOrder)
+        let peerDisplayTitle = EnginePeer(peer).displayTitle(strings: self.strings, displayOrder: self.nameDisplayOrder, localSettings: self.context.account.network.eliteSettings)
 
         let messageCount = Int32(self.messageIds.count)
         let messages = self.strings.Conversation_ForwardOptions_Messages(messageCount)

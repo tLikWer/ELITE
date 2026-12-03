@@ -102,7 +102,7 @@ private let statusBarHiddenInLandscape: Bool = UIDevice.current.userInterfaceIdi
 
 private func inputHeightOffsetForLayout(_ layout: WindowLayout) -> CGFloat {
     if let inputHeight = layout.inputHeight, let upperBound = layout.upperKeyboardInputPositionBound {
-        return max(0.0, upperBound - (layout.size.height - inputHeight))
+        return min(inputHeight, max(0.0, upperBound - (layout.size.height - inputHeight)))
     }
     return 0.0
 }
@@ -996,20 +996,17 @@ public class Window1 {
     public func cancelInteractiveKeyboardGestures() {
         self.windowPanRecognizer?.isEnabled = false
         self.windowPanRecognizer?.isEnabled = true
-        
-        if self.windowLayout.upperKeyboardInputPositionBound != nil {
+        self.cancelKeyboardDrag()
+    }
+
+    private func cancelKeyboardDrag() {
+        self.dismissedKeyboardByCurrentGestureValue = false
+        self.keyboardGestureBeginLocation = nil
+        let layout = self.updatingLayout?.layout ?? self.windowLayout
+        if layout.upperKeyboardInputPositionBound != nil {
             self.updateLayout {
                 $0.update(upperKeyboardInputPositionBound: nil, transition: .animated(duration: 0.25, curve: .spring), overrideTransition: false)
             }
-        }
-        
-        // The re-enable above cancels the recognizer, which can run `panGestureEnded` and latch a
-        // dismissal that the `upperKeyboardInputPositionBound: nil` update just undid. Clear it so a
-        // keyboard that is staying put never suppresses a list's momentum.
-        self.dismissedKeyboardByCurrentGestureValue = false
-        
-        if self.keyboardGestureBeginLocation != nil {
-            self.keyboardGestureBeginLocation = nil
         }
     }
     
@@ -1490,17 +1487,21 @@ public class Window1 {
                 let updatedInputOffset = inputHeightOffsetForLayout(self.windowLayout)
                 if !previousInputOffset.isEqual(to: updatedInputOffset) {
                     let hide = updatingLayout.transition.isAnimated && updatingLayout.layout.upperKeyboardInputPositionBound == updatingLayout.layout.size.height
-                    if hide {
-                        print("hide with \(updatingLayout.transition)")
-                    }
-                    self.keyboardManager?.updateInteractiveInputOffset(updatedInputOffset, transition: updatingLayout.transition, completion: { [weak self] in
-                        if let strongSelf = self, hide {
-                            strongSelf.updateLayout {
-                                $0.update(upperKeyboardInputPositionBound: nil, transition: .immediate, overrideTransition: false)
-                            }
-                            strongSelf.hostView.eventView.endEditing(true)
+                    let responder = hide ? self.hostView.eventView.findFirstResponder() : nil
+                    let finish = { [weak self, weak responder] in
+                        guard let self, hide else { return }
+                        let layout = self.updatingLayout?.layout ?? self.windowLayout
+                        guard layout.upperKeyboardInputPositionBound == layout.size.height else { return }
+                        if responder?.isFirstResponder == true { _ = responder?.resignFirstResponder() }
+                        self.updateLayout {
+                            $0.update(upperKeyboardInputPositionBound: nil, transition: .immediate, overrideTransition: false)
                         }
-                    })
+                    }
+                    if let manager = self.keyboardManager {
+                        manager.updateInteractiveInputOffset(updatedInputOffset, transition: updatingLayout.transition, completion: finish)
+                    } else {
+                        finish()
+                    }
                 }
                 
                 if let coveringView = self.coveringView {
@@ -1621,16 +1622,21 @@ public class Window1 {
         if self.keyboardGestureBeginLocation == nil {
             return
         }
-        
+        // WindowPanRecognizer also reports cancellation directly from touchesCancelled.
+        guard let velocity else {
+            self.cancelKeyboardDrag()
+            return
+        }
         self.keyboardGestureBeginLocation = nil
         let currentLocation = location
         
         let accessoryHeight = (self.keyboardGestureAccessoryHeight ?? 0.0)
         
         var canDismiss = false
-        if let upperKeyboardInputPositionBound = self.windowLayout.upperKeyboardInputPositionBound, upperKeyboardInputPositionBound >= self.windowLayout.size.height - accessoryHeight {
+        let layout = self.updatingLayout?.layout ?? self.windowLayout
+        if let upperKeyboardInputPositionBound = layout.upperKeyboardInputPositionBound, upperKeyboardInputPositionBound >= layout.size.height - accessoryHeight {
             canDismiss = true
-        } else if let velocity = velocity, velocity.y > 100.0 {
+        } else if velocity.y > 100.0 {
             canDismiss = true
         }
         
@@ -1639,7 +1645,13 @@ public class Window1 {
             // duration of the touch sequence so a scroll view released by the SAME finger — its pan
             // reports `.ended` later, in action dispatch — can decline to also fling its content.
             self.dismissedKeyboardByCurrentGestureValue = true
-            
+            if inputHeightOffsetForLayout(self.windowLayout) >= inputHeight {
+                // A full drag already reached the final offset, so no animation will complete.
+                self.hostView.eventView.endEditing(true)
+                self.updateLayout { $0.update(upperKeyboardInputPositionBound: nil, transition: .immediate, overrideTransition: false) }
+                return
+            }
+
             let springDuration: CGFloat
             if #available(iOS 26.0, *) {
                 springDuration = 0.3832

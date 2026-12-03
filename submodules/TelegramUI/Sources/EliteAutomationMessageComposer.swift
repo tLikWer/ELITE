@@ -17,6 +17,7 @@ private final class EliteAutomationTemplateChatContents: ChatLocalTemplateConten
     private let historyDisposable = MetaDisposable()
     private let saveDisposable = MetaDisposable()
     private var pending: [(messages: [EnqueueMessage], replacing: Int32?)] = []
+    fileprivate var afterSaving: (() -> Void)?
     private var saving = false
     var hasPendingMessages: Bool { !self.pending.isEmpty }
     var error: ((Error) -> Void)?
@@ -48,12 +49,17 @@ private final class EliteAutomationTemplateChatContents: ChatLocalTemplateConten
         guard !self.saving, let next = self.pending.first else { return }
         self.saving = true
         self.saveDisposable.set((self.store.append(id: self.id, messages: next.messages, replacingMessageId: next.replacing) |> deliverOnMainQueue).start(error: { [weak self] error in
-            guard let self else { return }; self.error?(error); self.savedNext()
+            guard let self else { return }; self.afterSaving = nil; self.error?(error); self.savedNext()
         }, completed: { [weak self] in self?.savedNext() }))
     }
     private func savedNext() {
         if !self.pending.isEmpty { self.pending.removeFirst() }
         self.saving = false
+        if self.pending.isEmpty {
+            let completion = self.afterSaving
+            self.afterSaving = nil
+            completion?()
+        }
         Queue.mainQueue().async { [weak self] in self?.saveNext() }
     }
     func deleteMessages(ids: [EngineMessage.Id]) {
@@ -83,11 +89,21 @@ func eliteAutomationMessageComposer(context: AccountContext, templateId: String)
     return controller
 }
 
-func eliteAutomationCanDismissMessageComposer(_ controller: ViewController) -> Bool {
+func eliteAutomationFinishMessageComposer(_ controller: ViewController, completion: @escaping () -> Void) {
     guard let chat = controller as? ChatControllerImpl,
-        case let .customChatContents(contents) = chat.subject,
-        let local = contents as? ChatLocalTemplateContentsProtocol, local.hasPendingMessages else { return true }
-    let data = chat.context.sharedContext.currentPresentationData.with { $0 }
-    chat.present(textAlertController(context: chat.context, title: nil, text: data.strings.baseLanguageCode.hasPrefix("ru") ? "Вложения сохраняются на устройстве. Дождитесь завершения." : "Attachments are being saved on this device. Please wait for saving to finish.", actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root))
-    return false
+          case let .customChatContents(contents) = chat.subject,
+          let local = contents as? EliteAutomationTemplateChatContents else { return }
+    let state = chat.presentationInterfaceState.interfaceState
+    if state.editMessage != nil || state.mediaDraftState != nil || chat.presentationInterfaceState.inputTextPanelState.mediaRecordingState != nil {
+        let data = chat.context.sharedContext.currentPresentationData.with { $0 }
+        let hint = data.strings.baseLanguageCode.hasPrefix("ru") ? "Завершите редактирование или запись в поле сообщения." : "Finish editing or recording the message in the composer."
+        chat.present(textAlertController(context: chat.context, title: nil, text: hint, actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root))
+    } else if !state.effectiveInputState.isEmpty {
+        // The native composer calls this immediately before enqueuing its formatted messages.
+        chat.chatDisplayNode.sendCurrentMessage { local.afterSaving = completion }
+    } else if local.hasPendingMessages {
+        local.afterSaving = completion
+    } else {
+        completion()
+    }
 }

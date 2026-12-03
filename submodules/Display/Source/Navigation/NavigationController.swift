@@ -1832,7 +1832,7 @@ open class NavigationController: UINavigationController, ContainableController, 
             self.isMaximizing = true
             self.updateContainersNonReentrant(transition: .animated(duration: 0.4, curve: .spring))
         }
-        minimizedContainer.maximizeController(viewController, animated: animated, completion: { [weak self] dismissed in
+        minimizedContainer.maximizeController(viewController, animated: animated, completion: { [weak self, weak minimizedContainer] dismissed in
             guard let self else {
                 return
             }
@@ -1844,7 +1844,7 @@ open class NavigationController: UINavigationController, ContainableController, 
             
             self.isMaximizing = false
             
-            if dismissed, let minimizedContainer = self.minimizedContainer {
+            if dismissed, let minimizedContainer, self.minimizedContainer === minimizedContainer, minimizedContainer.controllers.isEmpty {
                 self.minimizedContainer = nil
                 minimizedContainer.removeFromSupernode()
             }

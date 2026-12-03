@@ -574,6 +574,13 @@ private func generateAvatarBubblePath() -> CGPath {
 public final class AvatarNode: ASDisplayNode {
     private var eliteImageNode: ImageNode?
     private var eliteGradientView: EliteAvatarGradientView?
+    /// Video and emoji overlays may attach only while the avatar shows Telegram peer media.
+    public private(set) var displaysPeerMedia = true {
+        didSet {
+            if self.displaysPeerMedia != oldValue { self.peerMediaVisibilityUpdated?() }
+        }
+    }
+    public var peerMediaVisibilityUpdated: (() -> Void)?
     private var eliteHierarchyVisible = false
     private var eliteAnimationVisible = true
     /// Only the open chat header opts in. Lists, profiles and other avatar consumers stay unchanged.
@@ -589,6 +596,7 @@ public final class AvatarNode: ASDisplayNode {
     private var eliteRefresh: (() -> Void)?
     private var eliteClip: AvatarNodeClipStyle = .round
     private var eliteCutout: CGRect?
+    private var appliedEliteMask: (size: CGSize, clip: AvatarNodeClipStyle, cutout: CGRect?)?
 
     private func updateEliteAvatar(settings: EliteReadReceiptSettings, peer: EnginePeer?, overrideImage: AvatarNodeImageOverride?, dimensions: CGSize, clip: AvatarNodeClipStyle, cutout: CGRect? = nil, refresh: @escaping () -> Void) -> Bool {
         self.eliteRefresh = refresh
@@ -602,6 +610,7 @@ public final class AvatarNode: ASDisplayNode {
             self.eliteGradientView?.hierarchyVisible = false
             self.eliteGradientView?.isHidden = true
             self.contentNode.imageNode.isHidden = false
+            self.displaysPeerMedia = peer != nil && overrideImage == nil
             return false
         }
         let imageNode: ImageNode
@@ -621,9 +630,12 @@ public final class AvatarNode: ASDisplayNode {
         last = presentation?.lastName ?? last
         let title = settings.localDisplayTitle(peerId: peer.id.toInt64(), original: peer.debugDisplayTitle, first: first, last: last)
         let photo = eliteLocalAvatarImage(settings: settings, peerId: peer.id.toInt64(), size: dimensions)
-        let image = photo ?? eliteAvatarImage(style: style, first: first, last: last, title: title, size: dimensions)
-        self.eliteRenderedImage = image
-        imageNode.setSignal(.single(image))
+        let image = photo ?? eliteAvatarImage(style: style, first: first, last: last, title: title, size: dimensions, colors: presentation?.gradientAnimation?.resolvedColors)
+        let needsReplacement = imageNode.isHidden || self.eliteRenderedImage !== image
+        if needsReplacement {
+            self.eliteRenderedImage = image
+            imageNode.setSignal(.single(image))
+        }
         if photo == nil, let animation = presentation?.gradientAnimation {
             let gradientView: EliteAvatarGradientView
             if let current = self.eliteGradientView { gradientView = current } else {
@@ -639,12 +651,13 @@ public final class AvatarNode: ASDisplayNode {
             self.eliteGradientView?.isHidden = true
         }
         // Resolve ready subscribers even when the peer never had a downloaded photo.
-        self.contentNode.prepareEliteImage(letters: peer.displayLetters)
+        if needsReplacement { self.contentNode.prepareEliteImage(letters: peer.displayLetters) }
         self.contentNode.badgeView?.update(content: .image(image))
         self.eliteClip = clip
         self.eliteCutout = cutout
         imageNode.isHidden = false
         self.layoutEliteAvatar(size: self.bounds.size)
+        self.displaysPeerMedia = false
         return true
     }
 
@@ -653,6 +666,8 @@ public final class AvatarNode: ASDisplayNode {
         node.frame = CGRect(origin: .zero, size: size)
         self.eliteGradientView?.frame = CGRect(origin: .zero, size: size)
         guard size.width > 0, size.height > 0 else { return }
+        if let applied = self.appliedEliteMask, applied.size == size, applied.clip == self.eliteClip, applied.cutout == self.eliteCutout { return }
+        self.appliedEliteMask = (size, self.eliteClip, self.eliteCutout)
         switch self.eliteClip {
         case .none: node.cornerRadius = 0
         case .round: node.cornerRadius = size.width * 0.5
@@ -989,6 +1004,7 @@ public final class AvatarNode: ASDisplayNode {
             storeUnrounded: Bool = false,
             cutoutRect: CGRect? = nil
         ) {
+            self.leaveDirectMedia()
             var synchronousLoad = synchronousLoad
             var representation: TelegramMediaImageRepresentation?
             var icon = AvatarNodeIcon.none
@@ -1117,18 +1133,43 @@ public final class AvatarNode: ASDisplayNode {
             displayDimensions: CGSize = CGSize(width: 60.0, height: 60.0),
             storeUnrounded: Bool = false
         ) {
-            let smallProfileImage = peer?.smallProfileImage
+            func useStandardRenderer() {
+                self.setPeer(context: genericContext, account: account, theme: theme, peer: peer, authorOfMessage: authorOfMessage, overrideImage: overrideImage, emptyColor: emptyColor, clipStyle: clipStyle, synchronousLoad: synchronousLoad, displayDimensions: displayDimensions, storeUnrounded: storeUnrounded)
+            }
+            // DirectMediaImageCache serves actual photos. The regular renderer owns
+            // Ghost, system icons, restricted peers, placeholders and unrounded images.
+            guard overrideImage == nil, !storeUnrounded, let peer, let smallProfileImage = peer.smallProfileImage,
+                  peer.restrictionText(platform: "ios", contentSettings: genericContext.currentContentSettings.with { $0 }) == nil,
+                  let imageCache = genericContext.imageCache as? DirectMediaImageCache, let peerReference = PeerReference(peer) else {
+                useStandardRenderer()
+                return
+            }
             let params = Params(
-                peerId: peer?.id,
-                resourceId: smallProfileImage?.resource.id.stringRepresentation,
+                peerId: peer.id,
+                resourceId: smallProfileImage.resource.id.stringRepresentation,
                 displayDimensions: displayDimensions,
                 clipStyle: clipStyle
             )
             if self.params == params {
                 return
             }
+            guard let result = imageCache.getAvatarImage(peer: peerReference, resource: MediaResourceReference.avatar(peer: peerReference, resource: smallProfileImage.resource), immediateThumbnail: peer.profileImageRepresentations.first?.immediateThumbnailData, size: Int(displayDimensions.width * UIScreenScale), synchronous: synchronousLoad), result.image != nil || result.loadSignal != nil else {
+                useStandardRenderer()
+                return
+            }
             let previousSize = self.params?.displayDimensions
+            let samePhoto = self.params?.peerId == params.peerId && self.params?.resourceId == params.resourceId
+            self.loadDisposable.set(nil)
+            if !samePhoto {
+                self.imageNode.clearContents()
+                self.unroundedImage = nil
+            }
             self.params = params
+            self.state = .empty
+            self.parameters = nil
+            self.displaySuspended = true
+            self.contents = nil
+            self.editOverlayNode?.isHidden = true
             
             switch clipStyle {
             case .none:
@@ -1141,7 +1182,8 @@ public final class AvatarNode: ASDisplayNode {
                 self.imageNode.clipsToBounds = true
                 self.imageNode.cornerRadius = displayDimensions.height * 0.25
             case .bubble:
-                break
+                self.imageNode.clipsToBounds = true
+                self.imageNode.cornerRadius = 0
             }
             
             if case .bubble = clipStyle {
@@ -1165,20 +1207,18 @@ public final class AvatarNode: ASDisplayNode {
                 self.imageNode.view.mask = nil
             }
             
-            if let imageCache = genericContext.imageCache as? DirectMediaImageCache, let peer, let smallProfileImage = peer.smallProfileImage, let peerReference = PeerReference(peer) {
-                if let result = imageCache.getAvatarImage(peer: peerReference, resource: MediaResourceReference.avatar(peer: peerReference, resource: smallProfileImage.resource), immediateThumbnail: peer.profileImageRepresentations.first?.immediateThumbnailData, size: Int(displayDimensions.width * UIScreenScale), synchronous: synchronousLoad) {
-                    if let image = result.image {
-                        self.imageNode.contents = image.cgImage
+            if let image = result.image {
+                self.imageNode.contents = image.cgImage
+                self.imageReady.set(.single(true))
+            }
+            if let loadSignal = result.loadSignal {
+                self.loadDisposable.set((loadSignal |> deliverOnMainQueue).start(next: { [weak self] image in
+                    guard let self, self.params == params else {
+                        return
                     }
-                    if let loadSignal = result.loadSignal {
-                        self.loadDisposable.set((loadSignal |> deliverOnMainQueue).start(next: { [weak self] image in
-                            guard let self else {
-                                return
-                            }
-                            self.imageNode.contents = image?.cgImage
-                        }).strict())
-                    }
-                }
+                    self.imageNode.contents = image?.cgImage
+                    self.imageReady.set(.single(true))
+                }).strict())
             }
         }
         
@@ -1196,6 +1236,7 @@ public final class AvatarNode: ASDisplayNode {
             storeUnrounded: Bool = false,
             cutoutRect: CGRect? = nil
         ) {
+            self.leaveDirectMedia()
             let resolved = avatarNodeResolvedImage(context: genericContext, peer: peer, overrideImage: overrideImage, synchronousLoad: synchronousLoad)
             let synchronousLoad = resolved.synchronousLoad
             let representation = resolved.representation
@@ -1270,7 +1311,22 @@ public final class AvatarNode: ASDisplayNode {
             }
         }
         
+        /// Drop the direct-cache subscription before another renderer takes ownership.
+        private func leaveDirectMedia() {
+            guard self.params != nil else { return }
+            self.params = nil
+            self.loadDisposable.set(nil)
+            self.imageNode.clearContents()
+            self.imageNode.cornerRadius = 0
+            self.imageNode.clipsToBounds = false
+            if self.imageNodeMask != nil {
+                self.imageNodeMask = nil
+                self.imageNode.view.mask = nil
+            }
+        }
+
         fileprivate func prepareEliteImage(letters: [String]) {
+            self.leaveDirectMedia()
             // Invalidate both original-image paths so disabling the replacement
             // reloads the peer, even when its id and resource have not changed.
             self.params = nil
@@ -1287,6 +1343,7 @@ public final class AvatarNode: ASDisplayNode {
         }
 
         public func setCustomLetters(_ letters: [String], explicitColor: AvatarNodeColorOverride? = nil, icon: AvatarNodeExplicitIcon? = nil, cutoutRect: CGRect? = nil) {
+            self.leaveDirectMedia()
             var explicitIndex: Int?
             if let explicitColor = explicitColor {
                 switch explicitColor {
@@ -1560,7 +1617,10 @@ public final class AvatarNode: ASDisplayNode {
     }
     
     public func setCustomLetters(_ letters: [String], explicitColor: AvatarNodeColorOverride? = nil, icon: AvatarNodeExplicitIcon? = nil) {
+        self.displaysPeerMedia = false
         self.eliteRefresh = nil
+        self.eliteGradientView?.hierarchyVisible = false
+        self.eliteGradientView?.isHidden = true
         self.eliteImageNode?.isHidden = true
         self.contentNode.imageNode.isHidden = false
         self.contentNode.displaySuspended = false

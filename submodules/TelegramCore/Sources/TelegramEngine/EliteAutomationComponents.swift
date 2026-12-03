@@ -54,6 +54,7 @@ extension EliteAutomationService {
             ("hasMention", "Mentions Me", .boolean),
             ("textLength", "Text Length", .number), ("fileSize", "File Size", .number), ("isReply", "Is a Reply", .boolean),
             ("account", "Current Account", .text), ("currentUser", "My Profile", .user), ("buttonId", "Pressed Button", .text),
+            ("gesture", "Button Gesture", .text), ("buttonState", "Pressed Button State", .text),
             ("profile", "My Updated Profile", .object), ("previousProfile", "My Previous Profile", .object),
             ("changedProfileFields", "Changed Profile Fields", .list),
             ("variable.name", "Changed Variable Name", .text), ("variable.value", "Changed Variable Value", .any),

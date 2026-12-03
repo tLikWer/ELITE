@@ -8,6 +8,7 @@ import TelegramPresentationData
 import TelegramUIPreferences
 import ItemListUI
 import PresentationDataUtils
+import LocalizedPeerData
 import AvatarNode
 import TelegramStringFormatting
 import PeerPresenceStatusManager
@@ -772,6 +773,8 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     
     private var peerPresenceManager: PeerPresenceStatusManager?
     private var layoutParams: (ItemListPeerItem, ListViewItemLayoutParams, ItemListNeighbors, Bool)?
+    private var presentationObserver: NSObjectProtocol?
+    private var renderedPresentationMask: EliteLocalPresentationOverride?
     
     private var editableControlNode: ItemListEditableControlNode?
     private var reorderControlNode: ItemListEditableReorderControlNode?
@@ -795,6 +798,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
     private var visibilityStatus: Bool = false {
         didSet {
             if self.visibilityStatus != oldValue {
+                self.avatarNode.setLocalAnimationVisible(self.visibilityStatus)
                 if let credibilityIconView = self.credibilityIconView, let credibilityIconComponent = self.credibilityIconComponent {
                     let _ = credibilityIconView.update(
                         transition: .immediate,
@@ -858,6 +862,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
         self.avatarShadowNode.displayWithoutProcessing = true
 
         self.avatarNode = AvatarNode(font: avatarPlaceholderFont(size: floor(40.0 * 16.0 / 37.0)))
+        self.avatarNode.setLocalAnimationVisible(false)
         //self.avatarNode.isLayerBacked = !smartInvertColorsEnabled()
         
         self.titleNode = TextNode()
@@ -897,6 +902,16 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                 apply(false, true)
             }
         })
+
+        self.presentationObserver = EliteReadReceiptSettings.observeChanges { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let params = self.layoutParams else { return }
+                let mask = params.0.context.engine.account.network.eliteSettings.presentationMask(peerId: params.0.peer.id.toInt64())
+                guard self.renderedPresentationMask != mask else { return }
+                let (_, apply) = self.asyncLayout()(params.0, params.1, params.2, params.3)
+                apply(false, false)
+            }
+        }
         
         self.containerNode.activated = { [weak self] gesture, _ in
             guard let strongSelf = self, let item = strongSelf.layoutParams?.0, let contextAction = item.contextAction else {
@@ -911,6 +926,10 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
         super.didLoad()
         
         self.updateEnableGestures()
+    }
+
+    deinit {
+        if let presentationObserver { NotificationCenter.default.removeObserver(presentationObserver) }
     }
     
     private func updateEnableGestures() {
@@ -955,12 +974,13 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
             var credibilityIcon: EmojiStatusComponent.Content?
             var credibilityParticleColor: UIColor?
             var verifiedIcon: EmojiStatusComponent.Content?
+            let mask = item.context.engine.account.network.eliteSettings.presentationMask(peerId: item.peer.id.toInt64())
             
             if case .threatSelfAsSaved = item.aliasHandling, item.peer.id == item.context.accountPeerId {
             } else {
-                if item.peer.isScam {
+                if item.peer.isScam || (!item.peer.isFake && mask.warningLabel == "scam") {
                     credibilityIcon = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_ScamAccount.uppercased())
-                } else if item.peer.isFake {
+                } else if item.peer.isFake || (!item.peer.isScam && mask.warningLabel == "fake") {
                     credibilityIcon = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_FakeAccount.uppercased())
                 } else if let emojiStatus = item.peer.emojiStatus {
                     credibilityIcon = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))
@@ -1121,6 +1141,10 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
                 titleAttributedString = NSAttributedString(string: item.presentationData.strings.DialogList_Replies, font: currentBoldFont, textColor: titleColor)
             } else if item.peer.id.isAnonymousSavedMessages {
                 titleAttributedString = NSAttributedString(string: item.presentationData.strings.ChatList_AuthorHidden, font: currentBoldFont, textColor: titleColor)
+            } else if mask.hasName {
+                let original = item.peer.displayTitle(strings: item.presentationData.strings, displayOrder: item.nameDisplayOrder)
+                let title = mask.displayTitle(for: item.peer, original: original, displayOrder: item.nameDisplayOrder)
+                titleAttributedString = NSAttributedString(string: title, font: currentBoldFont, textColor: titleColor)
             } else if case let .user(user) = item.peer {
                 if let firstName = user.firstName, let lastName = user.lastName, !firstName.isEmpty, !lastName.isEmpty {
                     let string = NSMutableAttributedString()
@@ -1333,6 +1357,7 @@ public class ItemListPeerItemNode: ItemListRevealOptionsItemNode, ItemListItemNo
             return (layout, { [weak self] synchronousLoad, animated in
                 if let strongSelf = self {
                     strongSelf.layoutParams = (item, params, neighbors, headerAtTop)
+                    strongSelf.renderedPresentationMask = mask
                     
                     strongSelf.containerNode.frame = CGRect(origin: CGPoint(), size: layout.contentSize)
                     strongSelf.containerNode.isGestureEnabled = item.contextAction != nil

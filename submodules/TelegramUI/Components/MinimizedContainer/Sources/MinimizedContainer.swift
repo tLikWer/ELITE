@@ -514,6 +514,7 @@ public class MinimizedContainerImpl: ASDisplayNode, MinimizedContainer, ASScroll
                         let proceed = {
                             self.currentTransition = .dismiss(itemId: itemId)
                             
+                            self.items.first(where: { $0.id == itemId })?.controller.didCloseMinimizedTab()
                             self.items.removeAll(where: { $0.id == itemId })
                             if self.items.count == 1, maximizeLastStandingController {
                                 self.isExpanded = false
@@ -688,6 +689,9 @@ public class MinimizedContainerImpl: ASDisplayNode, MinimizedContainer, ASScroll
     }
     
     public func dismissAll(completion: @escaping () -> Void) {
+        for item in self.items {
+            item.controller.didCloseMinimizedTab()
+        }
         self.currentTransition = .dismissAll
         self.requestUpdate(transition: .animated(duration: 0.4, curve: .spring), completion: { _ in
             completion()
@@ -873,6 +877,7 @@ public class MinimizedContainerImpl: ASDisplayNode, MinimizedContainer, ASScroll
                         var needsLayout = true
                         self.currentTransition = .dismiss(itemId: item.id)
                         
+                        item.controller.didCloseMinimizedTab()
                         self.items.removeAll(where: { $0.id == item.id })
                         if self.items.count == 1, maximizeLastStandingController {
                             self.isExpanded = false

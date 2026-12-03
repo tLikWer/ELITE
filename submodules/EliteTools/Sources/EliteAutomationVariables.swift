@@ -15,6 +15,38 @@ func eaVariableExpression(_ id: String) -> EAExpression {
 
 func eaEditorComponentTitle(_ descriptor: EAComponentDescriptor, context: AccountContext) -> String {
     switch descriptor.id {
+    case "buttonId": return eliteText(context, "Нажатая кнопка", "Pressed Button")
+    case "buttonState": return eliteText(context, "Состояние нажатой кнопки", "Pressed Button State")
+    case "gesture": return eliteText(context, "Жест нажатия", "Button Gesture")
+    case "button.setIcon": return eliteText(context, "Изменить значок кнопки", "Set Button Icon")
+    case "elite.setting.get": return eliteText(context, "Получить значение настройки Elite", descriptor.title)
+    case "elite.setting.set": return eliteText(context, "Изменить настройку Elite", descriptor.title)
+    case "elite.spam": return eliteText(context, "Запустить Spam в тестовом чате", descriptor.title)
+    case "elite.editAnimation": return eliteText(context, "Запустить EditAnimation", descriptor.title)
+    case "telegram.archive": return eliteText(context, "Изменить архивацию чата", descriptor.title)
+    case "telegram.mute": return eliteText(context, "Отключить уведомления чата", descriptor.title)
+    case "telegram.read": return eliteText(context, "Отметить чат прочитанным", descriptor.title)
+    case "telegram.getChat": return eliteText(context, "Получить сведения о чате", descriptor.title)
+    case "telegram.getMessage": return eliteText(context, "Получить сведения о сообщении", descriptor.title)
+    case "telegram.editOwn": return eliteText(context, "Изменить своё сообщение", descriptor.title)
+    case "telegram.deleteOwn": return eliteText(context, "Удалить своё сообщение у всех", descriptor.title)
+    case "telegram.react": return eliteText(context, "Изменить реакцию", descriptor.title)
+    case "telegram.pin": return eliteText(context, "Изменить закрепление чата", descriptor.title)
+    case "presentation.set": return eliteText(context, "Изменить аватар и имя", descriptor.title)
+    case "presentation.reset": return eliteText(context, "Восстановить исходный вид", descriptor.title)
+    case "presentation.get": return eliteText(context, "Получить имя и инициалы", descriptor.title)
+    case "presentation.copy": return eliteText(context, "Скопировать аватар и имя", descriptor.title)
+    case "text.cleanLinks": return eliteText(context, "Убрать отслеживание из ссылок", descriptor.title)
+    case "local.clipboard": return eliteText(context, "Скопировать в буфер обмена", descriptor.title)
+    case "local.haptic": return eliteText(context, "Воспроизвести вибрацию", descriptor.title)
+    case "local.sound": return eliteText(context, "Воспроизвести звук уведомления", descriptor.title)
+    case "local.alert": return eliteText(context, "Показать сообщение на экране", descriptor.title)
+    case "local.confirm": return eliteText(context, "Запросить подтверждение", descriptor.title)
+    case "ui.openChat": return eliteText(context, "Открыть чат", descriptor.title)
+    case "ui.openProfile": return eliteText(context, "Открыть профиль", descriptor.title)
+    case "telegram.sendTemplate": return eliteText(context, "Отправить сообщение", "Send Message")
+    case "telegram.reply": return eliteText(context, "Ответить на сообщение", "Reply to Message")
+    case "telegram.sendText": return eliteText(context, "Отправить текстовое сообщение", "Send Text Message")
     case "anonymous", "elite.anonymous": return eliteText(context, "Не отправлять прочтения", "DONT SEND READ RECEIPTS")
     case "anonymous.get": return eliteText(context, "Проверить: не отправлять прочтения", "Get DONT SEND READ RECEIPTS")
     case "anonymous.set": return eliteText(context, "Изменить: не отправлять прочтения", "Set DONT SEND READ RECEIPTS")
@@ -326,14 +358,17 @@ final class EliteAutomationTextController: ViewController, UITextViewDelegate, U
     private let context: AccountContext
     private let session: EliteAutomationEditorSession
     private let updated: (EAExpression) -> Void
+    private let commitOnDone: Bool
+    private var didFocus = false
     private let editor = UITextView()
     private let initial: EAExpression
     private let beforeBlockId: String?
     private var presentationDisposable: Disposable?
-    init(context: AccountContext, session: EliteAutomationEditorSession, expression: EAExpression, beforeBlockId: String? = nil, updated: @escaping (EAExpression) -> Void) {
+    init(context: AccountContext, session: EliteAutomationEditorSession, expression: EAExpression, beforeBlockId: String? = nil, commitOnDone: Bool = false, updated: @escaping (EAExpression) -> Void) {
         self.context = context; self.session = session; self.beforeBlockId = beforeBlockId
         if case .literal(.null) = expression { self.initial = .literal(.text("")) } else { self.initial = expression }
         self.updated = updated
+        self.commitOnDone = commitOnDone
         super.init(navigationBarPresentationData: NavigationBarPresentationData(presentationData: context.sharedContext.currentPresentationData.with { $0 }))
         self.title = eliteText(context, "Текст сообщения", "Message Text")
         self.navigationItem.rightBarButtonItems = [UIBarButtonItem(title: eliteText(context, "Готово", "Done"), style: .done, target: self, action: #selector(done)), UIBarButtonItem(title: eliteText(context, "+ Переменная", "+ Variable"), style: .plain, target: self, action: #selector(addVariable))]
@@ -351,7 +386,8 @@ final class EliteAutomationTextController: ViewController, UITextViewDelegate, U
         tokenTap.cancelsTouchesInView = false
         tokenTap.delegate = self
         self.editor.addGestureRecognizer(tokenTap)
-        self.view.addSubview(self.editor)
+        self.displayNode.view.addSubview(self.editor)
+        self.updateDoneButton()
         self.presentationDisposable = (self.context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] data in
             guard let self else { return }
             self.editor.backgroundColor = data.theme.list.itemBlocksBackgroundColor
@@ -364,6 +400,13 @@ final class EliteAutomationTextController: ViewController, UITextViewDelegate, U
             self.displayNode.backgroundColor = data.theme.list.itemBlocksBackgroundColor
             self.navigationBar?.updatePresentationData(NavigationBarPresentationData(presentationData: data), transition: .immediate)
         })
+    }
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if !self.didFocus {
+            self.didFocus = true
+            self.editor.becomeFirstResponder()
+        }
     }
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
@@ -385,7 +428,14 @@ final class EliteAutomationTextController: ViewController, UITextViewDelegate, U
         }
         return parts.count == 1 ? parts[0] : .interpolate(parts)
     }
-    func textViewDidChange(_ textView: UITextView) { self.updated(self.expression()) }
+    private func updateDoneButton() {
+        if self.commitOnDone { self.navigationItem.rightBarButtonItems?.first?.isEnabled = self.editor.textStorage.length > 0 }
+    }
+    private func changed() {
+        self.updateDoneButton()
+        if !self.commitOnDone { self.updated(self.expression()) }
+    }
+    func textViewDidChange(_ textView: UITextView) { self.changed() }
     @objc private func done() { self.updated(self.expression()); (self.navigationController as? NavigationController)?.filterController(self, animated: true) }
     @objc private func addVariable() {
         let selection = self.editor.selectedRange
@@ -397,7 +447,7 @@ final class EliteAutomationTextController: ViewController, UITextViewDelegate, U
             else if [.date, .time].contains(eaExpressionType(value, session: self.session)) { inserted = .transform(value, "date.format", [.literal(.text("HH:mm"))]) }
             else { inserted = value }
             self.editor.textStorage.replaceCharacters(in: selection, with: self.render(inserted))
-            self.updated(self.expression())
+            self.changed()
         })
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
@@ -419,7 +469,7 @@ final class EliteAutomationTextController: ViewController, UITextViewDelegate, U
             let rendered = self.render(value)
             self.editor.textStorage.replaceCharacters(in: editRange, with: rendered)
             editRange.length = rendered.length
-            self.updated(self.expression())
+            self.changed()
         })
     }
 }

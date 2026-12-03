@@ -14,6 +14,7 @@ swift_library(
         "//submodules/ItemListUI",
         "//submodules/PresentationDataUtils",
         "//submodules/AvatarNode",
+        "//submodules/LegacyMediaPickerUI",
         "//submodules/MapResourceToAvatarSizes",
         "//submodules/TelegramUI/Components/AvatarEditorScreen",
         "//submodules/TelegramUI/Components/Settings/WallpaperGalleryScreen",

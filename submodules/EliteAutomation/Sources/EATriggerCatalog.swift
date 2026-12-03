@@ -45,7 +45,8 @@ public enum EATriggerCatalog {
             result[id] = Copy(category: category, title: (ru, en), summary: (ruSummary, enSummary), keywords: keywords)
         }
         add("manual", "app", "Я запускаю автоматизацию", "I run the automation", "Запуск из списка или другой автоматизации.", "Run from the library or another automation.", "вручную ручной manual shortcut")
-        add("button.pressed", "buttons", "Я нажимаю свою кнопку", "I press a custom button", "Обычное, долгое или двойное нажатие — как настроено у кнопки.", "Tap, long press or double tap, as configured for the button.", "private chat buttons tap нажатие")
+        add("button.pressed", "buttons", "Нажата привязанная кнопка", "The linked button is pressed", "Жест, назначенный в настройках кнопки.", "A gesture assigned in the button editor.")
+        add("button.anyPressed", "buttons", "Я нажимаю любую свою кнопку", "I press any custom button", "Срабатывает при нажатии пользовательской кнопки в чате, вместе с действиями её жеста.", "Runs when a custom chat button is pressed, alongside its assigned gesture actions.", "private chat buttons tap нажатие")
         add("schedule.due", "time", "Наступает заданное время", "A scheduled time arrives", "Дата и повтор задаются в расписании. Проверяется, пока Elite открыт; просроченные запуски пропускаются.", "Choose a date and repeat interval in Schedule. Checked while Elite is open; stale runs are skipped.", "таймер интервал повтор дата timer repeat date schedule")
         add("variable.changed", "variables", "Меняется сохранённая переменная", "A saved variable changes", "Переменная аккаунта или чата изменена действием автоматизации.", "An automation action changes an account or chat variable.", "счётчик значение counter value")
         let incoming = ("Новое входящее сообщение, полученное открытым приложением. Секретные и исчезающие сообщения исключены.", "A new incoming message received while the app is open. Secret and disappearing messages are excluded.")
@@ -133,7 +134,7 @@ public enum EATriggerCatalog {
         func normalized(_ value: String) -> String { value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale).lowercased() }
         let terms = normalized(query).split(whereSeparator: { $0.isWhitespace })
         return registry.components(kind: .trigger).map { self.entry(for: $0, languageCode: languageCode) }.filter { entry in
-            (categoryId == nil || entry.categoryId == categoryId) && terms.allSatisfy { normalized(entry.searchText).contains($0) }
+            entry.id != "button.pressed" && (categoryId == nil || entry.categoryId == categoryId) && terms.allSatisfy { normalized(entry.searchText).contains($0) }
         }.sorted { lhs, rhs in
             let left = self.categoryOrder.firstIndex(of: lhs.categoryId) ?? self.categoryOrder.count
             let right = self.categoryOrder.firstIndex(of: rhs.categoryId) ?? self.categoryOrder.count
@@ -161,6 +162,9 @@ public enum EAAutomationLibrary {
     /// Orphaned button workflows stay visible so that existing data never becomes inaccessible.
     public static func standaloneAutomations(in state: EAState) -> [EAAutomation] {
         let buttonIds = self.buttonAutomationIds(in: state)
-        return state.automations.filter { $0.trigger != "button.pressed" || !buttonIds.contains($0.id) }
+        let savedIds = Set(state.automations.map(\.id))
+        let saved = state.automations.filter { $0.trigger != "button.pressed" || !buttonIds.contains($0.id) }
+        let newDrafts = state.drafts.values.filter { !savedIds.contains($0.id) && $0.trigger != "button.pressed" && !buttonIds.contains($0.id) }
+        return saved + newDrafts.sorted { $0.id < $1.id }
     }
 }

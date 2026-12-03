@@ -39,6 +39,25 @@ def avatar_resize_contract(source):
 
 
 class EliteLocalOptionsWiringTests(unittest.TestCase):
+    def test_original_photo_cache_yields_to_overrides_and_rejects_stale_loads(self):
+        source = (REPO / "submodules/AvatarNode/Sources/AvatarNode.swift").read_text(encoding="utf-8")
+        content = source.split("class ContentNode:", 1)[1]
+        direct = content.split("func setPeerV2(", 1)[1].split("public func setPeer(", 1)[0]
+        # A Ghost override on an already cached peer must go through the icon
+        # renderer, even when the peer and photo resource ids have not changed.
+        guard = direct.index("guard overrideImage == nil")
+        fallback = direct.index("useStandardRenderer()", guard)
+        cache_hit = direct.index("if self.params == params")
+        self.assertLess(fallback, cache_hit)
+        self.assertIn("overrideImage: overrideImage", direct[:guard])
+        late = direct.split("if let loadSignal = result.loadSignal", 1)[1]
+        self.assertLess(late.index("self.params == params"), late.index("self.imageNode.contents ="))
+        leave = content.split("private func leaveDirectMedia()", 1)[1].split("fileprivate func", 1)[0]
+        for required in ("self.params = nil", "self.loadDisposable.set(nil)", "self.imageNode.clearContents()"):
+            self.assertIn(required, leave)
+        for ordinary in content.split("public func setPeer(", 2)[1:]:
+            self.assertLess(ordinary.index("self.leaveDirectMedia()"), ordinary.index("let updatedState"))
+
     def test_avatar_replacement_shares_profile_clip_and_stays_below_badges(self):
         source = (REPO / "submodules/AvatarNode/Sources/AvatarNode.swift").read_text(encoding="utf-8")
         replacement = source.split("private func updateEliteAvatar(", 1)[1].split("private func layoutEliteAvatar", 1)[0]

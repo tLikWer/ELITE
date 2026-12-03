@@ -1467,7 +1467,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     
     public private(set) var item: ChatListItem?
     private var elitePresentationObserver: NSObjectProtocol?
-    private var elitePresentationNames: [String?] = []
+    private var renderedPeerMasks: [EnginePeer.Id: EliteLocalPresentationOverride] = [:]
     
     private let backgroundNode: ASDisplayNode
     private let highlightedBackgroundNode: ASDisplayNode
@@ -1482,6 +1482,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     public let avatarNode: AvatarNode
     var avatarIconView: ComponentHostView<Empty>?
     var avatarIconComponent: EmojiStatusComponent?
+    private var subscribedVideoPeerId: EnginePeer.Id?
+    private var avatarVideoPeer: EnginePeer?
     var avatarVideoNode: AvatarVideoNode?
     var avatarTapRecognizer: UITapGestureRecognizer?
     private var avatarMediaNode: ChatListMediaPreviewNode?
@@ -1699,7 +1701,8 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         var isFirst = true
                         for peer in peers {
                             if let chatMainPeer = peer.peer.chatOrMonoforumMainPeer {
-                                let peerTitle = chatMainPeer.compactDisplayTitle
+                                let mask = item.context.account.network.eliteSettings.presentationMask(peerId: chatMainPeer.id.toInt64())
+                                let peerTitle = mask.displayTitle(for: chatMainPeer, original: chatMainPeer.compactDisplayTitle, displayOrder: item.presentationData.nameDisplayOrder)
                                 if !peerTitle.isEmpty {
                                     if isFirst {
                                         isFirst = false
@@ -1893,6 +1896,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         
         self.avatarContainerNode.addSubnode(self.communityAvatarShadowNode)
         self.avatarContainerNode.addSubnode(self.avatarNode)
+        self.avatarNode.peerMediaVisibilityUpdated = { [weak self] in
+            guard let self, self.avatarVideoPeer != nil, let item = self.item else { return }
+            self.updateOriginalAvatarVideo(item: item)
+        }
 
         self.contextContainer.addSubnode(self.avatarContainerNode)
         self.avatarNode.addSubnode(self.onlineNode)
@@ -1917,12 +1924,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
 
         self.elitePresentationObserver = EliteReadReceiptSettings.observeChanges { [weak self] in
             DispatchQueue.main.async { [weak self] in
-                guard let self, let params = self.layoutParams, case let .peer(data) = params.0.content,
-                      let peer = data.peer.chatOrMonoforumMainPeer else { return }
-                let value = params.0.context.account.network.eliteSettings.localPresentationOverride(peerId: peer.id.toInt64())
-                let names = [value?.alias, value?.firstName, value?.lastName]
-                guard names != self.elitePresentationNames else { return }
-                self.elitePresentationNames = names
+                guard let self, let params = self.layoutParams else { return }
+                let settings = params.0.context.account.network.eliteSettings
+                guard self.renderedPeerMasks.contains(where: { settings.presentationMask(peerId: $0.key.toInt64()) != $0.value }) else { return }
                 let (_, apply) = self.asyncLayout()(params.0, params.6, params.1, params.2, params.3, params.4, params.5)
                 apply(false, false)
             }
@@ -1988,6 +1992,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
     
     func setupItem(item: ChatListItem, synchronousLoads: Bool) {
         let previousItem = self.item
+        self.avatarVideoPeer = nil
         self.item = item
         
         var storyState: ChatListItemContent.StoryState?
@@ -2207,90 +2212,12 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 self.avatarNode.setPeer(context: item.context, theme: item.presentationData.theme, peer: avatarPeer, overrideImage: overrideImage, emptyColor: item.presentationData.theme.list.mediaPlaceholderColor, clipStyle: avatarClipStyle, synchronousLoad: synchronousLoads, displayDimensions: CGSize(width: 60.0, height: 60.0))
             }
             
-            if peer.isPremium && peer.id != item.context.account.peerId {
-                let context = item.context
-                self.cachedDataDisposable.set((context.account.postbox.peerView(id: peer.id)
-                |> deliverOnMainQueue).startStrict(next: { [weak self] peerView in
-                    guard let strongSelf = self else {
-                        return
-                    }
-                    let cachedPeerData = peerView.cachedData as? CachedUserData
-                    var personalPhoto: TelegramMediaImage?
-                    var profilePhoto: TelegramMediaImage?
-                    var isKnown = false
-                    
-                    if let cachedPeerData = cachedPeerData {
-                        if case let .known(maybePersonalPhoto) = cachedPeerData.personalPhoto {
-                            personalPhoto = maybePersonalPhoto
-                            isKnown = true
-                        }
-                        if case let .known(maybePhoto) = cachedPeerData.photo {
-                            profilePhoto = maybePhoto
-                            isKnown = true
-                        }
-                        if profilePhoto == nil, case let .known(maybePhoto) = cachedPeerData.fallbackPhoto {
-                            profilePhoto = maybePhoto
-                            isKnown = true
-                        }
-                    }
-                    
-                    if isKnown {
-                        let photo = personalPhoto ?? profilePhoto
-                        if let photo = photo, item.context.sharedContext.energyUsageSettings.loopEmoji, (!photo.videoRepresentations.isEmpty || photo.emojiMarkup != nil) {
-                            let videoNode: AvatarVideoNode
-                            if let current = strongSelf.avatarVideoNode {
-                                videoNode = current
-                            } else {
-                                videoNode = AvatarVideoNode(context: item.context)
-                                strongSelf.avatarNode.contentNode.addSubnode(videoNode)
-                                strongSelf.avatarVideoNode = videoNode
-                            }
-                            videoNode.update(peer: peer, photo: photo, size: CGSize(width: 60.0, height: 60.0))
-                            
-                            if strongSelf.hierarchyTrackingLayer == nil {
-                                let hierarchyTrackingLayer = HierarchyTrackingLayer()
-                                hierarchyTrackingLayer.didEnterHierarchy = { [weak self] in
-                                    guard let strongSelf = self else {
-                                        return
-                                    }
-                                    strongSelf.trackingIsInHierarchy = true
-                                }
-                                
-                                hierarchyTrackingLayer.didExitHierarchy = { [weak self] in
-                                    guard let strongSelf = self else {
-                                        return
-                                    }
-                                    strongSelf.trackingIsInHierarchy = false
-                                }
-                                strongSelf.hierarchyTrackingLayer = hierarchyTrackingLayer
-                                strongSelf.layer.addSublayer(hierarchyTrackingLayer)
-                            }
-                        } else {
-                            if let avatarVideoNode = strongSelf.avatarVideoNode {
-                                avatarVideoNode.removeFromSupernode()
-                                strongSelf.avatarVideoNode = nil
-                            }
-                            strongSelf.hierarchyTrackingLayer?.removeFromSuperlayer()
-                            strongSelf.hierarchyTrackingLayer = nil
-                        }                 
-                        strongSelf.updateVideoVisibility()
-                    } else {
-                        if let photo = peer.largeProfileImage, photo.hasVideo {
-                            let _ = context.engine.peers.fetchAndUpdateCachedPeerData(peerId: peer.id).startStandalone()
-                        }
-                    }
-                }))
-            } else {
-                self.cachedDataDisposable.set(nil)
-                
-                self.avatarVideoNode?.removeFromSupernode()
-                self.avatarVideoNode = nil
-                
-                self.hierarchyTrackingLayer?.removeFromSuperlayer()
-                self.hierarchyTrackingLayer = nil
+            if avatarPeer.isPremium && avatarPeer.id != item.context.account.peerId {
+                self.avatarVideoPeer = avatarPeer
             }
         }
-        
+        self.updateOriginalAvatarVideo(item: item)
+
         self.contextContainer.isGestureEnabled = enablePreview && !item.editing
     }
     
@@ -2473,6 +2400,22 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         let currentCustomTextEntities = self.cachedCustomTextEntities
         
         return { [weak self] item, params, first, last, firstWithHeader, nextIsPinned, nextHasActiveRevealControls in
+            // Record every peer whose presentation actually contributes to the row:
+            // this may be a message author, a topic, or one of the archived chats.
+            var renderedMasks: [EnginePeer.Id: EliteLocalPresentationOverride] = [:]
+            func presentationMask(for peer: EnginePeer) -> EliteLocalPresentationOverride {
+                if let mask = renderedMasks[peer.id] { return mask }
+                let mask = item.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64())
+                renderedMasks[peer.id] = mask
+                return mask
+            }
+            func rowTitle(for peer: EnginePeer, compact: Bool = false) -> String {
+                let order = item.presentationData.nameDisplayOrder
+                let original = compact ? peer.compactDisplayTitle : peer.displayTitle(strings: item.presentationData.strings, displayOrder: order)
+                let mask = presentationMask(for: peer)
+                return mask.hasName ? mask.displayTitle(for: peer, original: original, displayOrder: order) : original
+            }
+
             let titleFont = Font.semibold(floor(item.presentationData.fontSize.itemListBaseFontSize * 16.0 / 17.0))
             let textFont = Font.regular(floor(item.presentationData.fontSize.itemListBaseFontSize * 15.0 / 17.0))
             let italicTextFont = Font.italic(floor(item.presentationData.fontSize.itemListBaseFontSize * 15.0 / 17.0))
@@ -2863,21 +2806,21 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 if threadPeerId == item.context.account.peerId {
                     inlineAuthorPrefix = item.presentationData.strings.DialogList_MyNotes
                 } else if let threadPeer = message.peers[threadPeerId] {
-                    inlineAuthorPrefix = EnginePeer(threadPeer).compactDisplayTitle
+                    inlineAuthorPrefix = rowTitle(for: EnginePeer(threadPeer), compact: true)
                 }
             } else if useInlineAuthorPrefix {
                 if case let .user(author) = messages.last?.author {
                     if author.id == item.context.account.peerId {
                         inlineAuthorPrefix = item.presentationData.strings.DialogList_You
                     } else if messages.last?.id.peerId.namespace != Namespaces.Peer.CloudUser && messages.last?.id.peerId.namespace != Namespaces.Peer.SecretChat {
-                        inlineAuthorPrefix = EnginePeer.user(author).compactDisplayTitle
+                        inlineAuthorPrefix = rowTitle(for: EnginePeer.user(author), compact: true)
                     }
                 }
             }
             
             var communitySource: (peer: EnginePeer, title: String, placement: ChatListCommunitySourcePlacement)?
             if case let .peer(peerData) = item.content, let message = messages.last, let source = chatListCommunitySource(chatPeer: peerData.peer, message: message, hasTags: !itemTags.isEmpty) {
-                let sourceTitle = source.peer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
+                let sourceTitle = rowTitle(for: source.peer)
                 if !sourceTitle.isEmpty {
                     communitySource = (source.peer, sourceTitle, source.placement)
                 }
@@ -2937,17 +2880,17 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         // Compact side-list rows show no author line, as in the design.
                         if !item.isSideListCompactPeerRow, let message = messages.last, let forwardInfo = message.forwardInfo, let author = forwardInfo.author {
                             if author.id != itemPeer.chatMainPeer?.id {
-                                peerText = EnginePeer(author).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
+                                peerText = rowTitle(for: EnginePeer(author))
                             }
                         }
                     } else if case .groupReference = item.content {
                         if let messagePeer = itemPeer.chatMainPeer {
-                            peerText = messagePeer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
+                            peerText = rowTitle(for: messagePeer)
                         }
                     } else if let message = messages.last, let author = message.author?._asPeer(), let peer = itemPeer.chatMainPeer {
                         if peer.id.isVerificationCodes {
                             if let message = messages.last, let forwardInfo = message.forwardInfo, let author = forwardInfo.author {
-                                peerText = EnginePeer(author).compactDisplayTitle
+                                peerText = rowTitle(for: EnginePeer(author), compact: true)
                             }
                         } else if !isUser || isGuestChatAuthor {
                             if case let .channel(peer) = peer, case .broadcast = peer.info {
@@ -2955,7 +2898,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                                 if let forwardInfo = message.forwardInfo, forwardInfo.flags.contains(.isImported), let authorSignature = forwardInfo.authorSignature {
                                     peerText = authorSignature
                                 } else {
-                                    peerText = author.id == account.peerId ? item.presentationData.strings.DialogList_You : EnginePeer(author).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
+                                    peerText = author.id == account.peerId ? item.presentationData.strings.DialogList_You : rowTitle(for: EnginePeer(author))
                                     authorIsCurrentChat = !isGuestChatAuthor && author.id == peer.id
                                 }
                             }
@@ -2980,7 +2923,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         
                         if let effectiveAuthor, effectiveAuthor.id != itemPeer.chatMainPeer?.id {
                             authorIsCurrentChat = false
-                            peerText = EnginePeer(effectiveAuthor).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
+                            peerText = rowTitle(for: EnginePeer(effectiveAuthor))
                             ignoreForwardedIcon = true
                         }
                     }
@@ -3412,7 +3355,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         var peerText: String?
                         if case .groupReference = item.content {
                             if let messagePeer = itemPeer.chatMainPeer {
-                                peerText = messagePeer.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings)
+                                peerText = rowTitle(for: messagePeer)
                             }
                         }
                         
@@ -3425,7 +3368,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     var isFirst = true
                     for peer in peers {
                         if let chatMainPeer = peer.peer.chatMainPeer {
-                            let peerTitle = chatMainPeer.compactDisplayTitle
+                            let peerTitle = rowTitle(for: chatMainPeer, compact: true)
                             if !peerTitle.isEmpty {
                                 if isFirst {
                                     isFirst = false
@@ -3519,7 +3462,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         if customMessageListData.commandPrefix != nil {
                             titleAttributedString = nil
                         } else {
-                            if let displayTitle = itemPeer.chatOrMonoforumMainPeer?.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings) {
+                            if let displayTitle = itemPeer.chatOrMonoforumMainPeer.map({ rowTitle(for: $0) }) {
                                 let textColor: UIColor
                                 if case let .chatList(index) = item.index, index.messageIndex.id.peerId.namespace == Namespaces.Peer.SecretChat {
                                     textColor = theme.secretTitleColor
@@ -3536,7 +3479,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                     } else if let threadInfo = threadInfo {
                         titleAttributedString = NSAttributedString(string: threadInfo.info.title, font: titleFont, textColor: theme.titleColor)
                     } else if let message = messages.last, case let .user(author) = message.author, displayAsMessage {
-                        titleAttributedString = NSAttributedString(string: author.id == account.peerId ? item.presentationData.strings.DialogList_You : EnginePeer.user(author).displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings), font: titleFont, textColor: theme.titleColor)
+                        titleAttributedString = NSAttributedString(string: author.id == account.peerId ? item.presentationData.strings.DialogList_You : rowTitle(for: EnginePeer.user(author)), font: titleFont, textColor: theme.titleColor)
                     } else if isPeerGroup {
                         titleAttributedString = NSAttributedString(string: item.presentationData.strings.ChatList_ArchivedChatsTitle, font: titleFont, textColor: theme.titleColor)
                     } else if itemPeer.chatMainPeer?.id == item.context.account.peerId {
@@ -3549,7 +3492,7 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                          titleAttributedString = NSAttributedString(string: item.presentationData.strings.DialogList_Replies, font: titleFont, textColor: theme.titleColor)
                     } else if let id = itemPeer.chatMainPeer?.id, id.isAnonymousSavedMessages {
                         titleAttributedString = NSAttributedString(string: item.presentationData.strings.ChatList_AuthorHidden, font: titleFont, textColor: theme.titleColor)
-                    } else if let displayTitle = itemPeer.chatOrMonoforumMainPeer?.displayTitle(strings: item.presentationData.strings, displayOrder: item.presentationData.nameDisplayOrder, localSettings: item.context.account.network.eliteSettings) {
+                    } else if let displayTitle = itemPeer.chatOrMonoforumMainPeer.map({ rowTitle(for: $0) }) {
                         let textColor: UIColor
                         if case let .chatList(index) = item.index, index.messageIndex.id.peerId.namespace == Namespaces.Peer.SecretChat {
                             textColor = theme.secretTitleColor
@@ -3796,9 +3739,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                                 currentCredibilityIconContent = nil
                             } else if case .savedMessagesChats = item.chatListLocation, peer.id == item.context.account.peerId {
                                 currentCredibilityIconContent = nil
-                            } else if peer.isScam || (!peer.isFake && item.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).warningLabel == "scam") {
+                            } else if peer.isScam || (!peer.isFake && presentationMask(for: peer).warningLabel == "scam") {
                                 currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_ScamAccount.uppercased())
-                            } else if peer.isFake || (!peer.isScam && item.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).warningLabel == "fake") {
+                            } else if peer.isFake || (!peer.isScam && presentationMask(for: peer).warningLabel == "fake") {
                                 currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_FakeAccount.uppercased())
                             } else if let emojiStatus = peer.emojiStatus {
                                 currentStatusIconContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))
@@ -3827,9 +3770,9 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                         currentCredibilityIconContent = nil
                     } else if case let .savedMessagesChats(peerId) = item.chatListLocation, peer.id == peerId {
                         currentCredibilityIconContent = nil
-                    } else if peer.isScam || (!peer.isFake && item.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).warningLabel == "scam") {
+                    } else if peer.isScam || (!peer.isFake && presentationMask(for: peer).warningLabel == "scam") {
                         currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_ScamAccount.uppercased())
-                    } else if peer.isFake || (!peer.isScam && item.context.account.network.eliteSettings.presentationMask(peerId: peer.id.toInt64()).warningLabel == "fake") {
+                    } else if peer.isFake || (!peer.isScam && presentationMask(for: peer).warningLabel == "fake") {
                         currentCredibilityIconContent = .text(color: item.presentationData.theme.chat.message.incoming.scamColor, string: item.presentationData.strings.Message_FakeAccount.uppercased())
                     } else if let emojiStatus = peer.emojiStatus {
                         currentStatusIconContent = .animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 32.0, height: 32.0), placeholderColor: item.presentationData.theme.list.mediaPlaceholderColor, themeColor: item.presentationData.theme.list.itemAccentColor, loopMode: .count(2))
@@ -3973,11 +3916,11 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 if forumThread != nil || !topForumTopicItems.isEmpty {
                     if let forumThread {
                         isFirstForumThreadSelectable = false
-                        forumThreads.append((id: forumThread.id, threadPeer: forumThread.threadPeer, title: NSAttributedString(string: forumThread.threadPeer?.compactDisplayTitle ?? " ", font: textFont, textColor: forumThread.isUnread || isSearching ? theme.authorNameColor : theme.messageTextColor), iconId: nil, iconColor: nil))
+                        forumThreads.append((id: forumThread.id, threadPeer: forumThread.threadPeer, title: NSAttributedString(string: forumThread.threadPeer.map({ rowTitle(for: $0, compact: true) }) ?? " ", font: textFont, textColor: forumThread.isUnread || isSearching ? theme.authorNameColor : theme.messageTextColor), iconId: nil, iconColor: nil))
                     }
                     for topicItem in topForumTopicItems {
                         if forumThread?.id != topicItem.id {
-                            forumThreads.append((id: topicItem.id, threadPeer: topicItem.threadPeer, title: NSAttributedString(string: topicItem.threadPeer?.compactDisplayTitle ?? " ", font: textFont, textColor: topicItem.isUnread || isSearching ? theme.authorNameColor : theme.messageTextColor), iconId: nil, iconColor: nil))
+                            forumThreads.append((id: topicItem.id, threadPeer: topicItem.threadPeer, title: NSAttributedString(string: topicItem.threadPeer.map({ rowTitle(for: $0, compact: true) }) ?? " ", font: textFont, textColor: topicItem.isUnread || isSearching ? theme.authorNameColor : theme.messageTextColor), iconId: nil, iconColor: nil))
                         }
                     }
                     
@@ -4318,8 +4261,10 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
                 customActionOptions.append((option.title, option.key))
             }
             
+            let measuredPeerMasks = renderedMasks
             return (layout, { [weak self] synchronousLoads, animated in
                 if let strongSelf = self {
+                    strongSelf.renderedPeerMasks = measuredPeerMasks
                     strongSelf.layoutParams = (item, first, last, firstWithHeader, nextIsPinned, nextHasActiveRevealControls, params, countersSize)
                     strongSelf.nextHasActiveRevealControls = nextHasActiveRevealControls
                     strongSelf.currentItemHeight = itemHeight
@@ -5896,9 +5841,99 @@ public class ChatListItemNode: ItemListRevealOptionsItemNode {
         }
     }
     
+    private func updateOriginalAvatarVideo(item: ChatListItem) {
+        if self.avatarNode.displaysPeerMedia, let peer = self.avatarVideoPeer {
+            if self.subscribedVideoPeerId != peer.id {
+                self.removeOriginalAvatarVideo()
+                self.subscribedVideoPeerId = peer.id
+            }
+            let context = item.context
+            self.cachedDataDisposable.set((context.account.postbox.peerView(id: peer.id)
+            |> deliverOnMainQueue).startStrict(next: { [weak self] peerView in
+                guard let strongSelf = self, strongSelf.avatarNode.displaysPeerMedia, strongSelf.avatarVideoPeer?.id == peer.id else {
+                    return
+                }
+                let cachedPeerData = peerView.cachedData as? CachedUserData
+                var personalPhoto: TelegramMediaImage?
+                var profilePhoto: TelegramMediaImage?
+                var isKnown = false
+
+                if let cachedPeerData = cachedPeerData {
+                    if case let .known(maybePersonalPhoto) = cachedPeerData.personalPhoto {
+                        personalPhoto = maybePersonalPhoto
+                        isKnown = true
+                    }
+                    if case let .known(maybePhoto) = cachedPeerData.photo {
+                        profilePhoto = maybePhoto
+                        isKnown = true
+                    }
+                    if profilePhoto == nil, case let .known(maybePhoto) = cachedPeerData.fallbackPhoto {
+                        profilePhoto = maybePhoto
+                        isKnown = true
+                    }
+                }
+
+                if isKnown {
+                    let photo = personalPhoto ?? profilePhoto
+                    if let photo = photo, item.context.sharedContext.energyUsageSettings.loopEmoji, (!photo.videoRepresentations.isEmpty || photo.emojiMarkup != nil) {
+                        let videoNode: AvatarVideoNode
+                        if let current = strongSelf.avatarVideoNode {
+                            videoNode = current
+                        } else {
+                            videoNode = AvatarVideoNode(context: item.context)
+                            strongSelf.avatarNode.contentNode.addSubnode(videoNode)
+                            strongSelf.avatarVideoNode = videoNode
+                        }
+                        videoNode.update(peer: peer, photo: photo, size: CGSize(width: 60.0, height: 60.0))
+
+                        if strongSelf.hierarchyTrackingLayer == nil {
+                            let hierarchyTrackingLayer = HierarchyTrackingLayer()
+                            hierarchyTrackingLayer.didEnterHierarchy = { [weak self] in
+                                guard let strongSelf = self else {
+                                    return
+                                }
+                                strongSelf.trackingIsInHierarchy = true
+                            }
+
+                            hierarchyTrackingLayer.didExitHierarchy = { [weak self] in
+                                guard let strongSelf = self else {
+                                    return
+                                }
+                                strongSelf.trackingIsInHierarchy = false
+                            }
+                            strongSelf.hierarchyTrackingLayer = hierarchyTrackingLayer
+                            strongSelf.layer.addSublayer(hierarchyTrackingLayer)
+                        }
+                    } else {
+                        strongSelf.removeOriginalAvatarVideo()
+                    }
+                    strongSelf.updateVideoVisibility()
+                } else {
+                    if let photo = peer.largeProfileImage, photo.hasVideo {
+                        let _ = context.engine.peers.fetchAndUpdateCachedPeerData(peerId: peer.id).startStandalone()
+                    }
+                }
+            }))
+        } else {
+            self.subscribedVideoPeerId = nil
+            self.cachedDataDisposable.set(nil)
+
+            self.removeOriginalAvatarVideo()
+        }
+    }
+
+    private func removeOriginalAvatarVideo() {
+        self.avatarVideoNode?.updateVisibility(false)
+        self.avatarVideoNode?.removeFromSupernode()
+        self.avatarVideoNode = nil
+        self.hierarchyTrackingLayer?.removeFromSuperlayer()
+        self.hierarchyTrackingLayer = nil
+    }
+
     private func updateVideoVisibility() {
         let isVisible = self.visibilityStatus && self.trackingIsInHierarchy
-        self.avatarNode.setLocalAnimationVisible(isVisible)
+        // AvatarNode tracks its own hierarchy. The video tracker only exists for video avatars.
+        self.avatarNode.setLocalAnimationVisible(self.visibilityStatus)
         self.avatarVideoNode?.updateVisibility(isVisible)
       
         if let videoNode = self.avatarVideoNode {

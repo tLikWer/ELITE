@@ -64,6 +64,8 @@ class KeyboardManager {
     
     func updateInteractiveInputOffset(_ offset: CGFloat, transition: ContainedViewLayoutTransition, completion: @escaping () -> Void) {
         guard let keyboardView = self.host.keyboardView else {
+            // iOS can host the system keyboard out of process. Finish the dismissal there too.
+            completion()
             return
         }
         

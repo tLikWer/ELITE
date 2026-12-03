@@ -85,35 +85,43 @@ public func legacyAvatarEditor(context: AccountContext, media: AnyMediaReference
             return
         }
         
-        let paintStickersContext = LegacyPaintStickersContext(context: context)
-        let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+        presentAvatarMediaEditor(context: context, image: image.0, video: video.0, transitionView: transitionView, senderName: senderName, present: present, imageCompletion: imageCompletion, videoCompletion: videoCompletion)
+    })
+}
 
-        let legacyController = LegacyController(presentation: .custom, theme: presentationData.theme, initialLayout: nil)
-        legacyController.blocksBackgroundWhenInOverlay = true
-        legacyController.acceptsFocusWhenInOverlay = true
-        legacyController.statusBar.statusBarStyle = .Ignore
-        legacyController.controllerLoaded = { [weak legacyController] in
-            legacyController?.view.disablesInteractiveTransitionGestureRecognizer = true
+public func presentLocalAvatarEditor(context: AccountContext, image: UIImage, present: @escaping (ViewController, Any?) -> Void, completion: @escaping (UIImage) -> Void) {
+    presentAvatarMediaEditor(context: context, image: image, video: nil, transitionView: nil, senderName: nil, present: present, imageCompletion: completion, videoCompletion: { _, _, _ in })
+}
+
+private func presentAvatarMediaEditor(context: AccountContext, image: UIImage?, video: URL?, transitionView: UIView?, senderName: String?, present: @escaping (ViewController, Any?) -> Void, imageCompletion: @escaping (UIImage) -> Void, videoCompletion: @escaping (UIImage, URL, TGVideoEditAdjustments) -> Void) {
+    let paintStickersContext = LegacyPaintStickersContext(context: context)
+    let presentationData = context.sharedContext.currentPresentationData.with { $0 }
+
+    let legacyController = LegacyController(presentation: .custom, theme: presentationData.theme, initialLayout: nil)
+    legacyController.blocksBackgroundWhenInOverlay = true
+    legacyController.acceptsFocusWhenInOverlay = true
+    legacyController.statusBar.statusBarStyle = .Ignore
+    legacyController.controllerLoaded = { [weak legacyController] in
+        legacyController?.view.disablesInteractiveTransitionGestureRecognizer = true
+    }
+
+    let emptyController = LegacyEmptyController(context: legacyController.context)!
+    emptyController.navigationBarShouldBeHidden = true
+    let navigationController = makeLegacyNavigationController(rootController: emptyController)
+    navigationController.setNavigationBarHidden(true, animated: false)
+    legacyController.bind(controller: navigationController)
+
+    legacyController.enableSizeClassSignal = true
+
+    present(legacyController, nil)
+
+    TGPhotoVideoEditor.present(with: legacyController.context, parentController: emptyController, image: image, video: video, stickersContext: paintStickersContext, transitionView: transitionView, senderName: senderName, didFinishWithImage: { image in
+        imageCompletion(image)
+    }, didFinishWithVideo: { image, url, adjustments in
+        if let adjustments = adjustments {
+            videoCompletion(image, url, adjustments)
         }
-
-        let emptyController = LegacyEmptyController(context: legacyController.context)!
-        emptyController.navigationBarShouldBeHidden = true
-        let navigationController = makeLegacyNavigationController(rootController: emptyController)
-        navigationController.setNavigationBarHidden(true, animated: false)
-        legacyController.bind(controller: navigationController)
-
-        legacyController.enableSizeClassSignal = true
-        
-        present(legacyController, nil)
-        
-        TGPhotoVideoEditor.present(with: legacyController.context, parentController: emptyController, image: image.0, video: video.0, stickersContext: paintStickersContext, transitionView: transitionView, senderName: senderName, didFinishWithImage: { image in
-            imageCompletion(image)
-        }, didFinishWithVideo: { image, url, adjustments in
-            if let adjustments = adjustments {
-                videoCompletion(image, url, adjustments)
-            }
-        }, dismissed: { [weak legacyController] in
-            legacyController?.dismiss()
-        })
+    }, dismissed: { [weak legacyController] in
+        legacyController?.dismiss()
     })
 }

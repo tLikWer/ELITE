@@ -65,6 +65,7 @@ _INTERPOLATION_STOPS = re.compile(r'//|/\*|"|[()]')
 _BLOCK_COMMENT_STOPS = re.compile(r'/\*|\*/')
 _STRING_STOPS = re.compile(r'\\|"|\n')
 _MULTILINE_STRING_STOPS = re.compile(r'\\|"""')
+_FLAT_INTERPOLATION = re.compile(r'[^()"/]*\)')
 
 
 def _blank(text):
@@ -159,6 +160,13 @@ def strip_comments_and_strings(text):
         if stop == '\\':
             if i + 1 < n:
                 if text[i + 1] == '(':
+                    # A plain interpolation needs no nested scanner state. Copy its code
+                    # and blank only the surrounding delimiters, just like the stack path.
+                    flat = _FLAT_INTERPOLATION.match(text, i + 2)
+                    if flat is not None:
+                        out.extend(('  ', text[i + 2:flat.end() - 1], ' '))
+                        i = flat.end()
+                        continue
                     stack.append(['code', 0])
                     out.append('  ')
                 else:

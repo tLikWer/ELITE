@@ -44,6 +44,83 @@ final class UnauthorizedApplicationContext {
     
     var authorizationCompleted: Bool = false
 
+    var presentationReady = false
+    private var standalone = false
+    private var closingTab = false
+    private var tab: EliteLoginTabController?
+    private var tabNavigation: TelegramRootController?
+    private var minimizedDuringSwitch = false
+
+    func leaveLoginNavigation(_ navigation: TelegramRootController) {
+        guard self.tabNavigation === navigation else { return }
+        self.minimizedDuringSwitch = self.tab?.isMinimized == true
+        self.tab?.detach()
+        self.tab = nil
+        self.tabNavigation = nil
+    }
+
+    func updateLoginPresentation(window: Window1, navigation: TelegramRootController?) {
+        guard self.presentationReady, !self.authorizationCompleted, !self.closingTab, !self.standalone else { return }
+        if let navigation {
+            guard self.tabNavigation !== navigation else { return }
+            let minimized = self.minimizedDuringSwitch || self.tab?.isMinimized == true
+            self.minimizedDuringSwitch = false
+            self.tab?.detach()
+            let tab = EliteLoginTabController(login: self, navigation: navigation)
+            self.tab = tab
+            self.tabNavigation = navigation
+            self.rootController.minimizeRequested = { [weak tab] in
+                tab?.requestMinimize(topEdgeOffset: nil, initialVelocity: nil)
+            }
+            if minimized {
+                tab.minimize(animated: false)
+            } else {
+                navigation.pushViewController(tab, animated: true)
+            }
+        } else if !self.sharedContext.hasAuthorizedAccounts {
+            self.tab?.detach()
+            self.tab = nil
+            self.tabNavigation = nil
+            self.rootController.minimizeRequested = nil
+            self.standalone = true
+            window.present(self.rootController, on: .root)
+        }
+    }
+
+    func resumeLogin() {
+        guard !self.closingTab, let tab = self.tab, let navigation = self.tabNavigation else { return }
+        if tab.isMinimized {
+            if navigation.minimizedContainer?.controllers.contains(where: { $0 === tab }) == true {
+                navigation.maximizeViewController(tab, animated: true)
+            }
+        } else if !navigation.viewControllers.contains(where: { $0 === tab }) {
+            navigation.pushViewController(tab, animated: true)
+        }
+    }
+
+    func cancelLoginTab() {
+        guard !self.closingTab, !self.authorizationCompleted else { return }
+        self.closingTab = true
+        let id = self.account.id
+        let _ = self.sharedContext.accountManager.transaction { transaction -> Void in
+            if transaction.getCurrentAuth()?.id == id {
+                transaction.removeAuth()
+            }
+        }.startStandalone()
+    }
+
+    func dismissLogin() {
+        self.rootController.minimizeRequested = nil
+        if self.standalone {
+            self.rootController.view.endEditing(true)
+            self.rootController.dismiss()
+        } else {
+            self.tab?.detach()
+            self.tab = nil
+            self.tabNavigation = nil
+        }
+    }
+
     private var serviceNotificationEventsDisposable: Disposable?
     
     init(apiId: Int32, apiHash: String, sharedContext: SharedAccountContextImpl, account: UnauthorizedAccount, otherAccountPhoneNumbers: ((String, AccountRecordId, Bool)?, [(String, AccountRecordId, Bool)])) {

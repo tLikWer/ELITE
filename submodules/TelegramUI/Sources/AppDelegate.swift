@@ -264,6 +264,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private let contextDisposable = MetaDisposable()
     
     private var authContextValue: UnauthorizedApplicationContext?
+
+    func resumePendingLogin(id: AccountRecordId) -> Bool {
+        guard let login = self.authContextValue, login.account.id == id else { return false }
+        login.resumeLogin()
+        return true
+    }
     private let authContext = Promise<UnauthorizedApplicationContext?>()
     private let authContextDisposable = MetaDisposable()
     
@@ -1396,6 +1402,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             
             let firstTime = self.contextValue == nil
             if let contextValue = self.contextValue {
+                if contextValue !== context {
+                    self.authContextValue?.leaveLoginNavigation(contextValue.rootController)
+                }
                 contextValue.passcodeController?.dismiss()
                 contextValue.context.account.shouldExplicitelyKeepWorkerConnections.set(.single(false))
                 contextValue.context.account.shouldKeepBackgroundDownloadConnections.set(.single(false))
@@ -1417,6 +1426,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
 
                     self.mainWindow.debugAction = nil
                     self.mainWindow.viewController = context.rootController
+                    if let login = self.authContextValue, login.account.id != context.context.account.id {
+                        login.updateLoginPresentation(window: self.mainWindow, navigation: context.rootController)
+                    }
                     
                     #if DEBUG
                     if firstTime {
@@ -1449,6 +1461,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 }))
             } else {
                 self.mainWindow.viewController = nil
+                self.authContextValue?.updateLoginPresentation(window: self.mainWindow, navigation: nil)
                 self.mainWindow.topLevelOverlayControllers = []
                 contextReadyDisposable.set(nil)
             }
@@ -1481,13 +1494,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     |> timeout(4.0, queue: .mainQueue(), alternate: .complete())
                     |> deliverOnMainQueue).start(completed: {
                         Queue.mainQueue().after(0.75) {
-                            authContextValue.rootController.view.endEditing(true)
-                            authContextValue.rootController.dismiss()
+                            authContextValue.dismissLogin()
                         }
                     })
                 } else {
-                    authContextValue.rootController.view.endEditing(true)
-                    authContextValue.rootController.dismiss()
+                    authContextValue.dismissLogin()
                 }
             }
             self.authContextValue = context
@@ -1513,7 +1524,12 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                 |> take(1)
                 |> deliverOnMainQueue).start(next: { _ in
                     progressDisposable.dispose()
-                    self.mainWindow.present(context.rootController, on: .root)
+                    guard self.authContextValue === context else { return }
+                    context.presentationReady = true
+                    let navigation = self.mainWindow.viewController as? TelegramRootController
+                    if navigation === self.contextValue?.rootController {
+                        context.updateLoginPresentation(window: self.mainWindow, navigation: navigation)
+                    }
                 }))
             } else {
                 authContextReadyDisposable.set(nil)

@@ -96,6 +96,7 @@ public final class EARegistry {
     private func registerBuiltins() {
         self.register(.init(id: "manual", title: "Run manually", category: "App", kind: .trigger))
         self.register(.init(id: "button.pressed", title: "Button pressed", category: "App", kind: .trigger))
+        self.register(.init(id: "button.anyPressed", title: "Any custom button pressed", category: "App", kind: .trigger))
         self.register(.init(id: "schedule.due", title: "Scheduled time", category: "Time", kind: .trigger, availability: [.foreground, .backgroundWhenAllowed]))
         self.register(.init(id: "variable.changed", title: "Variable changed", category: "App", kind: .trigger))
         for (id, title, type) in [("currentTime", "Current Time", EAValueType.date), ("currentDate", "Current Date", .date), ("weekday", "Day of Week", .number), ("lastResult", "Previous Result", .any), ("loop.index", "Repeat Index", .number), ("loop.item", "Repeat Item", .any)] { self.register(.init(id: id, title: title, category: "Variables", kind: .variable, output: type)) }

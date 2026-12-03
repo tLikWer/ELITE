@@ -51,7 +51,7 @@ public final class EliteAutomationService {
     public let store: EAStore?
     public let registry: EARegistry
     public let messageTemplates: EliteAutomationMessageTemplateStore
-    public var editMessageTemplate: ((String) -> Void)?
+    public var editMessageTemplate: ((String, ((Bool) -> Void)?) -> Void)?
     public private(set) var runtime: EARuntime?
     public private(set) var storageError: String?
     private let host = EliteAutomationHost()

@@ -59,20 +59,38 @@ public final class EAStore {
         } catch { self.lock.unlock(); throw error }
         for action in actions { action() }
     }
-    public func export(automationIds: [String]) throws -> Data {
-        let state = self.snapshot()
-        var ids = Set(automationIds)
-        func includeCalls(_ blocks: [EABlock]) {
-            for block in blocks {
-                if block.kind == .call, case let .literal(.text(id))? = block.parameters["automationId"], !ids.contains(id), let dependency = state.automations.first(where: { $0.id == id }) { ids.insert(id); includeCalls(dependency.blocks) }
-                includeCalls(block.children); includeCalls(block.otherwise)
+    public func export(automationIds: [String], editing draft: EAAutomation? = nil) throws -> Data {
+        var state = self.snapshot()
+        if let draft {
+            if let index = state.automations.firstIndex(where: { $0.id == draft.id }) {
+                state.automations[index] = draft
+            } else {
+                state.automations.append(draft)
             }
         }
-        for automation in state.automations where ids.contains(automation.id) { includeCalls(automation.blocks) }
+        let workflows = Dictionary(uniqueKeysWithValues: state.automations.map { ($0.id, $0) })
+        let buttons = state.buttons.filter { $0.appearance["editorDraft"]?.bool != true }
+        let buttonsByTap = Dictionary(grouping: buttons, by: \.automationId)
+        var pending = automationIds
+        var ids = Set<String>()
+        while let id = pending.popLast() {
+            guard ids.insert(id).inserted, let workflow = workflows[id] else { continue }
+            for button in buttonsByTap[id] ?? [] {
+                pending.append(contentsOf: [button.longPressAutomationId, button.doublePressAutomationId].compactMap { $0 })
+            }
+            var blocks = workflow.blocks
+            while let block = blocks.popLast() {
+                if block.kind == .call, case let .literal(.text(target))? = block.parameters["automationId"] {
+                    pending.append(target)
+                }
+                blocks.append(contentsOf: block.children)
+                blocks.append(contentsOf: block.otherwise)
+            }
+        }
         var automations = state.automations.filter { ids.contains($0.id) }
         for index in automations.indices { automations[index].enabled = false; automations[index].permissions = [] }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(EAPackage(version: 1, automations: automations, buttons: state.buttons.filter { ids.contains($0.automationId) }))
+        return try encoder.encode(EAPackage(version: 1, automations: automations, buttons: buttons.filter { ids.contains($0.automationId) }))
     }
     public func reviewImport(data: Data, registry: EARegistry) throws -> EAImportReview {
         guard data.count <= 8 * 1024 * 1024 else { throw EAError.limit("Import is too large to inspect safely") }

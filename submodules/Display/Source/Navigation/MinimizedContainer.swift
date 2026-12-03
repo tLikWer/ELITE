@@ -40,6 +40,7 @@ public protocol MinimizableController: ViewController {
     func resetContentSnapshotView()
     
     func shouldDismissImmediately() -> Bool
+    func didCloseMinimizedTab()
 }
 
 public extension MinimizableController {
@@ -90,4 +91,6 @@ public extension MinimizableController {
     func shouldDismissImmediately() -> Bool {
         return true
     }
+
+    func didCloseMinimizedTab() {}
 }

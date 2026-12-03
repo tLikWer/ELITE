@@ -42,6 +42,46 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
     private let apiId: Int32
     private let apiHash: String
     public var presentationData: PresentationData
+    public var minimizeRequested: (() -> Void)? {
+        didSet {
+            self.updateMinimizeButton()
+        }
+    }
+
+    private final class MinimizeButton: UIButton, NavigationBarTitleView {
+        var requestUpdate: ((ContainedViewLayoutTransition) -> Void)?
+
+        func animateLayoutTransition() {}
+
+        func updateLayout(availableSize: CGSize, transition: ContainedViewLayoutTransition) -> CGSize {
+            return CGSize(width: min(44, availableSize.width), height: min(44, availableSize.height))
+        }
+    }
+
+    private func updateMinimizeButton() {
+        guard let item = self.topViewController?.navigationItem else { return }
+        guard self.minimizeRequested != nil else {
+            if item.titleView is MinimizeButton { item.titleView = nil }
+            return
+        }
+        guard item.titleView == nil else { return }
+        let button = MinimizeButton(type: .system)
+        button.frame = CGRect(x: 0, y: 0, width: 44, height: 44)
+        if #available(iOS 13.0, *) {
+            button.setImage(UIImage(systemName: "chevron.down"), for: .normal)
+        } else {
+            button.setTitle("⌄", for: .normal)
+        }
+        button.tintColor = self.presentationData.theme.rootController.navigationBar.accentTextColor
+        button.accessibilityLabel = self.presentationData.strings.Story_ContextMenuPip
+        button.accessibilityIdentifier = "Auth.Minimize"
+        button.addTarget(self, action: #selector(self.minimizePressed), for: .touchUpInside)
+        item.titleView = button
+    }
+
+    @objc private func minimizePressed() {
+        self.minimizeRequested?()
+    }
     private let openUrl: (String) -> Void
     private let authorizationCompleted: () -> Void
     
@@ -912,7 +952,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
     
     @available(iOS 13.0, *)
     public func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
-        return self.view.window!
+        return self.view.window ?? self.sharedContext.mainWindow?.hostView.containerView.window ?? ASPresentationAnchor()
     }
     
     private func passwordEntryController(hint: String, suggestReset: Bool, syncContacts: Bool) -> AuthorizationSequencePasswordEntryController {
@@ -1361,6 +1401,7 @@ public final class AuthorizationSequenceController: NavigationController, ASAuth
     override public func setViewControllers(_ viewControllers: [UIViewController], animated: Bool) {
         let wasEmpty = self.viewControllers.isEmpty
         super.setViewControllers(viewControllers, animated: animated)
+        self.updateMinimizeButton()
         if wasEmpty {
             if self.topViewController is AuthorizationSequenceSplashController {
             } else {

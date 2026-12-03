@@ -30,13 +30,16 @@ private final class EliteAutomationMessageTemplateLibrary: EliteListController {
             rows = try self.context.engine.automations.messageTemplates.templates().map { template in
                 .action(template.name, "\(template.messages.count)", { [weak self] in
                     guard let self else { return }
-                    if let selected = self.selected { selected(template.id); self.navigationController?.popViewController(animated: true) }
-                    else { self.push(EliteAutomationMessageTemplateDetails(context: self.context, id: template.id)) }
+                    if let selected = self.selected, !template.messages.isEmpty {
+                        selected(template.id)
+                        self.navigationController?.popViewController(animated: true)
+                    } else {
+                        self.push(EliteAutomationMessageTemplateDetails(context: self.context, id: template.id))
+                    }
                 })
             }
         } catch { rows = [.info(error.localizedDescription)] }
-        return [[.info(self.l("Настоящий редактор Telegram. Сообщения и вложения хранятся на устройстве. Получатель выбирается в действии автоматизации.", "The Telegram composer. Messages and attachments are stored on this device. Choose the recipient in the automation action.")),
-                 .action(self.l("Новый шаблон", "New Template"), "", { [weak self] in self?.create() })], rows]
+        return [[.action(self.l("Новый шаблон", "New Template"), "", { [weak self] in self?.create() })], rows]
     }
     private func create() {
         eliteAutomationEditText(self, context: self.context, title: self.l("Название шаблона", "Template Name"), value: "") { [weak self] name in
@@ -64,26 +67,27 @@ private final class EliteAutomationMessageTemplateDetails: EliteListController {
         do { try action() } catch { eliteAlert(self, context: self.context, title: self.l("Не удалось сохранить", "Could Not Save"), text: error.localizedDescription) }
     }
     override func navigationAction() -> ItemListNavigationButton? {
-        ItemListNavigationButton(content: .text(self.l("Открыть чат", "Open Composer")), style: .bold, enabled: true, action: { [weak self] in guard let self else { return }; self.context.engine.automations.editMessageTemplate?(self.id) })
+        ItemListNavigationButton(content: .text(self.messageIds.isEmpty ? self.l("Добавить сообщения", "Add Messages") : self.l("Изменить сообщения", "Edit Messages")), style: .bold, enabled: true, action: { [weak self] in guard let self else { return }; self.context.engine.automations.editMessageTemplate?(self.id, nil) })
     }
     override func sections() -> [[EliteRow]] {
         guard let value = try? self.context.engine.automations.messageTemplates.load(id: self.id) else { return [[.info(self.l("Шаблон удалён", "Template Deleted"))]] }
         self.messageIds = value.messages.map(\.id)
-        let rows: [EliteRow] = value.messages.enumerated().map { index, message in
-            .custom { [weak self] presentation in
-                EliteAutomationBlockItem(presentation: presentation, row: EliteAutomationCanvasRow(id: String(message.id), title: "\(index + 1)", detail: message.text.isEmpty ? (self?.l("Вложение или форматированное сообщение", "Attachment or Rich Message") ?? "") : message.text, icon: "message.fill", color: 0x2481cc, depth: 0), action: { [weak self] in
+        let rows: [EliteRow] = value.messages.map { message in
+            let preview = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = preview.isEmpty ? self.l("Вложение", "Attachment") : String(preview.prefix(80))
+            return .custom { [weak self] presentation in
+                EliteAutomationBlockItem(presentation: presentation, row: EliteAutomationCanvasRow(id: String(message.id), title: title, detail: "", icon: "message.fill", color: 0x2481cc, depth: 0), action: { [weak self] in
                     guard let self else { return }
-                    self.choices(self.l("Сообщение", "Message"), labels: [self.l("Посмотреть и изменить", "View and Edit"), self.l("Удалить", "Delete")]) { [weak self] option in
+                    self.choices(self.l("Сообщение", "Message"), labels: [self.l("Изменить сообщения", "Edit Messages"), self.l("Удалить", "Delete")]) { [weak self] option in
                         guard let self else { return }
-                        if option == 0 { self.context.engine.automations.editMessageTemplate?(self.id) }
+                        if option == 0 { self.context.engine.automations.editMessageTemplate?(self.id, nil) }
                         else { self.attempt { try self.context.engine.automations.messageTemplates.removeMessages(id: self.id, messageIds: [message.id]) } }
                     }
                 })
             }
         }
-        return [rows.isEmpty ? [.info(self.l("Откройте редактор и добавьте первое сообщение. Кнопка отправки сохраняет его в шаблон.", "Open the composer and add your first message. The send button saves it into this template."))] : rows,
-                [.info(self.l("Перетаскивайте сообщения для изменения порядка. Удерживайте сообщение в редакторе для редактирования или удаления.", "Drag messages to reorder. Hold a message in the composer to edit or delete it.")),
-                 .action(self.l("Название", "Name"), value.name, { [weak self] in guard let self else { return }; eliteAutomationEditText(self, context: self.context, title: self.l("Название", "Name"), value: value.name) { [weak self] name in guard let self else { return }; self.attempt { try self.context.engine.automations.messageTemplates.rename(id: self.id, name: name) } } }),
+        return [rows.isEmpty ? [.info(self.l("Подготовьте здесь сообщения и вложения для автоматизации.", "Prepare messages and attachments for your automation here."))] : rows,
+                [.action(self.l("Название", "Name"), value.name, { [weak self] in guard let self else { return }; eliteAutomationEditText(self, context: self.context, title: self.l("Название", "Name"), value: value.name) { [weak self] name in guard let self else { return }; self.attempt { try self.context.engine.automations.messageTemplates.rename(id: self.id, name: name) } } }),
                  .action(self.l("Удалить шаблон", "Delete Template"), "", { [weak self] in guard let self else { return }; self.choices(self.l("Удалить шаблон со всеми вложениями?", "Delete this template and its attachments?"), labels: [self.l("Удалить", "Delete")]) { [weak self] _ in guard let self else { return }; self.attempt { try self.context.engine.automations.messageTemplates.delete(id: self.id); self.navigationController?.popViewController(animated: true) } } })]]
     }
     override func reorderEntries(from: Int, to: Int) -> Bool {

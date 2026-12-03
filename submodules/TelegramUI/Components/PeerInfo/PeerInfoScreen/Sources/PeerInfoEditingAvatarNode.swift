@@ -83,7 +83,9 @@ final class PeerInfoEditingAvatarNode: ASDisplayNode {
     
     var removedPhotoResourceIds = Set<String>()
     func update(peer: EnginePeer?, threadData: MessageHistoryThreadData?, chatLocation: ChatLocation, item: PeerInfoAvatarListItem?, updatingAvatar: PeerInfoUpdatingAvatar?, uploadProgress: AvatarUploadProgress?, theme: PresentationTheme, avatarSize: CGFloat, isEditing: Bool) {
+        self.avatarNode.peerMediaVisibilityUpdated = nil
         guard let peer = peer else {
+            self.clearPeerMedia()
             return
         }
         
@@ -127,8 +129,26 @@ final class PeerInfoEditingAvatarNode: ASDisplayNode {
             self.avatarNode.layer.cornerRadius = avatarCornerRadius
         }
         self.avatarNode.layer.masksToBounds = true
-        
-        if let item = item {
+
+        let updateMedia = { [weak self, item] in
+            guard let self else { return }
+            self.updatePeerMedia(item: self.avatarNode.displaysPeerMedia ? item : nil, peer: peer, allowsVideo: threadData == nil, isForum: isForum, avatarCornerRadius: avatarCornerRadius, isEditing: isEditing)
+        }
+        self.avatarNode.peerMediaVisibilityUpdated = updateMedia
+        updateMedia()
+    }
+
+    private func clearPeerMedia() {
+        self.markupNode?.removeFromSupernode()
+        self.markupNode = nil
+        self.videoNode?.removeFromSupernode()
+        self.videoNode = nil
+        self.videoContent = nil
+        self.videoStartTimestamp = nil
+    }
+
+    private func updatePeerMedia(item: PeerInfoAvatarListItem?, peer: EnginePeer, allowsVideo: Bool, isForum: Bool, avatarCornerRadius: CGFloat, isEditing: Bool) {
+        if let item {
             let representations: [ImageRepresentationWithReference]
             let videoRepresentations: [VideoRepresentationWithReference]
             let immediateThumbnailData: Data?
@@ -181,7 +201,7 @@ final class PeerInfoEditingAvatarNode: ASDisplayNode {
                 }
                 markupNode.update(markup: markup, size: CGSize(width: 320.0, height: 320.0))
                 markupNode.updateVisibility(true)
-            } else if threadData == nil, let video = videoRepresentations.last, let peerReference = PeerReference(peer) {
+            } else if allowsVideo, let video = videoRepresentations.last, let peerReference = PeerReference(peer) {
                 if let markupNode = self.markupNode {
                     self.markupNode = nil
                     markupNode.removeFromSupernode()
@@ -212,26 +232,10 @@ final class PeerInfoEditingAvatarNode: ASDisplayNode {
                     self.avatarNode.contentNode.addSubnode(videoNode)
                 }
             } else {
-                if let markupNode = self.markupNode {
-                    self.markupNode = nil
-                    markupNode.removeFromSupernode()
-                }
-                if let videoNode = self.videoNode {
-                    self.videoStartTimestamp = nil
-                    self.videoContent = nil
-                    self.videoNode = nil
-                    
-                    DispatchQueue.main.async {
-                        videoNode.removeFromSupernode()
-                    }
-                }
+                self.clearPeerMedia()
             }
-        } else if let videoNode = self.videoNode {
-            self.videoStartTimestamp = nil
-            self.videoContent = nil
-            self.videoNode = nil
-            
-            videoNode.removeFromSupernode()
+        } else {
+            self.clearPeerMedia()
         }
         
         if let markupNode = self.markupNode {

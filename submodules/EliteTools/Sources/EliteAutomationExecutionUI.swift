@@ -20,31 +20,55 @@ func eaPermissionTitle(_ permission: String, context: AccountContext) -> String 
     }
 }
 
-func eaRun(_ presenter: ViewController, session: EliteAutomationEditorSession, dryRun: Bool) {
-    presenter.push(EliteAutomationRunController(context: session.context, session: session, dryRun: dryRun))
+func eaRun(_ presenter: ViewController, session: EliteAutomationEditorSession, dryRun: Bool, buttonInputs: [String: EAValue] = [:]) {
+    presenter.push(EliteAutomationRunController(context: session.context, session: session, dryRun: dryRun, buttonInputs: buttonInputs))
 }
 
 private final class EliteAutomationRunController: EliteListController {
     private let session: EliteAutomationEditorSession
     private let dryRun: Bool
+    private let eventKind: String
     private var values: [String: EAValue] = [:]
     private var selectedChat = ""
+    private var showsInputOptions = false
+    private var showsTrace = false
     private var running = false
     private var record: EARunRecord?
     private var cancellation: EACancellation?
-    init(context: AccountContext, session: EliteAutomationEditorSession, dryRun: Bool) {
+    init(context: AccountContext, session: EliteAutomationEditorSession, dryRun: Bool, buttonInputs: [String: EAValue]) {
         self.session = session; self.dryRun = dryRun
-        self.values = ["text": .text(eliteText(context, "Привет", "Hello")), "chatType": .text("private"), "hasMedia": .bool(false), "isBot": .bool(false)]
-        super.init(context: context, title: eliteText(context, dryRun ? "Тест автоматизации" : "Запуск автоматизации", dryRun ? "Test Automation" : "Run Automation"))
+        let eventKind = buttonInputs.isEmpty ? session.document.trigger : "button.pressed"
+        self.eventKind = eventKind
+        self.values = ["chatType": .text("private"), "isBot": .bool(false)]
+        if eventKind.hasPrefix("message.") && eventKind != "message.read" && eventKind != "message.deleted" {
+            let subtype = eaIncomingTypes.dropFirst().first { $0.id == eventKind }?.id
+            let kind = subtype.map { String($0.dropFirst("message.".count)) } ?? "text"
+            let text = eventKind == "message.link" ? "https://telegram.org" : kind == "text" ? eliteText(context, "Привет", "Hello") : ""
+            self.values.merge(["messageType": .text(kind == "audio" ? "file" : kind), "mediaType": .text(kind),
+                               "text": .text(text), "textLength": .number(Double(text.count)), "hasMedia": .bool(kind != "text"),
+                               "caption": .text(""), "hasLink": .bool(!EliteContentTools.links(in: text).isEmpty),
+                               "isReply": .bool(eventKind == "message.replyReceived"), "hasMention": .bool(eventKind == "message.mentioned")],
+                              uniquingKeysWith: { _, value in value })
+        }
+        self.values.merge(buttonInputs, uniquingKeysWith: { _, pressed in pressed })
+        if eventKind == "button.anyPressed", let first = session.store.snapshot().buttons.filter({ $0.appearance["editorDraft"]?.bool != true }).min(by: { ($0.order, $0.id) < ($1.order, $1.id) }) {
+            let button = first.resolvingAppearance(variables: ["anonymous": .bool(context.account.network.eliteSettings.isEnabled)])
+            self.values.merge(button.pressValues(gesture: "tap"), uniquingKeysWith: { _, pressed in pressed })
+        }
+        let testTitle = buttonInputs.isEmpty ? eliteText(context, "Тест автоматизации", "Test Automation") : eliteText(context, "Тест кнопки", "Test Button")
+        super.init(context: context, title: dryRun ? testTitle : eliteText(context, "Запуск автоматизации", "Run Automation"))
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit { self.cancellation?.cancel() }
     override func navigationAction() -> ItemListNavigationButton? {
-        ItemListNavigationButton(content: .text(self.running ? self.l("Стоп", "Stop") : self.l("Запустить", "Run")), style: .bold, enabled: true, action: { [weak self] in guard let self else { return }; if self.running { self.cancellation?.cancel() } else { self.begin() } })
+        let hasInputs = self.eventKind != "button.anyPressed" || self.session.store.snapshot().buttons.contains(where: { $0.id == self.values["buttonId"]?.string && $0.appearance["editorDraft"]?.bool != true })
+        let unsaved = self.session.store.snapshot().automations.first { $0.id == self.session.document.id } != self.session.document
+        let title = self.dryRun ? self.l("Проверить", "Test") : unsaved ? self.l("Сохранить и запустить", "Save and Run") : self.l("Запустить", "Run")
+        return ItemListNavigationButton(content: .text(self.running ? self.l("Стоп", "Stop") : title), style: .bold, enabled: self.running || hasInputs, action: { [weak self] in guard let self else { return }; if self.running { self.cancellation?.cancel() } else { self.begin() } })
     }
     override func sections() -> [[EliteRow]] {
         var result: [[EliteRow]] = [[.info(self.dryRun ? self.l("Демонстрационные данные. Сообщения не отправляются, настройки и кнопки не изменяются.", "Demo inputs. Messages are not sent and settings and buttons are not changed.") : self.l("Действия будут выполнены в вашем аккаунте.", "Actions will run in your account."))],
-            [.action(self.l("Контекст чата", "Chat Context"), self.selectedChat.isEmpty ? self.l("Выбрать", "Choose") : self.selectedChat, { [weak self] in
+            [.action(self.l("Чат для запуска", "Chat for This Run"), self.selectedChat.isEmpty ? self.l("Выбрать", "Choose") : self.selectedChat, { [weak self] in
                 guard let self, !self.running else { return }
                 eliteAutomationSelectPeer(self, context: self.context) { [weak self] peer in
                     guard let self else { return }
@@ -55,10 +79,55 @@ private final class EliteAutomationRunController: EliteListController {
                     self.selectedChat = peer.debugDisplayTitle
                     self.reloadEntries()
                 }
-            }), .input(self.l("Входящий текст", "Incoming Text"), self.values["text"]?.string ?? "", { [weak self] text in self?.values["text"] = .text(text); self?.values["textLength"] = .number(Double(text.count)) }),
-             .toggle(self.l("Собеседник — бот", "Chat User Is a Bot"), self.values["isBot"]?.bool ?? false, { [weak self] in self?.values["isBot"] = .bool($0) })]]
+            })]]
+        if self.eventKind == "button.pressed", let name = self.values["buttonTitle"]?.string {
+            result.insert([.info(name + " · " + self.gestureTitle(self.values["gesture"]?.string ?? "tap"))], at: 1)
+        }
+        let isMessage = self.eventKind.hasPrefix("message.")
+        if isMessage || self.showsInputOptions {
+            result.append([.namedInput(self.l("Текст", "Text"), self.l("Текст сообщения", "Message text"), self.values["text"]?.string ?? "", { [weak self] text in
+                self?.values["text"] = .text(text)
+                self?.values["textLength"] = .number(Double(text.count))
+                self?.values["hasLink"] = .bool(!EliteContentTools.links(in: text).isEmpty)
+                if self?.values["hasMedia"]?.bool == true { self?.values["caption"] = .text(text) }
+            })])
+        }
+        if self.showsInputOptions {
+            result.append([.toggle(self.l("Собеседник — бот", "Chat User Is a Bot"), self.values["isBot"]?.bool ?? false, { [weak self] in self?.values["isBot"] = .bool($0) })])
+        }
+        result.append([.action(self.showsInputOptions ? self.l("Скрыть дополнительные данные", "Hide Extra Inputs") : self.l("Дополнительные данные", "More Inputs"), "", { [weak self] in
+            self?.showsInputOptions.toggle(); self?.reloadEntries()
+        })])
+        if self.eventKind == "button.anyPressed" {
+            let live: [String: EAValue] = ["anonymous": .bool(self.context.account.network.eliteSettings.isEnabled)]
+            let buttons = self.session.store.snapshot().buttons.filter { $0.appearance["editorDraft"]?.bool != true }.sorted { ($0.order, $0.id) < ($1.order, $1.id) }.map { $0.resolvingAppearance(variables: live) }
+            let gesture = self.values["gesture"]?.string ?? "tap"
+            if buttons.isEmpty {
+                result.append([.info(self.l("Для проверки нужна пользовательская кнопка.", "Create a custom button to test this event."))])
+            } else {
+                result.insert([
+                    .action(self.l("Нажатая кнопка", "Pressed Button"), buttons.first(where: { $0.id == self.values["buttonId"]?.string })?.title ?? self.l("Выбрать", "Choose"), { [weak self] in
+                        guard let self, !self.running else { return }
+                        self.choices(self.l("Нажатая кнопка", "Pressed Button"), labels: buttons.map(\.title)) { [weak self] index in
+                            self?.values.merge(buttons[index].pressValues(gesture: gesture), uniquingKeysWith: { _, pressed in pressed })
+                            self?.reloadEntries()
+                        }
+                    }),
+                    .action(self.l("Жест", "Gesture"), self.gestureTitle(gesture), { [weak self] in
+                        guard let self, !self.running else { return }
+                        let gestures = ["tap", "long", "double"]
+                        self.choices(self.l("Жест", "Gesture"), labels: gestures.map(self.gestureTitle)) { [weak self] index in
+                            self?.values["gesture"] = .text(gestures[index]); self?.reloadEntries()
+                        }
+                    })
+                ], at: 1)
+            }
+        }
         if self.running { result.append([.info(self.l("Выполняется…", "Running…"))]) }
-        if let record = self.record { result += eaHistoryRows(record, context: self.context) }
+        if let record = self.record {
+            let trace = eaHistoryRows(record, context: self.context, showInputs: self.showsTrace)
+            result.insert(contentsOf: trace + [[.action(self.showsTrace ? self.l("Скрыть входные данные", "Hide Inputs") : self.l("Показать входные данные", "Show Inputs"), "", { [weak self] in self?.showsTrace.toggle(); self?.reloadEntries() })]], at: 0)
+        }
         return result
     }
     private func begin() {
@@ -74,47 +143,87 @@ private final class EliteAutomationRunController: EliteListController {
             }
             let service = self.context.engine.automations
             if self.dryRun {
-                self.cancellation = service.runtime?.preview(automation: self.session.document, event: service.event(kind: "manual", values: self.values), completion: completion)
+                self.cancellation = service.runtime?.preview(automation: self.session.document, event: service.event(kind: self.eventKind, values: self.values), completion: completion)
             } else {
                 self.cancellation = service.run(automationId: self.session.document.id, dryRun: false, values: self.values, completion: completion)
             }
-            if self.cancellation == nil { self.running = false; self.reloadEntries() }
+            if self.cancellation == nil {
+                self.running = false
+                self.reloadEntries()
+                eliteAlert(self, context: self.context, title: self.l("Не удалось начать запуск", "Could Not Start"), text: service.storageError ?? self.l("Движок автоматизаций недоступен для этого аккаунта.", "Automations are unavailable for this account."))
+            }
         }
         if self.dryRun || missing.isEmpty { start() }
         else { eliteActions(self, context: self.context, title: self.l("Разрешить выполнение?\n", "Allow execution?\n") + missing.sorted().map { eaPermissionTitle($0, context: self.context) }.joined(separator: "\n"), actions: [(self.l("Разрешить и запустить", "Allow and Run"), false, { [weak self] in self?.session.change { $0.permissions.formUnion(missing) }; start() })]) }
     }
 }
 
-func eaHistoryRows(_ record: EARunRecord, context: AccountContext) -> [[EliteRow]] {
-    var result: [[EliteRow]] = [[.header(record.status.rawValue.capitalized), .info(DateFormatter.localizedString(from: record.startedAt, dateStyle: .short, timeStyle: .medium)), .info(eaValueTitle(record.result))]]
+func eaHistoryRows(_ record: EARunRecord, context: AccountContext, showInputs: Bool = true) -> [[EliteRow]] {
+    var result: [[EliteRow]] = [[.header(eaStatusTitle(record.status, context: context)), .info(DateFormatter.localizedString(from: record.startedAt, dateStyle: .short, timeStyle: .medium))]]
+    if record.result != .null { result[0].append(.info(eaValueTitle(record.result))) }
     if let error = record.error { result.append([.info(error)]) }
-    result.append([.header(eliteText(context, "Входные данные", "Input")), .info(eaValueTitle(.object(record.event.values)))])
+    if showInputs && !record.event.values.isEmpty { result.append([.header(eliteText(context, "Входные данные", "Input")), .info(eaValueTitle(.object(record.event.values)))]) }
     for (index, step) in record.steps.enumerated() {
-        let title = context.engine.automations.registry.descriptor(id: step.action)?.title ?? step.action
-        result.append([.header("\(index + 1). " + title), .info(eaValueTitle(.object(step.input))), .info(step.error ?? eaValueTitle(step.result))])
+        let title = context.engine.automations.registry.descriptor(id: step.action).map { eaEditorComponentTitle($0, context: context) } ?? step.action
+        var rows: [EliteRow] = [.header("\(index + 1). " + title)]
+        if showInputs && !step.input.isEmpty { rows.append(.info(eaValueTitle(.object(step.input)))) }
+        if let error = step.error { rows.append(.info(error)) }
+        else if step.result != .null { rows.append(.info(eaValueTitle(step.result))) }
+        result.append(rows)
     }
     return result
 }
 
 final class EliteAutomationHistoryController: EliteListController {
     private let store: EAStore
+    private let automationId: String?
     private let record: EARunRecord?
-    init(context: AccountContext, store: EAStore, record: EARunRecord? = nil) { self.store = store; self.record = record; super.init(context: context, title: eliteText(context, "История выполнения", "Execution History")) }
+
+    init(context: AccountContext, store: EAStore, automationId: String? = nil, record: EARunRecord? = nil) {
+        self.store = store
+        self.automationId = automationId
+        self.record = record
+        super.init(context: context, title: record == nil ? eliteText(context, "История выполнения", "Run History") : eliteText(context, "Результат запуска", "Run Result"))
+    }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     override func sections() -> [[EliteRow]] {
         if let record { return eaHistoryRows(record, context: self.context) }
         let state = self.store.snapshot()
-        return [state.history.reversed().map { record in
+        let records = state.runHistory(for: self.automationId)
+        guard !records.isEmpty else { return [[.info(self.l("Запусков пока нет.", "No runs yet."))]] }
+        var sections: [[EliteRow]] = [records.map { record in
+            let status = eaStatusTitle(record.status, context: self.context)
             let title = state.automations.first { $0.id == record.automationId }?.name ?? self.l("Удалённая автоматизация", "Deleted Automation")
-            return .action(title + (record.dryRun ? self.l(" · Тест", " · Test") : ""), record.status.rawValue.capitalized + " · " + DateFormatter.localizedString(from: record.startedAt, dateStyle: .short, timeStyle: .short), { [weak self] in guard let self else { return }; self.push(EliteAutomationHistoryController(context: self.context, store: self.store, record: record)) })
-        }, [.action(self.l("Очистить историю", "Clear History"), "", { [weak self] in
-            guard let self else { return }
-            eliteActions(self, context: self.context, title: self.l("Удалить локальную историю выполнения?", "Delete local execution history?"), actions: [(self.l("Очистить", "Clear"), true, { [weak self] in
+            let time = DateFormatter.localizedString(from: record.startedAt, dateStyle: .short, timeStyle: .short)
+            return .action(self.automationId == nil ? title : status, self.automationId == nil ? status + " · " + time : time, { [weak self] in
                 guard let self else { return }
-                do { try self.store.update { $0.history = [] }; self.reloadEntries() }
-                catch { eliteAlert(self, context: self.context, title: self.l("Не удалось очистить", "Could not clear"), text: error.localizedDescription) }
+                self.push(EliteAutomationHistoryController(context: self.context, store: self.store, record: record))
+            })
+        }]
+        let finished = Set(records.filter { $0.status != .running }.map(\.id))
+        if !finished.isEmpty {
+            sections.append([.action(self.l("Очистить историю", "Clear History"), "", { [weak self] in
+                guard let self else { return }
+                let question = self.automationId == nil ? self.l("Удалить историю завершённых запусков всех автоматизаций?", "Clear completed runs for all automations?") : self.l("Удалить историю завершённых запусков этой автоматизации?", "Clear completed runs for this automation?")
+                eliteActions(self, context: self.context, title: question, actions: [(self.l("Очистить", "Clear"), true, { [weak self] in
+                    guard let self else { return }
+                    do { try self.store.update { $0.clearCompletedRuns(finished, for: self.automationId) }; self.reloadEntries() }
+                    catch { eliteAlert(self, context: self.context, title: self.l("Не удалось очистить", "Could not clear"), text: error.localizedDescription) }
+                })])
             })])
-        })]]
+        }
+        return sections
+    }
+}
+
+private func eaStatusTitle(_ status: EARunStatus, context: AccountContext) -> String {
+    switch status {
+    case .running: return eliteText(context, "Выполняется", "Running")
+    case .succeeded: return eliteText(context, "Выполнено", "Completed")
+    case .failed: return eliteText(context, "Ошибка", "Failed")
+    case .cancelled: return eliteText(context, "Отменено", "Cancelled")
+    case .skipped: return eliteText(context, "Пропущено", "Skipped")
     }
 }
 

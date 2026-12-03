@@ -12,14 +12,44 @@ enum EliteRow {
     case action(String, String, (() -> Void)?)
     case check(String, Bool, () -> Void)
     case input(String, String, (String) -> Void)
+    case namedInput(String, String, String, (String) -> Void)
     case info(String)
-    case preview(String, UIImage)
+    case preview(String, UIImage?)
     case custom((ItemListPresentationData) -> ListViewItem)
+
+    func item(presentationData: ItemListPresentationData, section: ItemListSectionId) -> ListViewItem {
+        switch self {
+        case let .header(title):
+            return ItemListSectionHeaderItem(presentationData: presentationData, text: title, sectionId: section)
+        case let .toggle(title, value, updated):
+            return ItemListSwitchItem(presentationData: presentationData, title: title, value: value, maximumNumberOfLines: 3, sectionId: section, style: .blocks, updated: updated)
+        case let .action(title, detail, action):
+            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: detail, labelStyle: .multilineDetailText, sectionId: section, style: .blocks, disclosureStyle: action == nil ? .none : .arrow, action: action)
+        case let .check(title, value, action):
+            return ItemListCheckboxItem(presentationData: presentationData, title: title, style: .right, checked: value, zeroSeparatorInsets: false, sectionId: section, action: action)
+        case let .input(placeholder, value, updated):
+            return inputItem(title: "", placeholder: placeholder, value: value, updated: updated, data: presentationData, section: section)
+        case let .namedInput(title, placeholder, value, updated):
+            return inputItem(title: title, placeholder: placeholder, value: value, updated: updated, data: presentationData, section: section)
+        case let .info(text):
+            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: section)
+        case let .preview(title, image):
+            return EliteAvatarPreviewItem(data: presentationData, title: title, image: image, sectionId: section)
+        case let .custom(makeItem):
+            return makeItem(presentationData)
+        }
+    }
+    private func inputItem(title: String, placeholder: String, value: String, updated: @escaping (String) -> Void, data: ItemListPresentationData, section: ItemListSectionId) -> ListViewItem {
+        return ItemListSingleLineInputItem(presentationData: data, title: NSAttributedString(string: title), text: value, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), returnKeyType: .done, clearType: .always, sectionId: section, textUpdated: updated, action: {
+            _ = UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        })
+    }
+
 }
 
 private struct EliteListEntryId: Hashable {
     let position: Int
-    let itemType: String
+    let itemType: ObjectIdentifier
 }
 
 private struct EliteListEntry: ItemListNodeEntry {
@@ -27,33 +57,20 @@ private struct EliteListEntry: ItemListNodeEntry {
     let stableId: EliteListEntryId
     let revision: Int
     let row: EliteRow
+    let presentation: ItemListPresentationData
+    let preparedItem: ListViewItem
 
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.stableId.position < rhs.stableId.position }
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.stableId == rhs.stableId && lhs.revision == rhs.revision }
 
     func item(presentationData: ItemListPresentationData, arguments: Any) -> ListViewItem {
-        switch self.row {
-        case let .header(title):
-            return ItemListSectionHeaderItem(presentationData: presentationData, text: title, sectionId: self.section)
-        case let .toggle(title, value, updated):
-            return ItemListSwitchItem(presentationData: presentationData, title: title, value: value, maximumNumberOfLines: 3, sectionId: self.section, style: .blocks, updated: updated)
-        case let .action(title, detail, action):
-            return ItemListDisclosureItem(presentationData: presentationData, title: title, label: detail, labelStyle: .multilineDetailText, sectionId: self.section, style: .blocks, disclosureStyle: action == nil ? .none : .arrow, action: action)
-        case let .check(title, value, action):
-            return ItemListCheckboxItem(presentationData: presentationData, title: title, style: .right, checked: value, zeroSeparatorInsets: false, sectionId: self.section, action: action)
-        case let .input(placeholder, value, updated):
-            return ItemListSingleLineInputItem(presentationData: presentationData, title: NSAttributedString(string: ""), text: value, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), clearType: .always, sectionId: self.section, textUpdated: updated, action: {})
-        case let .info(text):
-            return ItemListTextItem(presentationData: presentationData, text: .plain(text), sectionId: self.section)
-        case let .preview(title, image):
-            return ItemListDisclosureItem(presentationData: presentationData, icon: image, title: title, label: "", sectionId: self.section, style: .blocks, disclosureStyle: .none, action: nil)
-        case let .custom(makeItem):
-            return makeItem(presentationData)
-        }
+        if self.presentation == presentationData { return self.preparedItem }
+        return self.row.item(presentationData: presentationData, section: self.section)
     }
 }
 
 private struct EliteListSnapshot {
+    var focusTag: ItemListItemTag? = nil
     let entries: [EliteListEntry]
     let button: ItemListNavigationButton?
     let secondaryButton: ItemListNavigationButton?
@@ -79,7 +96,7 @@ class EliteListController: ItemListController {
         |> map { data, snapshot -> (ItemListControllerState, (ItemListNodeState, Any)) in
             let data = ItemListPresentationData(data)
             return (ItemListControllerState(presentationData: data, title: .text(snapshot.title), leftNavigationButton: nil, rightNavigationButton: snapshot.button, secondaryRightNavigationButton: snapshot.secondaryButton, backNavigationButton: nil),
-                (ItemListNodeState(presentationData: data, entries: snapshot.entries, style: .blocks, animateChanges: false), () as Any))
+                (ItemListNodeState(presentationData: data, entries: snapshot.entries, style: .blocks, focusItemTag: snapshot.focusTag, animateChanges: false), () as Any))
         }
         super.init(presentationData: ItemListPresentationData(initial), updatedPresentationData: presentation |> map { ItemListPresentationData($0) }, state: state, tabBarItem: nil)
         self.setReorderEntry { [weak self] (from: Int, to: Int, _: [EliteListEntry]) -> Signal<Bool, NoError> in
@@ -96,6 +113,7 @@ class EliteListController: ItemListController {
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit { self.themeDisposable?.dispose() }
     override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); self.reloadEntries() }
+    var initialFocusTag: ItemListItemTag? { nil }
     func sections() -> [[EliteRow]] { [] }
     func navigationAction() -> ItemListNavigationButton? { nil }
     func secondaryNavigationAction() -> ItemListNavigationButton? { nil }
@@ -120,12 +138,13 @@ class EliteListController: ItemListController {
                 // A catalog row can become a card or an input after a choice. ListView's
                 // updateNode implementations require the original concrete node type.
                 // Preserve position for ordering, but replace the item when its type changes.
-                let provisional = EliteListEntry(section: Int32(section), stableId: EliteListEntryId(position: entries.count, itemType: ""), revision: self.revision, row: resolved)
-                let itemType = String(reflecting: type(of: provisional.item(presentationData: presentation, arguments: ())))
-                entries.append(EliteListEntry(section: Int32(section), stableId: EliteListEntryId(position: entries.count, itemType: itemType), revision: self.revision, row: resolved))
+                let sectionId = ItemListSectionId(section)
+                let item = resolved.item(presentationData: presentation, section: sectionId)
+                let stableId = EliteListEntryId(position: entries.count, itemType: ObjectIdentifier(type(of: item)))
+                entries.append(EliteListEntry(section: sectionId, stableId: stableId, revision: self.revision, row: resolved, presentation: presentation, preparedItem: item))
             }
         }
-        self.snapshot.set(.single(EliteListSnapshot(entries: entries, button: self.navigationAction(), secondaryButton: self.secondaryNavigationAction(), title: self.listTitle())))
+        self.snapshot.set(.single(EliteListSnapshot(focusTag: self.initialFocusTag, entries: entries, button: self.navigationAction(), secondaryButton: self.secondaryNavigationAction(), title: self.listTitle())))
     }
     func l(_ ru: String, _ en: String) -> String { eliteText(self.context, ru, en) }
     func choices(_ title: String, labels: [String], selected: @escaping (Int) -> Void) {

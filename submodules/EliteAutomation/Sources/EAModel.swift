@@ -120,6 +120,16 @@ public struct EASchedule: Codable, Equatable {
     public init(id: String = UUID().uuidString, automationId: String, nextDate: Date, interval: Double? = nil, maximumLateness: Double = 60) { self.id = id; self.automationId = automationId; self.nextDate = nextDate; self.interval = interval; self.maximumLateness = maximumLateness }
 }
 public struct EAState: Codable, Equatable {
+    public func runHistory(for automationId: String?) -> [EARunRecord] {
+        history.reversed().filter { automationId == nil || $0.automationId == automationId }
+    }
+
+    public mutating func clearCompletedRuns(_ selected: Set<String>, for automationId: String?) {
+        history.removeAll { record in
+            selected.contains(record.id) && record.status != .running && (automationId == nil || record.automationId == automationId)
+        }
+    }
+
     public var version = 1
     public var automations: [EAAutomation] = []
     public var variables: [String: EAValue] = [:]
