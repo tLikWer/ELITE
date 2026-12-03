@@ -434,7 +434,7 @@ extension EliteLocalAvatarPhotoPicker: PHPickerViewControllerDelegate {
             picker.dismiss(animated: true) { self.completion(nil) }
             return
         }
-        picker.dismiss(animated: true) {
+        picker.dismiss(animated: true) { [weak self] in
             provider.loadFileRepresentation(forTypeIdentifier: "public.image") { [weak self] url, _ in
                 let bitmap = url.flatMap { CGImageSourceCreateWithURL($0 as CFURL, nil) }.flatMap {
                     CGImageSourceCreateThumbnailAtIndex($0, 0, [
@@ -444,7 +444,7 @@ extension EliteLocalAvatarPhotoPicker: PHPickerViewControllerDelegate {
                         kCGImageSourceThumbnailMaxPixelSize: 2048
                     ] as CFDictionary)
                 }
-                DispatchQueue.main.async {
+                DispatchQueue.main.async { [weak self] in
                     guard let self, let presenter = self.presenter, presenter.viewIfLoaded?.window != nil,
                           (presenter.navigationController as? NavigationController)?.topViewController === presenter else { return }
                     guard let bitmap else {
