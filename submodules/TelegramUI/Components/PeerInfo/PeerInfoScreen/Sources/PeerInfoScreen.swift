@@ -6826,14 +6826,14 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
             |> distinctUntilChanged
             
             let accountTabBarAvatar: Signal<(UIImage, UIImage)?, NoError> = combineLatest(self.accountsAndPeers.get(), context.sharedContext.presentationData)
-            |> map { primaryAndOther, presentationData -> (Account, EnginePeer, PresentationTheme)? in
+            |> map { primaryAndOther, presentationData -> (Account, EnginePeer, PresentationTheme, Bool)? in
                 if let primary = primaryAndOther.0, !primaryAndOther.1.isEmpty {
-                    return (primary.0.account, primary.1, presentationData.theme)
+                    return (primary.0.account, primary.1, presentationData.theme, presentationData.reduceMotion)
                 } else {
                     return nil
                 }
             }
-            |> distinctUntilChanged(isEqual: { $0?.0 === $1?.0 && $0?.1 == $1?.1 && $0?.2 === $1?.2 })
+            |> distinctUntilChanged(isEqual: { $0?.0 === $1?.0 && $0?.1 == $1?.1 && $0?.2 === $1?.2 && $0?.3 == $1?.3 })
             |> mapToSignal { primary -> Signal<(UIImage, UIImage)?, NoError> in
                 if let primary = primary {
                     let size = CGSize(width: 31.0, height: 31.0)
@@ -6851,8 +6851,12 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                     }
                     return appearance
                     |> distinctUntilChanged(isEqual: { $0.0 == $1.0 && $0.1 == $1.1 && $0.2 == $1.2 })
-                    |> mapToSignal { _ in
+                    |> mapToSignal { appearance in
                         let diameter = size.width - inset * 2
+                        let avatarSize = CGSize(width: diameter, height: diameter)
+                        let live = primary.3 ? nil : appearance.2.flatMap {
+                            eliteTabAvatarArtwork(account: primary.0, peer: primary.1, size: avatarSize, gradient: $0)
+                        }
                         return peerAvatarCompleteImage(account: primary.0, peer: primary.1, size: CGSize(width: diameter, height: diameter))
                         |> map { avatar -> (UIImage, UIImage)? in
                             guard let avatar, let image = generateImage(size, rotatedContext: { size, cg in
@@ -6861,6 +6865,9 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                                 avatar.draw(in: CGRect(x: inset, y: inset, width: diameter, height: diameter))
                                 UIGraphicsPopContext()
                             })?.withRenderingMode(.alwaysOriginal) else { return nil }
+                            if let live {
+                                TabBarLiveIcon.attach(to: image, rect: CGRect(x: inset, y: inset, width: diameter, height: diameter), makeView: live)
+                            }
                             return (image, image)
                         }
                     }

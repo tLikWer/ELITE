@@ -24,14 +24,14 @@ It does not contain a template gallery or a route through a button library. Butt
 are managed with their buttons; independently triggered workflows remain in Automations even when
 also linked to a button. Existing definitions and identifiers are preserved.
 
-Creating an automation opens its editor with the event catalog visible. Choosing an event replaces
-the catalog with a When card, followed by conditions and actions on the same screen. The catalog is
-generated from registered capabilities and uses searchable localized categories and event descriptions.
-Creating a button opens its name, appearance and the same block editor directly. Long-press and
-double-tap workflows are optional gesture choices in that editor. Supporting tools, execution history
-and import/export live in the More menu. Both editors retain typed Magic Variables, undo/redo,
-drafts, permission review and previews. Contacts/strangers/bots and selected or excluded peers use
-real event fields and Telegram's selector. There is no raw-ID or JSON editor.
+Tap Create or +, then choose an event. Its card opens on the canvas and the draft appears in the library.
+The event card holds its filters. Tap the sender to select a person in Telegram. On a Send Message
+card, tap the message to type, choose a variable from its source, or ask for text at run time.
+The incoming-message card offers Reply, which places the cursor in a reply to that message. Tap a time token
+to change its offset or preview its format. Tap the recipient on Send Message to change the destination.
+The bottom panel offers action search, undo, redo,
+execution settings, export and a preview that runs with sample inputs. Tap the workflow title for its name, appearance and history.
+Private button gestures use the same block editor, expressions, drafts, permission review and previews.
 
 Avatars is the single settings entry for both the default avatar style and individual people.
 Adding a person opens their name, photo and gradient settings directly. The previous standalone

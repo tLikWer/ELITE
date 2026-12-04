@@ -49,8 +49,9 @@ final class EliteDeviceIdentityCoordinator {
                 if value.values.isEmpty {
                     // The escape hatch must work offline, without waiting for Telegram.
                     self.write(value)
-                    self.apply(value, {
-                        subscriber.putNext(.saved)
+                    let saved = self.read()
+                    self.apply(saved, {
+                        subscriber.putNext(saved == value ? .saved : .restored)
                         subscriber.putCompletion()
                     })
                     return
@@ -81,8 +82,9 @@ final class EliteDeviceIdentityCoordinator {
         self.request.set(nil)
         if accepted { self.write(trial.value) }
         // On failure/cancel use the latest committed value, including extension changes.
-        self.apply(self.read(), {
-            trial.subscriber.putNext(accepted ? .saved : .restored)
+        let saved = self.read()
+        self.apply(saved, {
+            trial.subscriber.putNext(accepted && saved == trial.value ? .saved : .restored)
             trial.subscriber.putCompletion()
         })
     }

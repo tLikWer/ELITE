@@ -221,7 +221,8 @@ public final class EARuntime {
         self.queue.async { [self, run] in
             guard !run.finished else { return }
             do {
-                try self.check(run); run.steps += 1; self.refresh(run)
+                try self.check(run); run.steps += 1
+                if !run.context.dryRun { self.refresh(run) }
                 let block = blocks[index]
                 let parameters = try block.parameters.mapValues { try self.evaluator.evaluate($0, context: run.context) }
                 let next: (Error?) -> Void = { [weak self, weak run] error in guard let self, let run, !run.finished else { return }; if let error { completion(error) } else { self.execute(blocks, index: index + 1, run: run, stack: stack, completion: completion) } }
@@ -242,7 +243,7 @@ public final class EARuntime {
                 case .call:
                     guard let id = parameters["automationId"]?.string, let target = self.store.snapshot().automations.first(where: { $0.id == id }) else { throw EAError.invalid("Choose an automation to run") }
                     guard !stack.contains(id), stack.count < self.limits.recursion else { throw EAError.limit("Automation calls form a cycle or exceed the nesting budget") }
-                    guard self.registry.permissions(for: target).isSubset(of: run.automation.permissions) else { throw EAError.permission("Calling this automation requires additional permissions") }
+                    guard run.context.dryRun || self.registry.permissions(for: target).isSubset(of: run.automation.permissions) else { throw EAError.permission("Calling this automation requires additional permissions") }
                     let causation = run.context.event.causation
                     run.context.event.causation.append(id)
                     self.execute(target.blocks, index: 0, run: run, stack: stack + [id]) { error in
@@ -255,7 +256,7 @@ public final class EARuntime {
                     let previous = run.context.variables[name]
                     run.context.variables[name] = value
                     if scope != "run" { try self.mutate(run) { state in if scope == "chat" { guard let chat = (run.context.event.values["chat.id"] ?? run.context.event.values["chat"])?.string else { throw EAError.invalid("This event has no chat") }; state.chatVariables[chat, default: [:]][name] = value; run.context.variables["chat.\(name)"] = value } else if scope == "account" { state.variables[name] = value } else { throw EAError.invalid("Unknown variable scope") } } }
-                    run.record.steps.append(.init(blockId: block.id, action: "variable.set", input: parameters, result: value))
+                    self.record(block: block, parameters: parameters, value: value, run: run, action: "variable.set")
                     if !run.context.dryRun && scope != "run" && previous != value { self.dispatch(event: EAEvent(kind: "variable.changed", accountId: self.store.accountId, values: ["variable.name": .text(name), "variable.value": value], causation: run.context.event.causation)) }
                     next(nil)
                 case .wait:
@@ -271,8 +272,14 @@ public final class EARuntime {
     }
     private func repeatBlocks(_ blocks: [EABlock], items: [EAValue], index: Int, itemName: String, run: EARun, stack: [String], completion: @escaping (Error?) -> Void) {
         guard !run.finished else { return }; guard index < items.count else { completion(nil); return }
+        let keys: Set<String> = ["loop.index", "loop.item", itemName]
+        let previous = keys.map { ($0, run.context.variables[$0]) }
         run.context.variables["loop.index"] = .number(Double(index + 1)); run.context.variables["loop.item"] = items[index]; run.context.variables[itemName] = items[index]
-        self.execute(blocks, index: 0, run: run, stack: stack) { [weak self, weak run] error in guard let self, let run else { return }; if let error { completion(error) } else { self.repeatBlocks(blocks, items: items, index: index + 1, itemName: itemName, run: run, stack: stack, completion: completion) } }
+        self.execute(blocks, index: 0, run: run, stack: stack) { [weak self, weak run] error in guard let self, let run else { return }
+            for (key, value) in previous { run.context.variables[key] = value }
+            if let error { completion(error) }
+            else { self.repeatBlocks(blocks, items: items, index: index + 1, itemName: itemName, run: run, stack: stack, completion: completion) }
+        }
     }
     private func mutate(_ run: EARun, _ mutation: (inout EAState) throws -> Void) throws { if run.context.dryRun { try mutation(&run.state) } else { try self.store.update(mutation); run.state = self.store.snapshot() } }
     private func action(_ block: EABlock, parameters: [String: EAValue], run: EARun, completion: @escaping (Error?) -> Void) throws {
@@ -280,12 +287,23 @@ public final class EARuntime {
         var parameters = parameters
         for parameter in descriptor.parameters {
             if parameters[parameter.id] == nil, parameter.defaultValue != .null { parameters[parameter.id] = parameter.defaultValue }
-            if let value = parameters[parameter.id], value != .null { guard parameter.types.contains(.any) || parameter.types.contains(value.type) else { throw EAError.invalid("\(parameter.title) has an incompatible value") } } else if parameter.required { throw EAError.invalid("Choose \(parameter.title)") }
+            if let issue = self.registry.parameterIssue(for: descriptor.id, parameter: parameter, value: parameters[parameter.id] ?? .null) {
+                throw EAError.invalid(issue)
+            }
         }
         guard run.context.dryRun || descriptor.permissions.isSubset(of: run.automation.permissions) else { throw EAError.permission("Approve permissions for \(descriptor.title)") }
         guard run.context.dryRun || descriptor.availability.contains(self.availability) || (self.availability == .foreground && descriptor.availability.contains(.userInteraction)) else { throw EAError.unavailable("\(descriptor.title) requires opening the app") }
         if let value = try self.internalAction(block.component, parameters: parameters, run: run) { self.record(block: block, parameters: parameters, value: value, run: run); completion(nil); return }
-        if run.context.dryRun { let result = parameters["previewResult"] ?? .null; self.record(block: block, parameters: parameters, value: result, run: run); completion(nil); return }
+        if run.context.dryRun {
+            let result = try self.registry.preview(block.component, parameters: parameters, context: &run.context) ?? parameters["previewResult"]
+            self.record(block: block, parameters: parameters, value: result ?? .null, run: run)
+            if result == nil {
+                run.context.unavailablePreviewResults[block.id] = descriptor.title
+                run.context.unavailablePreviewResults["last"] = descriptor.title
+            }
+            completion(nil)
+            return
+        }
         guard let host = self.host else { throw EAError.unavailable("The account is no longer available") }
         let network = descriptor.permissions.contains("telegram.write") || descriptor.permissions.contains(where: { $0.hasPrefix("network.") })
         let key = "\(run.record.event.id):\(run.automation.id):\(block.id):\(run.steps)"
@@ -322,7 +340,14 @@ public final class EARuntime {
             }
         }
     }
-    private func record(block: EABlock, parameters: [String: EAValue], value: EAValue, run: EARun) { run.context.results[block.id] = value; run.context.results["last"] = value; run.record.result = value; run.record.steps.append(.init(blockId: block.id, action: block.component, input: parameters, result: value)) }
+    private func record(block: EABlock, parameters: [String: EAValue], value: EAValue, run: EARun, action: String? = nil) {
+        run.context.unavailablePreviewResults.removeValue(forKey: block.id)
+        run.context.unavailablePreviewResults.removeValue(forKey: "last")
+        run.context.results[block.id] = value
+        run.context.results["last"] = value
+        run.record.result = value
+        run.record.steps.append(.init(blockId: block.id, action: action ?? block.component, input: parameters, result: value))
+    }
     private func internalAction(_ id: String, parameters: [String: EAValue], run: EARun) throws -> EAValue? {
         if id == "automation.setEnabled" {
             guard let automationId = parameters["automationId"]?.string, let enabled = parameters["enabled"]?.bool else { throw EAError.invalid("Choose an automation and state") }

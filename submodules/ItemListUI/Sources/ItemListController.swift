@@ -280,6 +280,8 @@ open class ItemListController: ViewController, KeyShortcutResponder, Presentable
         }
     }
     
+    open func textTitleView(for title: String) -> UIView? { return nil }
+
     public var willDisappear: ((Bool) -> Void)?
     public var didDisappear: ((Bool) -> Void)?
     public var afterTransactionCompleted: (() -> Void)? {
@@ -363,7 +365,7 @@ open class ItemListController: ViewController, KeyShortcutResponder, Presentable
                         switch controllerState.title {
                             case let .text(text):
                                 strongSelf.title = text
-                                strongSelf.navigationItem.titleView = nil
+                                strongSelf.navigationItem.titleView = strongSelf.textTitleView(for: text)
                                 strongSelf.segmentedTitleView = nil
                                 if previousHadContentNode {
                                     strongSelf.navigationBar?.setContentNode(nil, animated: false)

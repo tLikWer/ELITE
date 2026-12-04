@@ -359,10 +359,9 @@ public final class EliteAutomationService {
             guard let self = self, self.foreground else { return }
             for reaction in reactions {
                 guard self.canCaptureMessage(reaction.message) else { continue }
-                var event = self.event(kind: "reaction.received", values: self.messageValues(reaction.message))
+                var event = self.event(kind: "reaction.received", values: self.messageValues(reaction.message, sender: reaction.reactionAuthor))
                 event.id = "reaction:\(reaction.message.id):\(reaction.reactionAuthor.id):\(reaction.timestamp)"
                 event.date = Date(timeIntervalSince1970: Double(reaction.timestamp))
-                event.values["sender"] = .reference(type: .user, id: String(reaction.reactionAuthor.id.toInt64()))
                 self.runtime?.dispatch(event: event)
             }
         }))
@@ -447,7 +446,7 @@ public final class EliteAutomationService {
         return eliteOrdinaryLocalMessage(message)
     }
 
-    func messageValues(_ message: Message) -> [String: EAValue] {
+    func messageValues(_ message: Message, sender: Peer? = nil) -> [String: EAValue] {
         var values = self.messageIdValues(message.id)
         if let peer = message.peers[message.id.peerId] { values.merge(self.peerValues(EnginePeer(peer)), uniquingKeysWith: { _, rhs in rhs }) }
         values["text"] = .text(message.text)
@@ -475,7 +474,7 @@ public final class EliteAutomationService {
         values.merge(self.automationMediaValues(message), uniquingKeysWith: { _, rhs in rhs })
         values["isReply"] = .bool(message.attributes.contains { $0 is ReplyMessageAttribute })
         values["hasMention"] = .bool(message.attributes.contains { $0 is ConsumablePersonalMentionMessageAttribute })
-        if let author = message.author {
+        if let author = sender ?? message.author {
             values["sender"] = .reference(type: .user, id: String(author.id.toInt64()))
             if let user = author as? TelegramUser {
                 values["senderFirstName"] = .text(user.firstName ?? "")
@@ -722,9 +721,8 @@ public final class EliteAutomationService {
     }
 
     func resolveMessage(_ value: EAValue?) throws -> MessageId {
-        guard case let .reference(type, id) = value, type == .message else { throw EliteAutomationAdapterError("Choose a Message variable") }
-        let parts = id.split(separator: ":")
-        guard parts.count == 3, let peer = Int64(parts[0]), let namespace = Int32(parts[1]), let number = Int32(parts[2]) else { throw EliteAutomationAdapterError("Invalid message reference") }
-        return MessageId(peerId: PeerId(peer), namespace: namespace, id: number)
+        guard value?.type == .message else { throw EliteAutomationAdapterError("Choose a Message variable") }
+        guard let id = value?.messageCoordinates else { throw EliteAutomationAdapterError("Invalid message reference") }
+        return MessageId(peerId: PeerId(id.peerId), namespace: id.namespace, id: id.id)
     }
 }

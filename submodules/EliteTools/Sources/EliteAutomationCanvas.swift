@@ -19,39 +19,39 @@ struct EliteAutomationCanvasRow {
     var valueIcon: String? = nil
 }
 
-/// Telegram's ListView owns scrolling, selection and drag reordering, including accessibility.
+/// A branch uses the same cards, quick actions and message editor as the whole workflow.
 final class EliteAutomationCanvasController: EliteListController {
-    private let rows: () -> [EliteAutomationCanvasRow]
-    private let selected: (String, ViewController) -> Void
-    private let moved: (String, String) -> Void
-    private let add: (ViewController) -> Void
-    private let undo: () -> Void
-    private let redo: () -> Void
-    private let run: (ViewController) -> Void
-    private var entries: [EliteAutomationCanvasRow] = []
+    private let session: EliteAutomationEditorSession
+    private let workflow: EliteAutomationWorkflowEditor
 
-    init(context: AccountContext, title: String, rows: @escaping () -> [EliteAutomationCanvasRow], selected: @escaping (String, ViewController) -> Void, moved: @escaping (String, String) -> Void, add: @escaping (ViewController) -> Void, undo: @escaping () -> Void, redo: @escaping () -> Void, run: @escaping (ViewController) -> Void) {
-        self.rows = rows; self.selected = selected; self.moved = moved
-        self.add = add; self.undo = undo; self.redo = redo; self.run = run
-        super.init(context: context, title: title)
+    init(context: AccountContext, session: EliteAutomationEditorSession, parentId: String, otherwise: Bool = false) {
+        self.session = session
+        self.workflow = EliteAutomationWorkflowEditor(context: context, session: session, rootParent: parentId, rootOtherwise: otherwise)
+        super.init(context: context, title: eliteText(context, otherwise ? "Иначе" : "Действия", otherwise ? "Otherwise" : "Actions"))
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     override func sections() -> [[EliteRow]] {
-        self.entries = self.rows()
-        let blocks: [EliteRow] = self.entries.map { row in
-            .custom { [weak self] data in
-                EliteAutomationBlockItem(presentation: data, row: row, action: { [weak self] in guard let self else { return }; self.selected(row.id, self) })
-            }
-        }
-        return [blocks + [.action(self.l("Добавить действие", "Add Action"), "", { [weak self] in guard let self else { return }; self.add(self) })],
-            [.action(self.l("Отменить изменение", "Undo"), "", { [weak self] in self?.undo(); self?.reloadEntries() }),
-             .action(self.l("Повторить изменение", "Redo"), "", { [weak self] in self?.redo(); self?.reloadEntries() }),
-             .action(self.l("Тест без отправки", "Test without sending"), "", { [weak self] in guard let self else { return }; self.run(self) })]]
+        self.workflow.sections(presenter: self, includeTrigger: false, showsAddAction: false)
     }
+
+    override func editorFooter() -> ItemListControllerFooterItem? {
+        let theme = self.context.sharedContext.currentPresentationData.with { $0.theme }
+        return EliteWorkflowFooter(theme: theme, search: self.l("Поиск действий", "Search Actions"), tools: [
+            .init("arrow.uturn.backward", self.l("Отменить", "Undo"), enabled: self.session.canUndo) { [weak self] in self?.session.undo(); self?.reloadEntries() },
+            .init("arrow.uturn.forward", self.l("Повторить", "Redo"), enabled: self.session.canRedo) { [weak self] in self?.session.redo(); self?.reloadEntries() },
+            .init("play.fill", self.l("Проверить автоматизацию", "Test Workflow"), enabled: !self.session.document.blocks.isEmpty) { [weak self] in
+                guard let self else { return }
+                eaRun(self, session: self.session, dryRun: true)
+            }
+        ], openSearch: { [weak self] in
+            guard let self else { return }
+            self.workflow.searchActions(from: self)
+        })
+    }
+
     override func reorderEntries(from: Int, to: Int) -> Bool {
-        guard self.entries.indices.contains(from), self.entries.indices.contains(to), from != to else { return false }
-        self.moved(self.entries[from].id, self.entries[to].id)
-        return true
+        self.workflow.reorder(from: from, to: to, offset: 0)
     }
 }
 

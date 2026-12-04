@@ -1,3 +1,4 @@
+import EliteTools
 import Foundation
 import UIKit
 import Intents
@@ -69,9 +70,6 @@ final class UnauthorizedApplicationContext {
             let tab = EliteLoginTabController(login: self, navigation: navigation)
             self.tab = tab
             self.tabNavigation = navigation
-            self.rootController.minimizeRequested = { [weak tab] in
-                tab?.requestMinimize(topEdgeOffset: nil, initialVelocity: nil)
-            }
             if minimized {
                 tab.minimize(animated: false)
             } else {
@@ -81,7 +79,6 @@ final class UnauthorizedApplicationContext {
             self.tab?.detach()
             self.tab = nil
             self.tabNavigation = nil
-            self.rootController.minimizeRequested = nil
             self.standalone = true
             window.present(self.rootController, on: .root)
         }
@@ -91,6 +88,7 @@ final class UnauthorizedApplicationContext {
         guard !self.closingTab, let tab = self.tab, let navigation = self.tabNavigation else { return }
         if tab.isMinimized {
             if navigation.minimizedContainer?.controllers.contains(where: { $0 === tab }) == true {
+                tab.prepareForMaximize()
                 navigation.maximizeViewController(tab, animated: true)
             }
         } else if !navigation.viewControllers.contains(where: { $0 === tab }) {
@@ -110,7 +108,6 @@ final class UnauthorizedApplicationContext {
     }
 
     func dismissLogin() {
-        self.rootController.minimizeRequested = nil
         if self.standalone {
             self.rootController.view.endEditing(true)
             self.rootController.dismiss()
@@ -134,6 +131,11 @@ final class UnauthorizedApplicationContext {
             authorizationCompleted?()
         })
         (self.rootController as NavigationController).statusBarHost = sharedContext.mainWindow?.statusBarHost
+        self.rootController.editDeviceRequested = { [weak self] pendingAccount in
+            guard let self, !self.closingTab, !self.authorizationCompleted, self.account.id == pendingAccount.id else { return }
+            let editor = eliteDeviceIdentityController(sharedContext: self.sharedContext, account: pendingAccount)
+            self.rootController.pushViewController(editor)
+        }
         
         authorizationCompleted = { [weak self] in
             self?.authorizationCompleted = true

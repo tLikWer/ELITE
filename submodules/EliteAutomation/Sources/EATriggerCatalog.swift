@@ -9,6 +9,7 @@ public struct EATriggerCatalogEntry: Equatable {
     public let categoryId: String
     public let category: String
     public let icon: String
+    public let color: UInt32
     fileprivate let searchText: String
 }
 
@@ -28,16 +29,20 @@ public enum EATriggerCatalog {
         let keywords: String
     }
     private static let categoryOrder = ["messages", "chats", "profiles", "calls", "app", "elite", "buttons", "variables", "time"]
-    private static let categoryCopy: [String: (String, String, String)] = [
-        "messages": ("Сообщения", "Messages", "message.fill"),
-        "chats": ("Чаты", "Chats", "bubble.left.and.bubble.right.fill"),
-        "profiles": ("Мой профиль", "My Profile", "person.crop.circle"),
-        "calls": ("Звонки", "Calls", "phone.fill"),
-        "app": ("Приложение", "App", "app.fill"),
-        "elite": ("Функции Elite", "Elite Features", "sparkles"),
-        "buttons": ("Кнопки", "Buttons", "hand.tap.fill"),
-        "variables": ("Переменные", "Variables", "number.circle"),
-        "time": ("Время", "Time", "clock.fill")
+    private static let categoryCopy: [String: (ru: String, en: String, icon: String, color: UInt32)] = [
+        "messages": ("Сообщения", "Messages", "message.fill", 0x259b50),
+        "chats": ("Чаты", "Chats", "bubble.left.and.bubble.right.fill", 0x2481cc),
+        "profiles": ("Мой профиль", "My Profile", "person.crop.circle", 0x605bd5),
+        "calls": ("Звонки", "Calls", "phone.fill", 0x188d7a),
+        "app": ("Приложение", "App", "app.fill", 0x2481cc),
+        "elite": ("Функции Elite", "Elite Features", "sparkles", 0x8059c5),
+        "buttons": ("Кнопки", "Buttons", "hand.tap.fill", 0x9752ae),
+        "variables": ("Переменные", "Variables", "number.circle", 0x8059c5),
+        "time": ("Время", "Time", "clock.fill", 0xb96821)
+    ]
+    private static let eventIcons = [
+        "message.sent": "paperplane.fill", "message.edited": "pencil", "message.deleted": "trash.fill",
+        "message.read": "eye.fill", "profile.opened": "person.crop.circle", "manual": "play.fill"
     ]
     private static let copy: [String: Copy] = {
         var result: [String: Copy] = [:]
@@ -124,9 +129,9 @@ public enum EATriggerCatalog {
         let title = copy.map { russian ? $0.title.0 : $0.title.1 } ?? descriptor.title
         let summary = copy.map { russian ? $0.summary.0 : $0.summary.1 } ?? ""
         return EATriggerCatalogEntry(descriptor: descriptor, title: title, summary: summary,
-            categoryId: categoryId, category: category.map { russian ? $0.0 : $0.1 } ?? descriptor.category,
-            icon: category?.2 ?? "bolt.fill",
-            searchText: [title, summary, descriptor.title, descriptor.category, copy?.title.0 ?? "", copy?.title.1 ?? "", copy?.keywords ?? "", category?.0 ?? "", category?.1 ?? ""].joined(separator: " "))
+            categoryId: categoryId, category: category.map { russian ? $0.ru : $0.en } ?? descriptor.category,
+            icon: self.eventIcons[descriptor.id] ?? category?.icon ?? "bolt.fill", color: category?.color ?? 0x8059c5,
+            searchText: [title, summary, descriptor.title, descriptor.category, copy?.title.0 ?? "", copy?.title.1 ?? "", copy?.keywords ?? "", category?.ru ?? "", category?.en ?? ""].joined(separator: " "))
     }
 
     public static func entries(registry: EARegistry, languageCode: String = "en", query: String = "", categoryId: String? = nil) -> [EATriggerCatalogEntry] {
@@ -148,14 +153,21 @@ public enum EATriggerCatalog {
         var seen = Set<String>()
         return self.entries(registry: registry, languageCode: languageCode).compactMap { entry in
             guard seen.insert(entry.categoryId).inserted else { return nil }
-            return EATriggerCatalogCategory(id: entry.categoryId, title: entry.category, icon: entry.icon)
+            return EATriggerCatalogCategory(id: entry.categoryId, title: entry.category, icon: self.categoryCopy[entry.categoryId]?.icon ?? entry.icon)
         }
     }
 }
 
 public enum EAAutomationLibrary {
+    /// The first user choice is a recoverable draft. Only the editor's Save can publish it.
+    public static func createDraft(for event: EATriggerCatalogEntry, folder: String, in store: EAStore) throws -> EAAutomation {
+        let document = EAAutomation(name: event.title, trigger: event.id, enabled: true, icon: event.icon, color: String(format: "#%06X", event.color), folder: folder)
+        try store.update { $0.storeDraft(document, schedule: nil) }
+        return document
+    }
+
     public static func buttonAutomationIds(in state: EAState) -> Set<String> {
-        return Set(state.buttons.flatMap { [$0.automationId, $0.longPressAutomationId, $0.doublePressAutomationId].compactMap { $0 }.filter { !$0.isEmpty } })
+        return Set(state.buttons.flatMap(\.gestureAutomationIds))
     }
 
     /// An independently triggered workflow remains in the library even if a button also runs it.

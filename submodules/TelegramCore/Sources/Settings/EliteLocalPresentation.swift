@@ -17,6 +17,7 @@ public struct EliteLocalPresentationOverride: Codable, Equatable {
     public var firstName: String?
     public var lastName: String?
     public var initials: String?
+    public var avatarTextColor: UInt32?
     public var avatarStyle: EliteAvatarStyle?
     public var gradientAnimation: EliteAvatarGradientAnimation?
     /// Opaque local asset identity; never a URL, Telegram file id or external path.
@@ -50,7 +51,7 @@ public struct EliteLocalPresentationOverride: Codable, Equatable {
         if let local = self.avatarStyle {
             style = local
             guard style.enabled, !style.onlyMissingPhotos || !hasPhoto else { return nil }
-        } else if self.initials != nil || self.gradientAnimation != nil || self.avatarImageId != nil {
+        } else if self.initials != nil || self.avatarTextColor != nil || self.gradientAnimation != nil || self.avatarImageId != nil {
             style = fallback
             style.enabled = true
         } else {
@@ -58,6 +59,7 @@ public struct EliteLocalPresentationOverride: Codable, Equatable {
             style = fallback
         }
         if let initials = self.initials { style.text = "custom"; style.customText = initials }
+        if let color = self.avatarTextColor { style.foreground = color }
         if let gradient = self.gradientAnimation {
             let colors = gradient.resolvedColors
             style.background = colors[0]
@@ -106,6 +108,29 @@ public struct EliteAvatarGradientAnimation: Codable, Equatable {
     }
     public var resolvedDuration: Double { self.duration.isFinite ? min(120, max(1, self.duration)) : 8 }
     public var resolvedIntensity: Double { self.intensity.isFinite ? min(1, max(0, self.intensity)) : 0.65 }
+
+    /// Endpoints in unit coordinates. The first and last sample describe the same frame
+    /// at every avatar size. Colors keep their order as light moves across the avatar.
+    public func axis(at phase: Double) -> (start: SIMD2<Double>, end: SIMD2<Double>) {
+        let progress = phase.isFinite ? phase - floor(phase) : 0
+        let angle = progress * 2 * Double.pi * (self.clockwise ? 1 : -1)
+        let center = SIMD2<Double>(0.5, 0.5)
+        switch self.mode {
+        case .still, .pulse:
+            return (.zero, SIMD2(repeating: 1))
+        case .shift:
+            let travel = SIMD2(0.20 * cos(angle), 0.16 * sin(angle)) * self.resolvedIntensity
+            let tilt = 0.24 * sin(angle) * self.resolvedIntensity
+            let extent = SIMD2(0.42 + tilt, 0.52 - tilt)
+            return (center + travel - extent, center + travel + extent)
+        case .rotate, .rainbow:
+            let extent = SIMD2(cos(angle + .pi / 4), sin(angle + .pi / 4)) * 0.62
+            return (self.mode == .rainbow ? center : center - extent, center + extent)
+        case .aurora:
+            let origin = center + SIMD2(0.39 * cos(angle), 0.31 * sin(angle))
+            return (origin, origin + SIMD2(0.68, 0.84))
+        }
+    }
 
     public static func preset(_ name: String) -> EliteAvatarGradientAnimation {
         switch name {

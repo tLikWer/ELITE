@@ -15,8 +15,10 @@ def main():
     parser.add_argument("--swiftc", default=shutil.which("swiftc") or "swiftc")
     args = parser.parse_args()
     engine = ROOT / "submodules/EliteAutomation/Sources"
-    sources = [engine / name for name in ("EAModel.swift", "EARegistry.swift", "EAEvaluator.swift")]
+    sources = [engine / name for name in ("EAModel.swift", "EARegistry.swift", "EAEvaluator.swift", "EAStore.swift", "EAButtonPresentation.swift")]
     sources += [ROOT / "submodules/EliteTools/Sources/EliteAutomationEditorValues.swift",
+                ROOT / "submodules/EliteTools/Sources/EliteAutomationDraftSession.swift",
+                ROOT / "ci/tests/EliteAutomationDraftSessionTests.swift",
                 ROOT / "ci/tests/EliteAutomationEditorValuesTests.swift"]
     with tempfile.TemporaryDirectory(prefix="elite-editor-values-") as directory:
         executable = Path(directory) / ("EditorValuesTests.exe" if os.name == "nt" else "EditorValuesTests")

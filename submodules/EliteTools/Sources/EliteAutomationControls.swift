@@ -3,6 +3,7 @@ import UIKit
 import AsyncDisplayKit
 import Display
 import AccountContext
+import EliteAutomation
 import TelegramCore
 import TelegramPresentationData
 import SwiftSignalKit
@@ -10,8 +11,8 @@ import ItemListUI
 import WallpaperGalleryScreen
 
 /// Peer identities never need to be typed. This is Telegram's own chat/contact selector.
-func eliteAutomationSelectPeer(_ controller: ViewController, context: AccountContext, selected: @escaping (EnginePeer) -> Void) {
-    let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: [.excludeDisabled, .doNotSearchMessages], hasFilters: true, hasGlobalSearch: false))
+func eliteAutomationSelectPeer(_ controller: ViewController, context: AccountContext, filter: ChatListNodePeersFilter = [], selected: @escaping (EnginePeer) -> Void) {
+    let picker = context.sharedContext.makePeerSelectionController(PeerSelectionControllerParams(context: context, filter: filter.union([.excludeDisabled, .doNotSearchMessages]), hasFilters: true, hasGlobalSearch: false))
     picker.peerSelected = { [weak picker] peer, _ in
         picker?.dismiss()
         selected(peer)
@@ -29,11 +30,57 @@ func eliteAutomationSelectPeers(_ controller: ViewController, context: AccountCo
     controller.push(picker)
 }
 
+func eaSelectAudiencePeers(_ presenter: EliteListController, title: String, selectedIds: [String], animated: Bool = false, completion: @escaping ([EnginePeer]) -> Void) {
+    let context = presenter.context
+    let selected = Set(selectedIds.compactMap { Int64($0) }.map { EnginePeer.Id($0) })
+    let picker = context.sharedContext.makeContactMultiselectionController(ContactMultiselectionControllerParams(
+        context: context,
+        mode: .chatSelection(.init(
+            title: title,
+            searchPlaceholder: context.sharedContext.currentPresentationData.with { $0.strings.Common_Search },
+            selectedChats: selected,
+            additionalCategories: nil,
+            chatListFilters: nil,
+            includeSecretChats: true
+        )),
+        filters: []
+    ))
+    let _ = (picker.result
+    |> take(1)
+    |> mapToSignal { result -> Signal<[EnginePeer?], NoError> in
+        guard case let .result(peerIds, _) = result else { return .complete() }
+        let ids = peerIds.compactMap { item -> EnginePeer.Id? in
+            guard case let .peer(id) = item else { return nil }
+            return id
+        }.sorted()
+        guard !ids.isEmpty else { return .complete() }
+        return context.engine.data.get(EngineDataList(ids.map(TelegramEngine.EngineData.Item.Peer.Peer.init)))
+    }
+    |> deliverOnMainQueue).startStandalone(next: { [weak presenter, weak picker] values in
+        guard let presenter, let picker, let navigation = picker.navigationController as? NavigationController,
+              navigation.topViewController === picker else { return }
+        let peers = values.compactMap { $0 }
+        guard peers.count == values.count else {
+            navigation.filterController(picker, animated: false)
+            eliteAlert(presenter, context: context, title: title, text: eliteText(context, "Один из чатов больше недоступен. Выберите чаты ещё раз.", "A chat is no longer available. Please choose your chats again."))
+            return
+        }
+        navigation.filterController(picker, animated: animated)
+        completion(peers)
+    })
+    presenter.push(picker)
+}
+
 func eliteAutomationEditText(_ controller: ViewController, context: AccountContext, title: String, value: String, updated: @escaping (String) -> Void) {
     controller.push(EliteTextEditor(context: context, title: title, text: value, button: eliteText(context, "Готово", "Done"), submit: { value, editor in
         updated(value)
         (editor.navigationController as? NavigationController)?.filterController(editor, animated: true)
     }))
+}
+
+func eaEditorColor(_ expression: EAExpression?) -> UInt32 {
+    guard case let .literal(value)? = expression, let color = value.string else { return 0x2481cc }
+    return eaColor(color)
 }
 
 final class EliteAutomationColorController: ViewController {
@@ -59,15 +106,21 @@ final class EliteAutomationColorController: ViewController {
             state.colors = [HSBColor(rgb: color)]
             return state
         }
-        self.panel.colorsChanged = { [weak self] colors, _, ended in
+        self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: data.strings.Common_Done, style: .plain, target: self, action: #selector(self.applyColor))
+        self.panel.colorsChanged = { [weak self] colors, _, _ in
             guard let self, let value = colors.first else { return }
             self.color = value.rgb & 0xffffff
             self.preview.backgroundColor = UIColor(rgb: self.color)
-            if ended { self.updated(self.color) }
         }
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit { self.presentationDisposable?.dispose() }
+
+    @objc private func applyColor() {
+        self.view.endEditing(true)
+        self.updated(self.color)
+        (self.navigationController as? NavigationController)?.filterController(self, animated: true)
+    }
 
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()

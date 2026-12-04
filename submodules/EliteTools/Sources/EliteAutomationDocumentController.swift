@@ -10,6 +10,8 @@ import EliteAutomation
 
 /// Shared by ordinary automations and each private-button gesture.
 func eaSaveAutomation(_ presenter: EliteListController, session: EliteAutomationEditorSession, onSave: @escaping (inout EAState) throws -> Void = { _ in }, completion: @escaping () -> Void) {
+    presenter.view.endEditing(true)
+    session.finishInlineEditing()
     guard !session.document.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
         eliteAlert(presenter, context: session.context, title: presenter.l("Назовите автоматизацию", "Give It a Name"), text: "")
         return
@@ -32,16 +34,25 @@ final class EliteAutomationDocumentController: EliteListController {
     let session: EliteAutomationEditorSession
     private let workflow: EliteAutomationWorkflowEditor
     private var workflowOffset = 0
+    private let workflowTitle = EliteWorkflowTitleButton()
 
     init(context: AccountContext, session: EliteAutomationEditorSession) {
         self.session = session
         self.workflow = EliteAutomationWorkflowEditor(context: context, session: session)
         super.init(context: context, title: session.document.name)
+        self.workflowTitle.addTarget(self, action: #selector(self.more), for: .touchUpInside)
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        self.view.endEditing(true)
+        self.session.finishInlineEditing()
+    }
     override func listTitle() -> String { self.session.document.name }
     override func navigationAction() -> ItemListNavigationButton? {
-        ItemListNavigationButton(content: .text(self.l("Сохранить", "Save")), style: .bold, enabled: true, action: { [weak self] in
+        let document = self.session.document
+        let canSave = !document.trigger.isEmpty && (!document.blocks.isEmpty || !document.enabled)
+        return ItemListNavigationButton(content: .text(self.l("Сохранить", "Save")), style: .bold, enabled: canSave, action: { [weak self] in
             guard let self else { return }
             eaSaveAutomation(self, session: self.session) { [weak self] in
                 guard let self else { return }
@@ -49,65 +60,96 @@ final class EliteAutomationDocumentController: EliteListController {
             }
         })
     }
-    override func secondaryNavigationAction() -> ItemListNavigationButton? {
-        ItemListNavigationButton(content: .text(self.l("Ещё", "More")), style: .regular, enabled: true, action: { [weak self] in self?.more() })
-    }
+    override func textTitleView(for title: String) -> UIView? { self.workflowTitle }
+
     override func sections() -> [[EliteRow]] {
         let document = self.session.document
-        var result: [[EliteRow]] = [[.custom { [weak self] data in
-            ItemListDisclosureItem(presentationData: data, icon: eaAutomationIcon(name: document.icon, color: eaColor(document.color)), title: self?.l("Название и оформление", "Name and Appearance") ?? document.name, label: document.name, labelStyle: .multilineDetailText, sectionId: 0, style: .blocks, action: { [weak self] in
-                guard let self else { return }
-                self.push(EliteAutomationOptionsController(session: self.session, page: .appearance))
-            })
-        }, .toggle(self.l("Включена", "Enabled"), document.enabled, { [weak self] value in self?.session.change { $0.enabled = value } })]]
+        let theme = self.context.sharedContext.currentPresentationData.with { $0.theme }
+        self.workflowTitle.update(name: document.name, symbol: document.icon, color: eaColor(document.color), theme: theme)
+        var result: [[EliteRow]] = []
         if let error = self.session.error { result.append([.info(error)]) }
         self.workflowOffset = result.reduce(0) { $0 + $1.count }
-        result += self.workflow.sections(presenter: self)
-        if !document.blocks.isEmpty {
-            result.append([.action(self.l("Проверить без отправки", "Test Without Sending"), "", { [weak self] in
+        result += self.workflow.sections(presenter: self, showsAddAction: false)
+        return result
+    }
+    override func editorFooter() -> ItemListControllerFooterItem? {
+        let data = self.context.sharedContext.currentPresentationData.with { $0 }
+        return EliteWorkflowFooter(theme: data.theme, search: self.l("Поиск действий", "Search Actions"), tools: [
+            .init("arrow.uturn.backward", self.l("Отменить", "Undo"), enabled: self.session.canUndo) { [weak self] in self?.session.undo(); self?.reloadEntries() },
+            .init("arrow.uturn.forward", self.l("Повторить", "Redo"), enabled: self.session.canRedo) { [weak self] in self?.session.redo(); self?.reloadEntries() },
+            .init("info.circle", self.l("Параметры выполнения", "Execution Settings")) { [weak self] in
+                guard let self else { return }
+                self.push(EliteAutomationOptionsController(session: self.session, page: .execution))
+            },
+            .init("square.and.arrow.up", self.l("Экспортировать", "Share")) { [weak self] in self?.export() },
+            .init("play.fill", self.l("Проверить без отправки", "Test Without Sending"), enabled: !self.session.document.trigger.isEmpty && !self.session.document.blocks.isEmpty) { [weak self] in
                 guard let self else { return }
                 eaRun(self, session: self.session, dryRun: true)
-            })])
-        }
-        return result
+            }
+        ], openSearch: { [weak self] in
+            guard let self else { return }
+            self.workflow.searchActions(from: self)
+        })
     }
     override func reorderEntries(from: Int, to: Int) -> Bool { self.workflow.reorder(from: from, to: to, offset: self.workflowOffset) }
 
-    private func more() {
-        var actions: [(String, Bool, () -> Void)] = []
+    @objc private func more() {
+        var actions: [(String, Bool, () -> Void)] = [(self.l("Название и оформление", "Name and Appearance"), false, { [weak self] in
+            guard let self else { return }
+            self.push(EliteAutomationOptionsController(session: self.session, page: .appearance))
+        })]
         if !self.session.document.blocks.isEmpty {
             actions.append((self.l("Запуск вручную", "Manual Run"), false, { [weak self] in
                 guard let self else { return }
                 eaRun(self, session: self.session, dryRun: false)
             }))
         }
-        actions.append((self.l("Параметры выполнения", "Execution Settings"), false, { [weak self] in
-            guard let self else { return }
-            self.push(EliteAutomationOptionsController(session: self.session, page: .execution))
-        }))
-        if self.session.canUndo { actions.append((self.l("Отменить изменение", "Undo"), false, { [weak self] in self?.session.undo(); self?.reloadEntries() })) }
-        if self.session.canRedo { actions.append((self.l("Повторить изменение", "Redo"), false, { [weak self] in self?.session.redo(); self?.reloadEntries() })) }
+        let state = self.session.store.snapshot()
+        if state.drafts[self.session.document.id] != nil, state.automations.contains(where: { $0.id == self.session.document.id }) {
+            actions.append((self.l("Отменить несохранённые изменения", "Discard Unpublished Changes"), true, { [weak self] in self?.discardChanges() }))
+        }
         actions += [
             (self.l("История выполнения", "Execution History"), false, { [weak self] in guard let self else { return }; self.push(EliteAutomationHistoryController(context: self.context, store: self.session.store, automationId: self.session.document.id)) }),
             (self.l("Дублировать", "Duplicate"), false, { [weak self] in self?.duplicate() }),
-            (self.l("Экспортировать", "Export"), false, { [weak self] in self?.export() }),
             (self.l("Удалить", "Delete"), true, { [weak self] in self?.remove() })
         ]
         eliteActions(self, context: self.context, title: self.session.document.name, actions: actions)
     }
+    private func discardChanges() {
+        eliteActions(self, context: self.context, title: self.l("Вернуться к сохранённой версии?", "Restore the Saved Version?"), actions: [
+            (self.l("Отменить изменения", "Discard Changes"), true, { [weak self] in
+                guard let self else { return }
+                do {
+                    self.view.endEditing(true)
+                    self.session.finishInlineEditing()
+                    try self.session.store.update { $0.discardDraft(self.session.document.id) }
+                    (self.navigationController as? NavigationController)?.filterController(self, animated: true)
+                } catch { eliteAlert(self, context: self.context, title: self.l("Не удалось отменить изменения", "Could Not Discard Changes"), text: error.localizedDescription) }
+            })
+        ])
+    }
     private func duplicate() {
         var copy = self.session.document
         copy.id = UUID().uuidString; copy.name += self.l(" — копия", " — Copy"); copy.enabled = false; copy.blocks = eaCloneBlocks(copy.blocks)
-        do { try self.session.store.update { $0.automations.append(copy) }; self.push(EliteAutomationDocumentController(context: self.context, session: .init(context: self.context, store: self.session.store, document: copy))) }
+        let schedules = self.session.schedules.map {
+            EASchedule(automationId: copy.id, nextDate: $0.nextDate, interval: $0.interval, maximumLateness: copy.maximumEventAge)
+        }
+        do {
+            try self.session.store.update { state in
+                var schedule = EAScheduleDraft(schedules: [])
+                schedule.edited = schedules
+                state.storeDraft(copy, schedule: schedule)
+                if state.automations.contains(where: { $0.id == self.session.document.id }), !self.session.registry.validate(copy).contains(where: { $0.severity == .error }) {
+                    state.publish(copy)
+                }
+            }
+            let editor = EliteAutomationDocumentController(context: self.context, session: .init(context: self.context, store: self.session.store, document: copy))
+            (self.navigationController as? NavigationController)?.replaceController(self, with: editor, animated: true)
+        }
         catch { eliteAlert(self, context: self.context, title: self.l("Не удалось скопировать", "Could Not Duplicate"), text: error.localizedDescription) }
     }
     private func export() {
-        do {
-            let data = try self.session.store.export(automationIds: [self.session.document.id], editing: self.session.document)
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("Elite-" + UUID().uuidString + ".eliteautomation")
-            try data.write(to: file, options: .atomic)
-            eliteShare(self, items: [file]) { try? FileManager.default.removeItem(at: file) }
-        } catch { eliteAlert(self, context: self.context, title: self.l("Экспорт не выполнен", "Export Failed"), text: error.localizedDescription) }
+        eaShareAutomationPackage(self, store: self.session.store, automationIds: [self.session.document.id], editing: self.session.document)
     }
     private func remove() {
         let id = self.session.document.id
@@ -122,8 +164,10 @@ final class EliteAutomationDocumentController: EliteListController {
         eliteActions(self, context: self.context, title: title, actions: [(self.l("Удалить", "Delete"), true, { [weak self] in
             guard let self else { return }
             do {
+                self.view.endEditing(true)
+                self.session.finishInlineEditing()
                 try self.session.store.update { state in
-                    state.automations.removeAll { $0.id == self.session.document.id }; state.drafts.removeValue(forKey: self.session.document.id)
+                    state.automations.removeAll { $0.id == self.session.document.id }; state.discardDraft(self.session.document.id)
                     state.buttons.removeAll { $0.automationId == self.session.document.id }
                     for index in state.buttons.indices {
                         if state.buttons[index].longPressAutomationId == self.session.document.id { state.buttons[index].longPressAutomationId = nil }
@@ -154,7 +198,7 @@ private final class EliteAutomationOptionsController: EliteListController {
         let document = self.session.document
         switch self.page {
         case .appearance:
-            return [[.namedInput(self.l("Название", "Name"), self.l("Название автоматизации", "Automation name"), document.name, { [weak self] value in self?.session.change { $0.name = value } }),
+            return [[.toggle(self.l("Включена", "Enabled"), document.enabled, { [weak self] enabled in self?.session.change { $0.enabled = enabled } }), .namedInput(self.l("Название", "Name"), self.l("Название автоматизации", "Automation name"), document.name, { [weak self] value in self?.session.change { $0.name = value } }),
                 .action(self.l("Описание", "Description"), document.description.isEmpty ? self.l("Добавить", "Add") : document.description, { [weak self] in guard let self else { return }; eliteAutomationEditText(self, context: self.context, title: self.l("Описание", "Description"), value: self.session.document.description) { [weak self] value in self?.session.change { $0.description = value }; self?.reloadEntries() } }),
                 .action(self.l("Значок", "Icon"), "", { [weak self] in guard let self else { return }; self.push(EliteAutomationIconController(context: self.context) { [weak self] value in self?.session.change { $0.icon = value }; self?.reloadEntries() }) }),
                 .action(self.l("Цвет", "Color"), "", { [weak self] in guard let self else { return }; self.push(EliteAutomationColorController(context: self.context, color: eaColor(document.color)) { [weak self] value in self?.session.change { $0.color = eaColorText(value) }; self?.reloadEntries() }) }),

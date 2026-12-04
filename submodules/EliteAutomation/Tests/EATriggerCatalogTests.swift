@@ -60,6 +60,28 @@ final class EATriggerCatalogTests: XCTestCase {
         XCTAssertTrue(entry.summary.contains("просроченные"))
     }
 
+    func testChoosingTheFirstEventCreatesOnlyARestorableDraft() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EAStore(directory: directory, accountId: "first")
+        let registry = self.registry(["message.received"])
+        let event = try XCTUnwrap(EATriggerCatalog.entries(registry: registry, languageCode: "ru").first { $0.id == "message.received" })
+        let draft = try EAAutomationLibrary.createDraft(for: event, folder: "Личные", in: store)
+        let restored = try EAStore(directory: directory, accountId: "first").snapshot()
+
+        XCTAssertEqual(draft.trigger, event.id)
+        XCTAssertEqual(draft.name, event.title)
+        XCTAssertEqual(draft.icon, event.icon)
+        XCTAssertEqual(draft.color, String(format: "#%06X", event.color))
+        XCTAssertEqual(draft.folder, "Личные")
+        XCTAssertTrue(draft.blocks.isEmpty)
+        XCTAssertTrue(draft.permissions.isEmpty)
+        XCTAssertEqual(restored.drafts[draft.id], draft)
+        XCTAssertEqual(EAAutomationLibrary.standaloneAutomations(in: restored), [draft])
+        XCTAssertTrue(restored.automations.isEmpty)
+        XCTAssertTrue(try EAStore(directory: directory, accountId: "other").snapshot().drafts.isEmpty)
+    }
+
     func testEventLimitationsAreVisibleInsteadOfAdvertisingUnsupportedEvents() {
         let registry = self.registry(["message.read", "message.deleted", "reaction.received", "chat.unreadChanged"])
         let entries = EATriggerCatalog.entries(registry: registry, languageCode: "en")

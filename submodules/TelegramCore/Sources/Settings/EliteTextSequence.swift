@@ -66,6 +66,12 @@ public enum EliteTextSequenceTimeline {
 }
 
 public struct EliteTextSequenceConfiguration {
+    static func messageTextError(for text: String) -> String? {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Add message text" }
+        if text.utf16.count > 4096 { return "This message is too long. Shorten the text before sending." }
+        return nil
+    }
+
     public let count: Int
     public let intervalMilliseconds: Int
     public let animation: EliteTextAnimationStyle?

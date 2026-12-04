@@ -8,12 +8,14 @@ public final class EACancellation {
 }
 public struct EAImportReview {
     public let automations: [EAAutomation]
+    public var schedules: [EASchedule] { package.schedules ?? [] }
+    public var buttons: [EAButton] { package.buttons }
     public let requiredPermissions: Set<String>
     public let issues: [EAValidationIssue]
     fileprivate let package: EAPackage
 }
 private struct EAEnvelope: Codable { var version: Int; var accountId: String; var state: EAState }
-fileprivate struct EAPackage: Codable { var version: Int; var automations: [EAAutomation]; var buttons: [EAButton] }
+fileprivate struct EAPackage: Codable { var version: Int; var automations: [EAAutomation]; var buttons: [EAButton]; var schedules: [EASchedule]? }
 
 /// Atomic account-scoped snapshots. A corrupt file is reported; it is never silently replaced with empty data.
 public final class EAStore {
@@ -59,30 +61,38 @@ public final class EAStore {
         } catch { self.lock.unlock(); throw error }
         for action in actions { action() }
     }
-    public func export(automationIds: [String], editing draft: EAAutomation? = nil) throws -> Data {
+    public func export(automationIds: [String], editing draft: EAAutomation? = nil, buttonIds: [String] = []) throws -> Data {
         var state = self.snapshot()
         if let draft {
-            if let index = state.automations.firstIndex(where: { $0.id == draft.id }) {
-                state.automations[index] = draft
-            } else {
-                state.automations.append(draft)
-            }
+            state.publish(draft)
         }
         let workflows = Dictionary(uniqueKeysWithValues: state.automations.map { ($0.id, $0) })
         let buttons = state.buttons.filter { $0.appearance["editorDraft"]?.bool != true }
-        let buttonsByTap = Dictionary(grouping: buttons, by: \.automationId)
+        let buttonsById = Dictionary(uniqueKeysWithValues: buttons.map { ($0.id, $0) })
+        var buttonsByGesture: [String: [EAButton]] = [:]
+        for button in buttons {
+            for gesture in button.gestureAutomationIds {
+                buttonsByGesture[gesture, default: []].append(button)
+            }
+        }
         var pending = automationIds
         var ids = Set<String>()
+        var includedButtons = Set<String>()
+        func include(_ button: EAButton) {
+            guard includedButtons.insert(button.id).inserted else { return }
+            pending.append(contentsOf: button.gestureAutomationIds)
+        }
+        for id in buttonIds {
+            guard let button = buttonsById[id] else { throw EAError.invalid("Save the button before exporting it") }
+            include(button)
+        }
         while let id = pending.popLast() {
             guard ids.insert(id).inserted, let workflow = workflows[id] else { continue }
-            for button in buttonsByTap[id] ?? [] {
-                pending.append(contentsOf: [button.longPressAutomationId, button.doublePressAutomationId].compactMap { $0 })
-            }
+            for button in buttonsByGesture[id] ?? [] { include(button) }
             var blocks = workflow.blocks
             while let block = blocks.popLast() {
-                if block.kind == .call, case let .literal(.text(target))? = block.parameters["automationId"] {
-                    pending.append(target)
-                }
+                if case let .literal(.text(target))? = block.parameters["automationId"] { pending.append(target) }
+                if case let .literal(.text(buttonId))? = block.parameters["buttonId"], let button = buttonsById[buttonId] { include(button) }
                 blocks.append(contentsOf: block.children)
                 blocks.append(contentsOf: block.otherwise)
             }
@@ -90,7 +100,7 @@ public final class EAStore {
         var automations = state.automations.filter { ids.contains($0.id) }
         for index in automations.indices { automations[index].enabled = false; automations[index].permissions = [] }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(EAPackage(version: 1, automations: automations, buttons: buttons.filter { ids.contains($0.automationId) }))
+        return try encoder.encode(EAPackage(version: 1, automations: automations, buttons: buttons.filter { includedButtons.contains($0.id) }, schedules: state.schedules.filter { ids.contains($0.automationId) }))
     }
     public func reviewImport(data: Data, registry: EARegistry) throws -> EAImportReview {
         guard data.count <= 8 * 1024 * 1024 else { throw EAError.limit("Import is too large to inspect safely") }
@@ -103,6 +113,14 @@ public final class EAStore {
         var issues = package.automations.flatMap { registry.validate($0) + registry.importIssues(for: $0) }
         if Set(package.automations.map(\.id)).count != package.automations.count { issues.append(.init(severity: .error, message: "Duplicate automation identifiers", path: "package")) }
         if Set(package.buttons.map(\.id)).count != package.buttons.count { issues.append(.init(severity: .error, message: "Duplicate button identifiers", path: "package")) }
+        if let schedules = package.schedules {
+            let owners = Set(package.automations.map(\.id))
+            if Set(schedules.map(\.id)).count != schedules.count || schedules.contains(where: {
+                !owners.contains($0.automationId) || !$0.nextDate.timeIntervalSince1970.isFinite ||
+                !$0.maximumLateness.isFinite || $0.maximumLateness <= 0 ||
+                ($0.interval.map { !$0.isFinite || $0 < 60 } ?? false)
+            }) { issues.append(.init(severity: .error, message: "Invalid automation schedule", path: "schedules")) }
+        }
         let required = package.automations.reduce(into: Set<String>()) { $0.formUnion(registry.permissions(for: $1)) }
         return EAImportReview(automations: package.automations, requiredPermissions: required, issues: issues, package: package)
     }
@@ -133,6 +151,10 @@ public final class EAStore {
         try self.update { state in
             for original in review.automations { var automation = original; automation.id = mapping[original.id]!; automation.enabled = false; automation.permissions = review.requiredPermissions; automation.blocks = copied(automation.blocks); state.automations.append(automation) }
             for original in review.package.buttons { var button = original; button.id = buttonMapping[original.id]!; button.automationId = mapping[button.automationId] ?? ""; button.longPressAutomationId = button.longPressAutomationId.flatMap { mapping[$0] }; button.doublePressAutomationId = button.doublePressAutomationId.flatMap { mapping[$0] }; state.buttons.append(button) }
+            for schedule in review.schedules {
+                guard let owner = mapping[schedule.automationId] else { continue }
+                state.schedules.append(EASchedule(automationId: owner, nextDate: schedule.nextDate, interval: schedule.interval, maximumLateness: schedule.maximumLateness))
+            }
         }
     }
 }

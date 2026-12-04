@@ -10,6 +10,7 @@ private final class Fixture {
     var stored = EliteDeviceIdentity(values: ["deviceModel": "Verified"])
     var applied: [EliteDeviceIdentity] = []
     var writes = 0
+    var acceptsWrites = true
     var probe: Signal<Bool, NoError> = .single(true)
     let probeStarted = DispatchSemaphore(value: 0)
     let timeoutSeconds: Double
@@ -17,7 +18,8 @@ private final class Fixture {
     lazy var coordinator = EliteDeviceIdentityCoordinator(queue: self.queue, timeoutSeconds: self.timeoutSeconds, read: { [unowned self] in
         self.stored
     }, write: { [unowned self] value in
-        self.stored = value; self.writes += 1
+        if self.acceptsWrites { self.stored = value }
+        self.writes += 1
     }, apply: { [unowned self] value, completion in
         self.applied.append(value)
         completion()
@@ -39,7 +41,7 @@ private final class Fixture {
 
 @main struct EliteDeviceIdentityCoordinatorTests {
     static func main() {
-        let candidate = EliteDeviceIdentity(values: ["deviceModel": "None", "systemVersion": "0", "appVersion": "0"])
+        let candidate = EliteDeviceIdentity(values: ["deviceModel": "None", "systemVersion": "18.5", "appVersion": "13.2"])
         let accepted = Fixture()
         expect(accepted.result(candidate) == .saved, "Save only after a successful RPC")
         accepted.check {
@@ -56,6 +58,11 @@ private final class Fixture {
                 expect(failed.applied.last == failed.stored, "Rollback restores committed identity")
             }
         }
+
+        let unavailableStorage = Fixture()
+        unavailableStorage.acceptsWrites = false
+        expect(unavailableStorage.result(candidate) == .restored, "A successful RPC cannot report a discarded profile as saved")
+        expect(unavailableStorage.result(EliteDeviceIdentity()) == .restored, "A failed reset restores the stored value")
 
         let cancelled = Fixture()
         cancelled.probe = .never()

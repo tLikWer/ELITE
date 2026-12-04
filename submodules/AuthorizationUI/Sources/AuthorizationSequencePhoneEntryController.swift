@@ -56,6 +56,12 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     }
     public var loginWithNumber: ((String, Bool) -> Void)?
     public var loginWithPasskey: ((AuthorizationPasskeyData, Bool) -> Void)?
+    var editDeviceRequested: ((UnauthorizedAccount) -> Void)? {
+        didSet {
+            guard (oldValue == nil) != (self.editDeviceRequested == nil), self.isNodeLoaded, let layout = self.validLayout else { return }
+            self.containerLayoutUpdated(layout, transition: .immediate)
+        }
+    }
     var accountUpdated: ((UnauthorizedAccount) -> Void)?
     
     weak var confirmationController: PhoneConfirmationController?
@@ -149,7 +155,12 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
             }
             strongSelf.view.endEditing(true)
             self?.present(debugController(sharedContext: strongSelf.sharedContext, context: nil, modal: true), in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
-        }, hasOtherAccounts: self.otherAccountPhoneNumbers.0 != nil)
+        })
+        self.controllerNode.editDevice = { [weak self] in
+            guard let self, let account = self.account, !self.inProgress else { return }
+            self.view.endEditing(true)
+            self.editDeviceRequested?(account)
+        }
         self.controllerNode.accountUpdated = { [weak self] account in
             guard let strongSelf = self else {
                 return
@@ -240,6 +251,11 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
                     return
                 }
                 
+                // The challenge can arrive after the user minimizes login or opens Edit Device.
+                guard self.account === account, self.navigationController?.topViewController === self, isViewVisibleInHierarchy(self.view) else {
+                    self.showPasskeyLoginOption()
+                    return
+                }
                 let platformProvider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: relyingPartyIdentifier)
                 let platformKeyRequest = platformProvider.createCredentialAssertionRequest(challenge: challengeData)
                 let authController = ASAuthorizationController(authorizationRequests: [platformKeyRequest])
@@ -303,12 +319,16 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
         }
     }
 
+    private func showPasskeyLoginOption() {
+        self.controllerNode.updateDisplayPasskeyLoginOption()
+        if let validLayout = self.validLayout {
+            self.containerLayoutUpdated(validLayout, transition: .immediate)
+        }
+    }
+
     public func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: any Error) {
         if (error as NSError).domain == "com.apple.AuthenticationServices.AuthorizationError" && (error as NSError).code == 1001 {
-            self.controllerNode.updateDisplayPasskeyLoginOption()
-            if let validLayout = self.validLayout {
-                self.containerLayoutUpdated(validLayout, transition: .immediate)
-            }
+            self.showPasskeyLoginOption()
         }
     }
     
@@ -332,10 +352,12 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
             if let (buttonFrame, buttonTitle, animationSnapshot, textSnapshot) = self.transitionInArguments {
                 self.controllerNode.willAnimateIn(buttonFrame: buttonFrame, buttonTitle: buttonTitle, animationSnapshot: animationSnapshot, textSnapshot: textSnapshot)
             }
-            Queue.mainQueue().justDispatch {
-                self.controllerNode.activateInput()
+            if self.account == nil {
+                Queue.mainQueue().justDispatch {
+                    self.controllerNode.activateInput()
+                }
             }
-        } else {
+        } else if self.account == nil {
             self.controllerNode.activateInput()
         }
     }
@@ -343,7 +365,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
     override public func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         
-        if !self.animatingIn {
+        if self.account == nil, !self.animatingIn {
             self.controllerNode.activateInput()
         }
     }
@@ -366,7 +388,7 @@ public final class AuthorizationSequencePhoneEntryController: ViewController, MF
             self.updateNavigationItems()
         }
     
-        self.controllerNode.containerLayoutUpdated(layout, navigationBarHeight: self.navigationLayout(layout: layout).navigationFrame.maxY, transition: transition)
+        self.controllerNode.containerLayoutUpdated(layout, navigationBarHeight: self.navigationLayout(layout: layout).navigationFrame.maxY, showsDeviceEditor: self.editDeviceRequested != nil, transition: transition)
         
         if self.shouldAnimateIn, let inputHeight = layout.inputHeight, inputHeight > 0.0 {
             if let (buttonFrame, buttonTitle, animationSnapshot, textSnapshot) = self.transitionInArguments {

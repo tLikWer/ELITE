@@ -644,7 +644,7 @@ public final class AvatarNode: ASDisplayNode {
                 imageNode.view.addSubview(gradientView)
             }
             gradientView.isHidden = false
-            gradientView.update(descriptor: animation, foreground: eliteAvatarImage(style: style, first: first, last: last, title: title, size: dimensions, drawBackground: false))
+            gradientView.update(descriptor: animation, foreground: eliteAvatarImage(style: style, first: first, last: last, title: title, size: dimensions, drawBackground: false), peerId: peer.id.toInt64())
             gradientView.hierarchyVisible = self.eliteHierarchyVisible && self.eliteAnimationVisible
         } else {
             self.eliteGradientView?.hierarchyVisible = false

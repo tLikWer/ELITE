@@ -531,7 +531,7 @@ private final class NetworkMainSessionDelegate: NetworkEngineSessionDelegate {
     }
 }
 
-func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializationArguments, supplementary: Bool, datacenterId: Int, keychain: Keychain, basePath: String, testingEnvironment: Bool, languageCode: String?, proxySettings: ProxySettings?, networkSettings: NetworkSettings?, networkEngine: NetworkEngineInputs, phoneNumber: String?, useRequestTimeoutTimers: Bool, appConfiguration: AppConfiguration) -> Signal<Network, NoError> {
+func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializationArguments, supplementary: Bool, datacenterId: Int, keychain: Keychain, basePath: String, testingEnvironment: Bool, languageCode: String?, proxySettings: ProxySettings?, networkSettings: NetworkSettings?, networkEngine: NetworkEngineInputs, phoneNumber: String?, useRequestTimeoutTimers: Bool, appConfiguration: AppConfiguration, pendingLogin: Bool = false) -> Signal<Network, NoError> {
     // TelegramApi's field accessors are inlined into this module; trap if it was built against a
     // different TelegramApi layout (stale objects from an incremental non-Bazel build).
     tlVerifyClientLayout()
@@ -556,7 +556,9 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             
             apiEnvironment = apiEnvironment.withUpdatedNetworkSettings((networkSettings ?? NetworkSettings.defaultSettings).mtNetworkSettings)
             apiEnvironment.accessHostOverride = networkSettings?.backupHostOverride
-            apiEnvironment = apiEnvironment.withUpdatedDeviceIdentity(EliteReadReceiptSettings(accountId: accountId.int64).deviceIdentity.values)
+            let deviceSettings = EliteReadReceiptSettings(accountId: accountId.int64)
+            let identity = pendingLogin ? deviceSettings.deviceIdentityForLogin() : deviceSettings.deviceIdentity
+            apiEnvironment = apiEnvironment.withUpdatedDeviceIdentity(identity.values)
             
             var appDataUpdatedImpl: ((Data?) -> Void)?
             let syncValue = Atomic<Data?>(value: nil)
@@ -750,7 +752,7 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
                 useExperimentalFeatures = false
             }
             
-            let network = Network(accountId: accountId, queue: queue, datacenterId: datacenterId, context: context, engine: engine, switchingEngine: switchingEngine, engineFactory: arguments.networkEngineFactory, rustEngineDisabled: rustEngineDisabled, rustEngineWaitsForWebProxy: rustEngineWaitsForWebProxy, mainSession: mainSession, mainSessionDelegate: mainSessionDelegate, telemetry: telemetry, _connectionStatus: connectionStatus, basePath: basePath, appDataDisposable: appDataDisposable, encryptionProvider: arguments.encryptionProvider, useRequestTimeoutTimers: useRequestTimeoutTimers, useBetaFeatures: arguments.useBetaFeatures, useExperimentalFeatures: useExperimentalFeatures, baseTcpConnectionInterfaceFactory: baseTcpConnectionInterfaceFactory, isAppExtension: isAppExtension, initialWebProxyActive: initialActiveServer?.isWebProxy == true)
+            let network = Network(accountId: accountId, queue: queue, datacenterId: datacenterId, context: context, engine: engine, switchingEngine: switchingEngine, engineFactory: arguments.networkEngineFactory, rustEngineDisabled: rustEngineDisabled, rustEngineWaitsForWebProxy: rustEngineWaitsForWebProxy, mainSession: mainSession, mainSessionDelegate: mainSessionDelegate, telemetry: telemetry, _connectionStatus: connectionStatus, basePath: basePath, appDataDisposable: appDataDisposable, encryptionProvider: arguments.encryptionProvider, useRequestTimeoutTimers: useRequestTimeoutTimers, useBetaFeatures: arguments.useBetaFeatures, useExperimentalFeatures: useExperimentalFeatures, baseTcpConnectionInterfaceFactory: baseTcpConnectionInterfaceFactory, isAppExtension: isAppExtension, initialWebProxyActive: initialActiveServer?.isWebProxy == true, pendingLogin: pendingLogin)
             
             if let data = appConfiguration.data, let notifyInterval = data["upload_premium_speedup_notify_period"] as? Double {
                 network.updateNetworkSpeedLimitedEventNotifyInterval(value: notifyInterval)
@@ -1000,7 +1002,7 @@ public final class Network: NSObject {
         return self.engine.kind
     }
     
-    fileprivate init(accountId: AccountRecordId, queue: Queue, datacenterId: Int, context: MTContext, engine: NetworkEngine, switchingEngine: SwitchingNetworkEngine?, engineFactory: NetworkEngineFactory?, rustEngineDisabled: Bool, rustEngineWaitsForWebProxy: Bool, mainSession: NetworkEngineSession, mainSessionDelegate: NetworkMainSessionDelegate, telemetry: NetworkTelemetry?, _connectionStatus: Promise<ConnectionStatus>, basePath: String, appDataDisposable: Disposable, encryptionProvider: EncryptionProvider, useRequestTimeoutTimers: Bool, useBetaFeatures: Bool, useExperimentalFeatures: Bool, baseTcpConnectionInterfaceFactory: ((MTTcpConnectionInterfaceDelegate, DispatchQueue) -> MTTcpConnectionInterface)?, isAppExtension: Bool, initialWebProxyActive: Bool) {
+    fileprivate init(accountId: AccountRecordId, queue: Queue, datacenterId: Int, context: MTContext, engine: NetworkEngine, switchingEngine: SwitchingNetworkEngine?, engineFactory: NetworkEngineFactory?, rustEngineDisabled: Bool, rustEngineWaitsForWebProxy: Bool, mainSession: NetworkEngineSession, mainSessionDelegate: NetworkMainSessionDelegate, telemetry: NetworkTelemetry?, _connectionStatus: Promise<ConnectionStatus>, basePath: String, appDataDisposable: Disposable, encryptionProvider: EncryptionProvider, useRequestTimeoutTimers: Bool, useBetaFeatures: Bool, useExperimentalFeatures: Bool, baseTcpConnectionInterfaceFactory: ((MTTcpConnectionInterfaceDelegate, DispatchQueue) -> MTTcpConnectionInterface)?, isAppExtension: Bool, initialWebProxyActive: Bool, pendingLogin: Bool = false) {
         self.encryptionProvider = encryptionProvider
         
         self.queue = queue
@@ -1182,7 +1184,8 @@ public final class Network: NSObject {
             WebProxyTransport.shared.setCarrierDemand(leaseToken, wanted: wanted && !leaseIsAppExtension)
         }))
         self.eliteDeviceIdentityCoordinator = EliteDeviceIdentityCoordinator(queue: queue, read: { [weak self] in
-            return self?.eliteSettings.deviceIdentity ?? EliteDeviceIdentity()
+            guard let self else { return EliteDeviceIdentity() }
+            return pendingLogin ? self.eliteSettings.deviceIdentityForLogin() : self.eliteSettings.deviceIdentity
         }, write: { [weak self] value in
             self?.eliteSettings.deviceIdentity = value
         }, apply: { [weak self] value, completion in
@@ -1191,8 +1194,13 @@ public final class Network: NSObject {
             self.context.performBatchUpdates(completion)
         }, probe: { [weak self] in
             guard let self else { return .single(false) }
-            return self.request(Api.functions.account.getAuthorizations(), automaticFloodWait: false)
-            |> map { _ in true }
+            let check: Signal<Bool, MTRpcError>
+            if pendingLogin {
+                check = self.request(Api.functions.help.getConfig(), automaticFloodWait: false) |> map { _ in true }
+            } else {
+                check = self.request(Api.functions.account.getAuthorizations(), automaticFloodWait: false) |> map { _ in true }
+            }
+            return check
             |> `catch` { error -> Signal<Bool, NoError> in
                 Logger.shared.log("EliteDeviceIdentity", "Connection metadata validation failed (RPC code=\(error.errorCode))")
                 return .single(false)

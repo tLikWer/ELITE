@@ -12,11 +12,18 @@ public func eliteButtonIcon(_ name: String, configuration: UIImage.SymbolConfigu
     return UIImage(systemName: name, withConfiguration: configuration)
 }
 
-/// Shared by workflow lists, button lists and the event picker.
-/// Rendered once per row; Telegram owns the row's layout, selection and accessibility.
+// Changing a search query rebuilds the rows while most of their icons stay the same.
+private let automationIconCache: NSCache<NSString, UIImage> = {
+    let cache = NSCache<NSString, UIImage>()
+    cache.totalCostLimit = 4 * 1024 * 1024
+    return cache
+}()
+
 func eaAutomationIcon(name: String, color: UInt32) -> UIImage? {
+    let key = (String(color) + "/" + name) as NSString
+    if let image = automationIconCache.object(forKey: key) { return image }
     let size = CGSize(width: 36, height: 36)
-    return generateImage(size, rotatedContext: { size, context in
+    let rendered = generateImage(size, rotatedContext: { size, context in
         context.clear(CGRect(origin: .zero, size: size))
         context.setFillColor(UIColor(rgb: color).cgColor)
         context.addPath(UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 9).cgPath)
@@ -32,4 +39,8 @@ func eaAutomationIcon(name: String, color: UInt32) -> UIImage? {
         }
         UIGraphicsPopContext()
     })
+    if let rendered, let bitmap = rendered.cgImage {
+        automationIconCache.setObject(rendered, forKey: key, cost: bitmap.bytesPerRow * bitmap.height + key.length * 2)
+    }
+    return rendered
 }

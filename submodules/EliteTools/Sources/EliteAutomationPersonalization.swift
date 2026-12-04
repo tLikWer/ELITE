@@ -17,6 +17,14 @@ private func originalAvatarPreview(context: AccountContext, peer: EnginePeer) ->
     return peerAvatarCompleteImage(account: context.account, peer: peer, forceProvidedRepresentation: true, representation: peer.smallProfileImage, size: CGSize(width: side, height: side), font: avatarPlaceholderFont(size: floor(side * 16 / 37)))
 }
 
+private func originalPeerAppearance(context: AccountContext, peer: EnginePeer) -> Signal<(EnginePeer, UIImage?), NoError> {
+    context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: peer.id))
+    |> mapToSignal { current in
+        let current = current ?? peer
+        return originalAvatarPreview(context: context, peer: current) |> map { (current, $0) }
+    }
+}
+
 public func eliteLocalCustomizationController(context: AccountContext) -> ViewController {
     EliteAvatarController(context: context)
 }
@@ -105,7 +113,7 @@ final class EliteAvatarController: EliteListController {
 }
 
 private final class EliteLocalPeerCustomizationController: EliteListController {
-    private let peer: EnginePeer
+    private var peer: EnginePeer
     private let upload = MetaDisposable()
     private let originalPhoto = MetaDisposable()
     private var originalImage: UIImage?
@@ -118,7 +126,8 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
     init(context: AccountContext, peer: EnginePeer) {
         self.peer = peer
         super.init(context: context, title: peer.debugDisplayTitle)
-        self.originalPhoto.set((originalAvatarPreview(context: context, peer: peer) |> deliverOnMainQueue).start(next: { [weak self] image in
+        self.originalPhoto.set((originalPeerAppearance(context: context, peer: peer) |> deliverOnMainQueue).start(next: { [weak self] peer, image in
+            self?.peer = peer
             self?.originalImage = image
             self?.reloadEntries()
         }))
@@ -132,24 +141,32 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
     }
     private func edit(_ title: String, _ keyPath: WritableKeyPath<EliteLocalPresentationOverride, String?>) {
         eliteAutomationEditText(self, context: self.context, title: title, value: self.value[keyPath: keyPath] ?? "") { [weak self] text in
-            self?.update { $0[keyPath: keyPath] = text.isEmpty ? nil : text }
+            guard let self else { return }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.update { value in
+                value[keyPath: keyPath] = trimmed.isEmpty ? nil : trimmed
+                if keyPath == \EliteLocalPresentationOverride.initials, !trimmed.isEmpty { self.activateAvatarStyleIfNeeded(&value) }
+            }
         }
+    }
+    override func listTitle() -> String {
+        self.context.account.network.eliteSettings.localDisplayTitle(peerId: self.peer.id.toInt64(), original: self.peer.debugDisplayTitle, first: self.peerFirst, last: self.peerLast)
     }
     override func sections() -> [[EliteRow]] {
         let value = self.value
         let original = self.peer.debugDisplayTitle
-        let style = value.resolvedAvatarStyle(fallback: self.context.account.network.eliteSettings.avatarStyle, peerId: self.peer.id.toInt64(), hasPhoto: false) ?? EliteAvatarStyle()
         let settings = self.context.account.network.eliteSettings
         let mask = settings.presentationMask(peerId: self.peer.id.toInt64())
         let title = mask.displayTitle(original: original, first: self.peerFirst, last: self.peerLast)
         let size = CGSize(width: EliteAvatarPreviewItem.headerDiameter, height: EliteAvatarPreviewItem.headerDiameter)
         let id = self.peer.id.toInt64()
         let resolved = settings.resolvedAvatarStyle(peerId: id, hasPhoto: self.peer.smallProfileImage != nil)
+        let style = resolved ?? value.avatarStyle ?? settings.avatarStyle
         let motion = settings.avatarPresentationOverride(peerId: id, hasPhoto: self.peer.smallProfileImage != nil)?.gradientAnimation
         let previewRow: EliteRow
         if let resolved, let motion, mask.ghost != true, value.avatarImageId == nil {
             let letters = eliteAvatarImage(style: resolved, first: value.firstName ?? self.peerFirst, last: value.lastName ?? self.peerLast, title: title, size: size, drawBackground: false)
-            previewRow = .custom { data in EliteAvatarPreviewItem(data: data, title: title, image: letters, gradient: motion) }
+            previewRow = .custom { data in EliteAvatarPreviewItem(data: data, title: title, image: letters, gradient: motion, peerId: id) }
         } else if mask.ghost == true || resolved != nil {
             previewRow = .preview(title, self.avatarImage(size: size, round: true, style: resolved ?? style, title: title))
         } else {
@@ -179,18 +196,18 @@ private final class EliteLocalPeerCustomizationController: EliteListController {
                     }
                 }))
                 avatarRows.append(.action(self.l("Инициалы", "Initials"), value.initials ?? self.l("Автоматически", "Automatic"), { [weak self] in guard let self else { return }; self.edit(self.l("Инициалы", "Initials"), \.initials) }))
-                avatarRows.append(.action(self.l("Цвет надписи", "Text Color"), "", { [weak self] in
+                avatarRows.append(.colorSwatch(self.l("Цвет надписи", "Text Color"), style.foreground, { [weak self] in
                     guard let self else { return }
                     self.push(EliteAutomationColorController(context: self.context, color: style.foreground) { [weak self] color in
                         self?.update { value in
-                            var edited = value.avatarStyle ?? style
-                            edited.enabled = true
-                            edited.onlyMissingPhotos = false
-                            edited.foreground = color
-                            value.avatarStyle = edited
+                            self?.activateAvatarStyleIfNeeded(&value)
+                            value.avatarTextColor = color
                         }
                     })
                 }))
+                if value.avatarTextColor != nil {
+                    avatarRows.append(.action(self.l("Вернуть исходный цвет надписи", "Reset Text Color"), "", { [weak self] in self?.update { $0.avatarTextColor = nil } }))
+                }
             }
         } else {
             avatarRows.append(.toggle(self.l("Аватар-призрак", "Ghost Avatar"), true, { [weak self] enabled in self?.update { $0.ghost = enabled } }))
@@ -464,13 +481,14 @@ extension EliteLocalAvatarPhotoPicker: PHPickerViewControllerDelegate {
 /// Reads the original peer and explicitly bypasses avatar substitution, without temporarily changing
 /// global settings (which would leak a reset into other screens or another automation).
 private final class EliteOriginalPeerPresentationController: EliteListController {
-    private let peer: EnginePeer
+    private var peer: EnginePeer
     private let request = MetaDisposable()
     private var image: UIImage?
     init(context: AccountContext, peer: EnginePeer) {
         self.peer = peer
         super.init(context: context, title: eliteText(context, "Оригинал Telegram", "Telegram original"))
-        self.request.set((originalAvatarPreview(context: context, peer: peer) |> deliverOnMainQueue).start(next: { [weak self] image in
+        self.request.set((originalPeerAppearance(context: context, peer: peer) |> deliverOnMainQueue).start(next: { [weak self] peer, image in
+            self?.peer = peer
             self?.image = image
             self?.reloadEntries()
         }))

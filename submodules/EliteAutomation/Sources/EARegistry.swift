@@ -31,6 +31,16 @@ public struct EAValidationIssue: Equatable {
     public let path: String
     public init(severity: Severity, message: String, path: String) { self.severity = severity; self.message = message; self.path = path }
 }
+public extension EAComponentDescriptor {
+    /// Registered by hosts that can present and cancel an interactive text field.
+    static var askForText: EAComponentDescriptor {
+        EAComponentDescriptor(id: "local.askText", title: "Ask for Text", category: "Device", kind: .action,
+            parameters: [.init(id: "text", title: "Question", types: [.text], defaultValue: .text("Enter text")),
+                         .init(id: "previewResult", title: "Test Answer", types: [.text], defaultValue: .text("Example answer"))],
+            output: .text, availability: [.foreground, .userInteraction])
+    }
+}
+
 public enum EAError: Error, LocalizedError, Equatable {
     case invalid(String), unavailable(String), permission(String), limit(String), cancelled, expired, duplicate, storage(String), floodWait(Double)
     public var errorDescription: String? {
@@ -43,10 +53,34 @@ public final class EARegistry {
     private let lock = NSRecursiveLock()
     private var descriptors: [String: EAComponentDescriptor] = [:]
     private var transformations: [String: (EAValue, [EAValue]) throws -> EAValue] = [:]
+    public typealias PreviewAction = ([String: EAValue], inout EAExecutionContext) throws -> EAValue
+    private var previewActions: [String: PreviewAction] = [:]
+    private var parameterValidators: [String: [String: (EAValue) -> String?]] = [:]
     private var importValidators: [String: (EABlock) -> String?] = [:]
     public init() { self.registerBuiltins() }
     public func register(_ descriptor: EAComponentDescriptor) { self.lock.lock(); defer { self.lock.unlock() }; self.descriptors[descriptor.id] = descriptor }
     public func registerTransformation(_ descriptor: EAComponentDescriptor, evaluate: @escaping (EAValue, [EAValue]) throws -> EAValue) { self.lock.lock(); defer { self.lock.unlock() }; self.descriptors[descriptor.id] = descriptor; self.transformations[descriptor.id] = evaluate }
+    /// Preview adapters compute with the execution snapshot, without applying an effect.
+    public func registerPreview(for action: String, _ preview: @escaping PreviewAction) {
+        self.lock.lock(); defer { self.lock.unlock() }
+        self.previewActions[action] = preview
+    }
+    public func registerParameterValidator(for action: String, parameter: String, _ validator: @escaping (EAValue) -> String?) {
+        self.lock.lock(); defer { self.lock.unlock() }
+        self.parameterValidators[action, default: [:]][parameter] = validator
+    }
+    func parameterIssue(for action: String, parameter: EAParameterDescriptor, value: EAValue) -> String? {
+        if value == .null { return parameter.required ? "Choose \(parameter.title)" : nil }
+        guard value.type.isCompatible(with: parameter.types) else { return "\(parameter.title) has an incompatible value" }
+        self.lock.lock()
+        let validate = self.parameterValidators[action]?[parameter.id]
+        self.lock.unlock()
+        return validate?(value)
+    }
+    func preview(_ action: String, parameters: [String: EAValue], context: inout EAExecutionContext) throws -> EAValue? {
+        self.lock.lock(); let preview = self.previewActions[action]; self.lock.unlock()
+        return try preview?(parameters, &context)
+    }
     /// Hosts validate device-local references (for example retained media) during package review.
     public func registerImportValidator(actionId: String, validator: @escaping (EABlock) -> String?) { self.lock.lock(); defer { self.lock.unlock() }; self.importValidators[actionId] = validator }
     public func importIssues(for automation: EAAutomation) -> [EAValidationIssue] {
@@ -74,9 +108,10 @@ public final class EARegistry {
                 if block.kind == .action {
                     guard let descriptor = self.descriptor(id: block.component), descriptor.kind == .action else { issues.append(.init(severity: .error, message: "Unavailable action: \(block.component)", path: block.id)); continue }
                     for parameter in descriptor.parameters {
-                        if let expression = block.parameters[parameter.id] {
-                            if case let .literal(value) = expression, value != .null, !parameter.types.contains(.any), !parameter.types.contains(value.type) { issues.append(.init(severity: .error, message: "\(parameter.title) has an incompatible value", path: block.id)) }
-                        } else if parameter.required && parameter.defaultValue == .null { issues.append(.init(severity: .error, message: "Choose \(parameter.title)", path: block.id)) }
+                        let expression = block.parameters[parameter.id] ?? .literal(parameter.defaultValue)
+                        if case let .literal(value) = expression, let message = self.parameterIssue(for: descriptor.id, parameter: parameter, value: value) {
+                            issues.append(.init(severity: .error, message: message, path: block.id))
+                        }
                     }
                     for permission in descriptor.permissions.subtracting(automation.permissions) { issues.append(.init(severity: .warning, message: "Requires permission: \(permission)", path: block.id)) }
                 }
@@ -94,6 +129,10 @@ public final class EARegistry {
         visit(automation.blocks); return permissions
     }
     private func registerBuiltins() {
+        self.registerTransformation(.init(id: "message.chat", title: "Get Chat of Message", category: "Messages", kind: .transformation, output: .chat, inputTypes: [.message])) { value, _ in
+            guard let message = value.messageCoordinates else { throw EAError.invalid("Choose a Message variable") }
+            return .reference(type: .chat, id: String(message.peerId))
+        }
         self.register(.init(id: "manual", title: "Run manually", category: "App", kind: .trigger))
         self.register(.init(id: "button.pressed", title: "Button pressed", category: "App", kind: .trigger))
         self.register(.init(id: "button.anyPressed", title: "Any custom button pressed", category: "App", kind: .trigger))

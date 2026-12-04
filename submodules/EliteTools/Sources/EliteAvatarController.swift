@@ -1,12 +1,9 @@
 import Foundation
 import UIKit
-import AsyncDisplayKit
 import Display
-import ItemListUI
 import AccountContext
 import TelegramCore
 import TelegramPresentationData
-import SwiftSignalKit
 import AvatarNode
 import AvatarEditorScreen
 
@@ -27,15 +24,17 @@ final class EliteAvatarStyleController: EliteListController {
         let motion = self.gradient
         let side = EliteAvatarPreviewItem.headerDiameter
         let image = eliteAvatarImage(style: style, first: self.l("Анна", "Anna"), last: self.l("Иванова", "Ivanova"), title: name, size: CGSize(width: side, height: side), drawBackground: false)
-        let scope = style.scope == "selected" ? self.l("Из списка", "Selected") : (style.scope == "except" ? self.l("Все кроме списка", "Everyone except selected") : self.l("Все", "Everyone"))
-        var audience: [EliteRow] = [
-            .toggle(self.l("Применять общий стиль", "Use Default Style"), style.enabled, { [weak self] enabled in self?.update { $0.enabled = enabled } }),
-            .action(self.l("Для каких чатов", "Apply to Chats"), scope, { [weak self] in self?.chooseScope() })
-        ]
-        if style.scope == "selected" || style.scope == "except" {
-            audience.append(.action(style.scope == "except" ? self.l("Исключённые чаты", "Excluded Chats") : self.l("Выбранные чаты", "Selected Chats"), String(style.peerIds.count), { [weak self] in self?.chooseChats(scope: style.scope) }))
+        let scope: String
+        switch style.scope {
+        case "selected": scope = self.l("Выбранные", "Selected") + " (\(style.peerIds.count))"
+        case "except": scope = self.l("Все, кроме", "All except") + " (\(style.peerIds.count))"
+        default: scope = self.l("Все чаты", "All Chats")
         }
-        audience.append(.toggle(self.l("Только без фотографии", "Only without a photo"), style.onlyMissingPhotos, { [weak self] value in self?.update { $0.onlyMissingPhotos = value } }))
+        let audience: [EliteRow] = [
+            .toggle(self.l("Применять общий стиль", "Use Default Style"), style.enabled, { [weak self] enabled in self?.update { $0.enabled = enabled } }),
+            .action(self.l("Для каких чатов", "Apply to Chats"), scope, { [weak self] in self?.chooseScope() }),
+            .toggle(self.l("Только без фотографии", "Only without a photo"), style.onlyMissingPhotos, { [weak self] value in self?.update { $0.onlyMissingPhotos = value } })
+        ]
 
         var text: [EliteRow] = [.header(self.l("Надпись", "Text")),
             .action(self.l("Что показывать", "Show on Avatar"), self.textTitles[self.textModes.firstIndex(of: style.text) ?? 1], { [weak self] in self?.chooseText() })]
@@ -43,7 +42,7 @@ final class EliteAvatarStyleController: EliteListController {
             text.append(.action(self.l("Свой текст", "Custom Text"), style.customText, { [weak self] in self?.editText() }))
         }
         if style.text != "none" {
-            text.append(.action(self.l("Цвет текста", "Text Color"), "", { [weak self] in
+            text.append(.colorSwatch(self.l("Цвет текста", "Text Color"), style.foreground, { [weak self] in
                 guard let self else { return }
                 self.push(EliteAutomationColorController(context: self.context, color: self.style.foreground) { [weak self] color in self?.update { $0.foreground = color } })
             }))
@@ -89,9 +88,11 @@ final class EliteAvatarStyleController: EliteListController {
         }
     }
     private func chooseChats(scope: String) {
-        self.push(EliteAvatarPeerPicker(context: self.context, scope: scope, selected: Set(self.style.peerIds)) { [weak self] selected in
-            self?.update { $0.scope = scope; $0.peerIds = selected.sorted() }
-        })
+        let title = scope == "except" ? self.l("Исключённые чаты", "Excluded Chats") : self.l("Выбранные чаты", "Selected Chats")
+        let selected = self.style.scope == scope ? self.style.peerIds.map { String($0) } : []
+        eaSelectAudiencePeers(self, title: title, selectedIds: selected, animated: true) { [weak self] peers in
+            self?.update { $0.scope = scope; $0.peerIds = peers.map { $0.id.toInt64() }.sorted() }
+        }
     }
     private func chooseText() {
         self.choices(self.l("Что показывать", "Show on Avatar"), labels: self.textTitles) { [weak self] index in
@@ -130,58 +131,5 @@ final class EliteAvatarStyleController: EliteListController {
                 value.onlyMissingPhotos = previous.onlyMissingPhotos
             }
         })])
-    }
-}
-
-private final class EliteAvatarPeerPicker: EliteListController {
-    private let request = MetaDisposable()
-    private var peers: [EnginePeer] = []
-    private var query = ""
-    private var selection: Set<Int64>
-    private let scope: String
-    private let finished: (Set<Int64>) -> Void
-    init(context: AccountContext, scope: String, selected: Set<Int64>, finished: @escaping (Set<Int64>) -> Void) {
-        self.selection = selected
-        self.scope = scope
-        self.finished = finished
-        super.init(context: context, title: scope == "except" ? eliteText(context, "Исключённые чаты", "Excluded Chats") : eliteText(context, "Выбранные чаты", "Selected Chats"))
-        self.search("")
-    }
-    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { self.request.dispose() }
-    override func navigationAction() -> ItemListNavigationButton? {
-        ItemListNavigationButton(content: .text(self.l("Готово", "Done")), style: .bold, enabled: self.scope == "except" || !self.selection.isEmpty, action: { [weak self] in
-            guard let self else { return }
-            self.finished(self.selection)
-            (self.navigationController as? NavigationController)?.filterController(self, animated: true)
-        })
-    }
-    private func search(_ text: String) {
-        self.query = text
-        let peers: Signal<[EnginePeer], NoError>
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            peers = combineLatest(self.context.engine.messages.chatListPeers(group: .root, filterPredicate: nil, count: 200), self.context.engine.messages.chatListPeers(group: .archive, filterPredicate: nil, count: 200))
-            |> map { root, archive in
-                var seen = Set<EnginePeer.Id>()
-                return (root.0 + archive.0).filter { seen.insert($0.id).inserted }
-            }
-        } else {
-            peers = self.context.engine.contacts.searchLocalPeers(query: text) |> map { $0.compactMap { $0.peer } }
-        }
-        self.request.set((peers |> deliverOnMainQueue).start(next: { [weak self] values in
-            self?.peers = values; self?.reloadEntries()
-        }))
-    }
-    override func sections() -> [[EliteRow]] {
-        let selected = self.selection
-        return [[.input(self.l("Поиск по всем вашим чатам", "Search your chats"), self.query, { [weak self] in self?.search($0) })],
-            self.peers.map { peer in
-                .check(peer.debugDisplayTitle, selected.contains(peer.id.toInt64()), { [weak self] in
-                    guard let self else { return }
-                    let id = peer.id.toInt64()
-                    if self.selection.contains(id) { self.selection.remove(id) } else { self.selection.insert(id) }
-                    self.reloadEntries()
-                })
-            }]
     }
 }

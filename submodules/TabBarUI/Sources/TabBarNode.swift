@@ -45,6 +45,7 @@ private func tabBarItemImage(_ image: UIImage?, title: String, backgroundColor: 
         contentWidth = imageSize.width
     }
     
+    var artworkFrame: CGRect?
     UIGraphicsBeginImageContextWithOptions(size, false, 0.0)
     if let context = UIGraphicsGetCurrentContext() {
         context.setFillColor(backgroundColor.cgColor)
@@ -57,6 +58,7 @@ private func tabBarItemImage(_ image: UIImage?, title: String, backgroundColor: 
             } else {
                 imageRect = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - imageSize.width) / 2.0), y: centered ? floor((size.height - imageSize.height) / 2.0) : 0.0), size: imageSize)
             }
+            artworkFrame = imageRect
             context.saveGState()
             context.translateBy(x: imageRect.midX, y: imageRect.midY)
             context.scaleBy(x: 1.0, y: -1.0)
@@ -83,6 +85,7 @@ private func tabBarItemImage(_ image: UIImage?, title: String, backgroundColor: 
     let resultImage = UIGraphicsGetImageFromCurrentImageContext()
     UIGraphicsEndImageContext()
     
+    if let resultImage, let artworkFrame { TabBarLiveIcon.copy(from: image, drawnIn: artworkFrame, to: resultImage) }
     return (resultImage!, contentWidth)
 }
 
@@ -114,6 +117,7 @@ private final class TabBarItemNode: ASDisplayNode {
     var swiped: ((TabBarItemSwipeDirection) -> Void)?
     
     var pointerInteraction: PointerInteraction?
+    private var showingContextIcon = false
     
 
     override init() {
@@ -175,6 +179,8 @@ private final class TabBarItemNode: ASDisplayNode {
             guard let strongSelf = self else {
                 return
             }
+            strongSelf.showingContextIcon = isExtracted
+            strongSelf.updateLiveIcon()
             transition.updateAlpha(node: strongSelf.ringImageNode, alpha: isExtracted ? 0.0 : 1.0)
             transition.updateAlpha(node: strongSelf.imageNode, alpha: isExtracted ? 0.0 : 1.0)
             transition.updateAlpha(node: strongSelf.animationNode, alpha: isExtracted ? 0.0 : 1.0)
@@ -184,6 +190,12 @@ private final class TabBarItemNode: ASDisplayNode {
         }
     }
     
+    func updateLiveIcon() {
+        let visible = self.showingContextIcon ? self.contextImageNode : self.imageNode
+        let previous = self.showingContextIcon ? self.imageNode : self.contextImageNode
+        TabBarLiveIcon.display(visible.image, in: visible.view, reusingFrom: previous.isNodeLoaded ? previous.view : nil)
+    }
+
     override func didLoad() {
         super.didLoad()
         
@@ -495,7 +507,11 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                     node.animationNode.setOverlayColor(self.theme.rootController.tabBar.selectedIconColor, replace: true, animated: false)
                     node.animationNode.updateLayout(size: CGSize(width: 51.0, height: 51.0))
                 } else {
-                    (image, imageContentWidth) = tabBarItemImage(item.item.selectedImage, title: item.item.title ?? "", backgroundColor: .clear, tintColor: self.theme.rootController.tabBar.selectedIconColor, horizontal: self.horizontal, imageMode: true, centered: self.centered)
+                    if item.item.ringSelection {
+                        (image, imageContentWidth) = (item.item.selectedImage ?? UIImage(), item.item.selectedImage?.size.width ?? 0.0)
+                    } else {
+                        (image, imageContentWidth) = tabBarItemImage(item.item.selectedImage, title: item.item.title ?? "", backgroundColor: .clear, tintColor: self.theme.rootController.tabBar.selectedIconColor, horizontal: self.horizontal, imageMode: true, centered: self.centered)
+                    }
                     
                     node.animationNode.isHidden = true
                     node.animationNode.visibility = false
@@ -507,13 +523,19 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 node.imageNode.image = image
                 node.contextTextImageNode.image = contextTextImage
                 node.contextImageNode.image = contextImage
+                node.updateLiveIcon()
                 node.accessibilityLabel = item.item.title
                 node.accessibilityTraits = [.button, .selected]
                 node.contentWidth = max(contentWidth, imageContentWidth)
                 node.isSelected = true
             } else {
                 let (textImage, contentWidth) = tabBarItemImage(item.item.image, title: item.item.title ?? "", backgroundColor: .clear, tintColor: self.theme.rootController.tabBar.textColor, horizontal: self.horizontal, imageMode: false, centered: self.centered)
-                let (image, imageContentWidth) = tabBarItemImage(item.item.image, title: item.item.title ?? "", backgroundColor: .clear, tintColor: self.theme.rootController.tabBar.iconColor, horizontal: self.horizontal, imageMode: true, centered: self.centered)
+                let (image, imageContentWidth): (UIImage, CGFloat)
+                if item.item.ringSelection {
+                    (image, imageContentWidth) = (item.item.image ?? UIImage(), item.item.image?.size.width ?? 0.0)
+                } else {
+                    (image, imageContentWidth) = tabBarItemImage(item.item.image, title: item.item.title ?? "", backgroundColor: .clear, tintColor: self.theme.rootController.tabBar.iconColor, horizontal: self.horizontal, imageMode: true, centered: self.centered)
+                }
                 let (contextTextImage, _) = tabBarItemImage(item.item.image, title: item.item.title ?? "", backgroundColor: .clear, tintColor: self.theme.contextMenu.extractedContentTintColor, horizontal: self.horizontal, imageMode: false, centered: self.centered)
                 let (contextImage, _) = tabBarItemImage(item.item.image, title: item.item.title ?? "", backgroundColor: .clear, tintColor: self.theme.contextMenu.extractedContentTintColor, horizontal: self.horizontal, imageMode: true, centered: self.centered)
                 
@@ -526,6 +548,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 node.imageNode.image = image
                 node.contextTextImageNode.image = contextTextImage
                 node.contextImageNode.image = contextImage
+                node.updateLiveIcon()
                 node.contentWidth = max(contentWidth, imageContentWidth)
                 node.isSelected = false
             }
@@ -588,6 +611,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 node.imageNode.image = image
                 node.contextTextImageNode.image = contextTextImage
                 node.contextImageNode.image = contextImage
+                node.updateLiveIcon()
                 node.contentWidth = max(contentWidth, imageContentWidth)
                 node.isSelected = true
                 
@@ -621,6 +645,7 @@ class TabBarNode: ASDisplayNode, ASGestureRecognizerDelegate {
                 node.imageNode.image = image
                 node.contextTextImageNode.image = contextTextImage
                 node.contextImageNode.image = contextImage
+                node.updateLiveIcon()
                 node.contentWidth = max(contentWidth, imageContentWidth)
                 node.isSelected = false
                 

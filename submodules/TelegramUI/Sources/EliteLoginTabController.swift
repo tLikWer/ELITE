@@ -9,6 +9,8 @@ final class EliteLoginTabController: ViewController, MinimizableController {
     private weak var login: UnauthorizedApplicationContext?
     private weak var tabNavigation: NavigationController?
     private let backgroundColor: UIColor
+    private let handle = UIButton(type: .custom)
+    private let indicator = UIImageView()
     private var detached = false
 
     init(login: UnauthorizedApplicationContext, navigation: NavigationController) {
@@ -18,6 +20,12 @@ final class EliteLoginTabController: ViewController, MinimizableController {
         self.backgroundColor = data.theme.list.plainBackgroundColor
         super.init(navigationBarPresentationData: nil)
         self.title = data.strings.Settings_AddAccount
+        self.indicator.image = generateStretchableFilledCircleImage(diameter: 5.0, color: .white)?.withRenderingMode(.alwaysTemplate)
+        self.indicator.tintColor = data.theme.list.itemPrimaryTextColor.withMultipliedAlpha(data.theme.overallDarkAppearance ? 0.2 : 0.07)
+        self.handle.accessibilityLabel = data.strings.Story_ContextMenuPip
+        self.handle.accessibilityIdentifier = "Auth.Minimize"
+        self.handle.addSubview(self.indicator)
+        self.handle.addTarget(self, action: #selector(self.handlePressed), for: .touchUpInside)
         self.navigationPresentation = .modal
         self.statusBar.statusBarStyle = data.theme.rootController.statusBarStyle.style
     }
@@ -31,8 +39,12 @@ final class EliteLoginTabController: ViewController, MinimizableController {
                 // A pending maximize animation can finish after an account switch.
                 self.tabNavigation?.filterController(self, animated: false)
             } else if self.isMinimized {
-                self.removeLoginView()
+                if let controller = self.login?.rootController, controller.parent === self {
+                    controller.view.endEditing(true)
+                    controller.view.isHidden = true
+                }
             } else {
+                self.prepareForMaximize()
                 self.requestLayout(transition: .immediate)
             }
         }
@@ -40,19 +52,42 @@ final class EliteLoginTabController: ViewController, MinimizableController {
 
     override func displayNodeDidLoad() {
         self.displayNode.backgroundColor = self.backgroundColor
+        self.displayNode.view.addSubview(self.handle)
         super.displayNodeDidLoad()
     }
 
     override func containerLayoutUpdated(_ layout: ContainerViewLayout, transition: ContainedViewLayoutTransition) {
         super.containerLayoutUpdated(layout, transition: transition)
-        guard !self.detached, !self.isMinimized, let controller = self.login?.rootController else { return }
+        guard !self.detached, !self.isMinimized, let controller = self.attachLoginView() else { return }
+        let headerHeight: CGFloat = 16.0
+        let childSize = CGSize(width: layout.size.width, height: max(0.0, layout.size.height - headerHeight))
+        controller.view.frame = CGRect(origin: CGPoint(x: 0.0, y: headerHeight), size: childSize)
+        var childLayout = layout.withUpdatedSize(childSize)
+        childLayout.reservedCorners = layout.reservedCorners.offsettingTop(by: headerHeight)
+        childLayout.division = layout.division?.offsetBy(dx: 0.0, dy: -headerHeight)
+        controller.containerLayoutUpdated(childLayout, transition: transition)
+        self.handle.frame = CGRect(x: floor((layout.size.width - 64.0) / 2.0), y: 0.0, width: 64.0, height: 44.0)
+        self.indicator.frame = CGRect(x: 14.0, y: 5.0, width: 36.0, height: 5.0)
+    }
+
+    private func attachLoginView() -> AuthorizationSequenceController? {
+        guard let controller = self.login?.rootController else { return nil }
         if controller.parent !== self {
+            guard controller.parent == nil else { return nil }
             self.addChild(controller)
-            self.displayNode.view.addSubview(controller.view)
+            self.displayNode.view.insertSubview(controller.view, belowSubview: self.handle)
             controller.didMove(toParent: self)
         }
-        controller.view.frame = CGRect(origin: .zero, size: layout.size)
-        controller.containerLayoutUpdated(layout, transition: transition)
+        return controller
+    }
+
+    func prepareForMaximize() {
+        guard !self.detached else { return }
+        self.attachLoginView()?.view.isHidden = false
+    }
+
+    @objc private func handlePressed() {
+        self.minimize(animated: true)
     }
 
     private func removeLoginView() {
@@ -60,6 +95,7 @@ final class EliteLoginTabController: ViewController, MinimizableController {
         controller.view.endEditing(true)
         controller.willMove(toParent: nil)
         controller.view.removeFromSuperview()
+        controller.view.isHidden = false
         controller.removeFromParent()
     }
 
@@ -79,7 +115,8 @@ final class EliteLoginTabController: ViewController, MinimizableController {
 
     func minimize(topEdgeOffset: CGFloat? = nil, velocity: CGFloat? = nil, animated: Bool) {
         guard !self.detached, !self.isMinimized, let login = self.login, let navigation = self.tabNavigation else { return }
-        navigation.minimizeViewController(self, topEdgeOffset: topEdgeOffset, velocity: velocity, beforeMaximize: { _, completion in
+        navigation.minimizeViewController(self, topEdgeOffset: topEdgeOffset, velocity: velocity, beforeMaximize: { [weak self] _, completion in
+            self?.prepareForMaximize()
             completion()
         }, setupContainer: { current in
             return current ?? MinimizedContainerImpl(sharedContext: login.sharedContext)
@@ -87,10 +124,9 @@ final class EliteLoginTabController: ViewController, MinimizableController {
     }
 
     func makeContentSnapshotView() -> UIView? {
-        // The carousel retains previews. Never give it a number, password, or code.
-        let preview = UIView(frame: self.displayNode.bounds)
-        preview.backgroundColor = self.backgroundColor
-        return preview
+        // The retained live view is hidden while collapsed. A snapshot would obscure the
+        // first frames after restoring the tab and could retain sensitive login fields.
+        return nil
     }
 
     func didCloseMinimizedTab() {

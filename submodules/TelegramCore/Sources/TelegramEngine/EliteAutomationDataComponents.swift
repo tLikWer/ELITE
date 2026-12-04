@@ -7,6 +7,10 @@ extension EliteAutomationService {
             .init(id: "chat", title: "From Chat", types: [.chat, .user]),
             .init(id: "incoming", title: "Incoming Only (Off: My Messages; Unset: All)", types: [.boolean], required: false)
         ], output: .message))
+        self.registry.registerPreview(for: "telegram.latestMessage") { parameters, _ in
+            guard let sample = EAValue.previewMessage(in: parameters["chat"]) else { throw EAError.invalid("Choose a chat for the test message") }
+            return sample
+        }
         self.registry.register(.init(id: "telegram.getMedia", title: "Get Message Media", category: "Telegram", kind: .action, parameters: [
             .init(id: "message", title: "Message", types: [.message], required: false)
         ], output: .media))

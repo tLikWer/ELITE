@@ -279,7 +279,11 @@ private final class ContactSyncNode: ASDisplayNode {
         self.switchNode.frameColor = theme.list.itemSwitchColors.frameColor
         self.switchNode.contentColor = theme.list.itemSwitchColors.contentColor
         self.switchNode.handleColor = theme.list.itemSwitchColors.handleColor
-        self.switchNode.isOn = true
+        self.switchNode.isOn = false
+        self.titleNode.isAccessibilityElement = false
+        self.switchNode.view.isAccessibilityElement = true
+        self.switchNode.view.accessibilityLabel = strings.Privacy_ContactsSync
+        self.switchNode.view.accessibilityIdentifier = "Auth.PhoneEntry.SyncContacts"
         
         super.init()
         
@@ -310,7 +314,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     private var account: UnauthorizedAccount?
     private let strings: PresentationStrings
     private let theme: PresentationTheme
-    private let hasOtherAccounts: Bool
+    var editDevice: (() -> Void)?
     
     private let animationNode: AnimatedStickerNode
     private let managedAnimationNode: ManagedPhoneAnimationNode
@@ -319,6 +323,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     private let noticeNode: ImmediateTextNode
     private let noticeActivateAreaNode: AccessibilityAreaNode
     private let phoneAndCountryNode: PhoneAndCountryNode
+    private let formScrollNode = ASScrollNode()
+    private let editDeviceButton = HighlightableButtonNode()
     private let contactSyncNode: ContactSyncNode
     private let proceedNode: SolidRoundedButtonNode
     
@@ -348,15 +354,9 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
     }
     
     var syncContacts: Bool {
-        get {
-            if self.hasOtherAccounts {
-                return self.contactSyncNode.switchNode.isOn
-            } else {
-                return true
-            }
-        }
+        return self.contactSyncNode.switchNode.isOn
     }
-    
+
     var selectCountryCode: (() -> Void)?
     var checkPhone: (() -> Void)?
     
@@ -365,6 +365,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             self.phoneAndCountryNode.phoneInputNode.enableEditing = !self.inProgress
             self.phoneAndCountryNode.phoneInputNode.alpha = self.inProgress ? 0.6 : 1.0
             self.phoneAndCountryNode.countryButton.isEnabled = !self.inProgress
+            self.contactSyncNode.isUserInteractionEnabled = !self.inProgress
+            self.editDeviceButton.isEnabled = !self.inProgress
             
             if self.inProgress != oldValue {
                 if self.inProgress {
@@ -388,14 +390,13 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         return self.proceedNode
     }
     
-    init(sharedContext: SharedAccountContext, account: UnauthorizedAccount?, strings: PresentationStrings, theme: PresentationTheme, debugAction: @escaping () -> Void, hasOtherAccounts: Bool) {
+    init(sharedContext: SharedAccountContext, account: UnauthorizedAccount?, strings: PresentationStrings, theme: PresentationTheme, debugAction: @escaping () -> Void) {
         self.sharedContext = sharedContext
         self.account = account
         
         self.strings = strings
         self.theme = theme
         self.debugAction = debugAction
-        self.hasOtherAccounts = hasOtherAccounts
         
         self.animationNode = DefaultAnimatedStickerNodeImpl()
         self.animationNode.setup(source: AnimatedStickerNodeLocalFileSource(name: "IntroPhone"), width: 256, height: 256, playbackMode: .once, mode: .direct(cachePathPrefix: nil))
@@ -439,15 +440,33 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         
         self.backgroundColor = theme.list.plainBackgroundColor
         
-        self.addSubnode(self.titleNode)
-        self.addSubnode(self.noticeNode)
-        self.addSubnode(self.titleActivateAreaNode)
-        self.addSubnode(self.noticeActivateAreaNode)
-        self.addSubnode(self.phoneAndCountryNode)
-        self.addSubnode(self.contactSyncNode)
+        self.formScrollNode.view.keyboardDismissMode = .interactive
+        if #available(iOS 11.0, *) {
+            self.formScrollNode.view.contentInsetAdjustmentBehavior = .never
+        }
+        self.addSubnode(self.formScrollNode)
+        self.formScrollNode.addSubnode(self.titleNode)
+        self.formScrollNode.addSubnode(self.noticeNode)
+        self.formScrollNode.addSubnode(self.titleActivateAreaNode)
+        self.formScrollNode.addSubnode(self.noticeActivateAreaNode)
+        self.formScrollNode.addSubnode(self.phoneAndCountryNode)
+        self.formScrollNode.addSubnode(self.contactSyncNode)
+        let editDeviceTitle = strings.primaryComponent.languageCode.hasPrefix("ru") ? "Изменить устройство" : "Edit Device"
+        self.editDeviceButton.setTitle(editDeviceTitle, with: Font.regular(17.0), with: theme.list.itemAccentColor, for: .normal)
+        self.editDeviceButton.isAccessibilityElement = true
+        self.editDeviceButton.accessibilityTraits = .button
+        self.editDeviceButton.accessibilityIdentifier = "Auth.PhoneEntry.EditDevice"
+        self.editDeviceButton.accessibilityLabel = editDeviceTitle
+        self.editDeviceButton.addTarget(self, action: #selector(self.editDevicePressed), forControlEvents: .touchUpInside)
+        self.formScrollNode.addSubnode(self.editDeviceButton)
+        self.editDeviceButton.isHidden = true
+        self.contactSyncNode.switchNode.valueUpdated = { [weak self] _ in
+            guard let self, self.qrNode != nil else { return }
+            self.refreshQrToken()
+        }
         self.addSubnode(self.proceedNode)
-        self.addSubnode(self.animationNode)
-        self.addSubnode(self.managedAnimationNode)
+        self.formScrollNode.addSubnode(self.animationNode)
+        self.formScrollNode.addSubnode(self.managedAnimationNode)
         self.contactSyncNode.isHidden = true
         
         self.noticeNode.highlightAttributeAction = { attributes in
@@ -534,7 +553,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             self.titleNode,
             self.noticeNode,
             self.phoneAndCountryNode,
-            self.contactSyncNode
+            self.contactSyncNode,
+            self.editDeviceButton
         ]
 
         for node in nodes {
@@ -563,7 +583,8 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             self.titleNode,
             self.noticeNode,
             self.phoneAndCountryNode,
-            self.contactSyncNode
+            self.contactSyncNode,
+            self.editDeviceButton
         ]
         
         self.animationNode.layer.animateScale(from: 0.3, to: 1.0, duration: 0.3)
@@ -600,7 +621,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         self.noticeNode.attributedText = attributedText
     }
     
-    func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+    func containerLayoutUpdated(_ layout: ContainerViewLayout, navigationBarHeight: CGFloat, showsDeviceEditor: Bool, transition: ContainedViewLayoutTransition) {
         var insets = layout.insets(options: [])
         insets.top = layout.statusBarHeight ?? 20.0
         if let inputHeight = layout.inputHeight, !inputHeight.isZero {
@@ -650,11 +671,16 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         }
 
         let contactSyncSize = self.contactSyncNode.updateLayout(width: maximumWidth)
-        if self.hasOtherAccounts {
+        if self.account != nil {
             self.contactSyncNode.isHidden = false
             items.append(AuthorizationLayoutItem(node: self.contactSyncNode, size: contactSyncSize, spacingBefore: AuthorizationLayoutItemSpacing(weight: 14.0, maxValue: 14.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)))
         } else {
             self.contactSyncNode.isHidden = true
+        }
+
+        self.editDeviceButton.isHidden = self.account == nil || !showsDeviceEditor
+        if !self.editDeviceButton.isHidden {
+            items.append(AuthorizationLayoutItem(node: self.editDeviceButton, size: CGSize(width: maximumWidth - inset * 2.0, height: 44.0), spacingBefore: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0), spacingAfter: AuthorizationLayoutItemSpacing(weight: 0.0, maxValue: 0.0)))
         }
 
         if layout.size.width > 320.0, !authorizationLayoutItemsFit(height: layout.size.height - insets.top - insets.bottom - additionalBottomInset, items: items) {
@@ -682,7 +708,12 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         
         self.animationNode.updateLayout(size: animationSize)
         
-        let _ = layoutAuthorizationItems(bounds: CGRect(origin: CGPoint(x: bandMinX, y: insets.top), size: CGSize(width: bandWidth, height: layout.size.height - insets.top - insets.bottom - additionalBottomInset)), items: items, transition: transition, failIfDoesNotFit: false)
+        let availableHeight = max(0.0, layout.size.height - insets.top - insets.bottom - additionalBottomInset)
+        let contentHeight = max(availableHeight, items.reduce(CGFloat.zero) { $0 + $1.size.height })
+        self.formScrollNode.frame = CGRect(x: 0.0, y: insets.top, width: layout.size.width, height: availableHeight)
+        self.formScrollNode.view.contentSize = CGSize(width: layout.size.width, height: contentHeight)
+        self.formScrollNode.view.isScrollEnabled = contentHeight > availableHeight
+        let _ = layoutAuthorizationItems(bounds: CGRect(x: bandMinX, y: 0.0, width: bandWidth, height: contentHeight), items: items, transition: transition, failIfDoesNotFit: false)
         
         transition.updateFrame(node: self.managedAnimationNode, frame: self.animationNode.frame)
         
@@ -725,6 +756,10 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
         }
     }
     
+    @objc private func editDevicePressed() {
+        self.editDevice?()
+    }
+
     @objc private func debugQrTap(_ recognizer: UITapGestureRecognizer) {
         if self.qrNode == nil {
             let qrNode = ASImageNode()
@@ -741,6 +776,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             return
         }
         let sharedContext = self.sharedContext
+        let syncContacts = self.syncContacts
         let tokenSignal = sharedContext.activeAccountContexts
         |> castError(ExportAuthTransferTokenError.self)
         |> take(1)
@@ -752,7 +788,7 @@ final class AuthorizationSequencePhoneEntryControllerNode: ASDisplayNode {
             let allProductionUserIds = activeProductionUserIds
             let allTestingUserIds = activeTestingUserIds
             
-            return TelegramEngineUnauthorized(account: account).auth.exportAuthTransferToken(accountManager: sharedContext.accountManager, otherAccountUserIds: account.testingEnvironment ? allTestingUserIds : allProductionUserIds, syncContacts: true)
+            return TelegramEngineUnauthorized(account: account).auth.exportAuthTransferToken(accountManager: sharedContext.accountManager, otherAccountUserIds: account.testingEnvironment ? allTestingUserIds : allProductionUserIds, syncContacts: syncContacts)
         }
         
         self.exportTokenDisposable.set((tokenSignal

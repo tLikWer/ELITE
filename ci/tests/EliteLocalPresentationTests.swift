@@ -44,6 +44,17 @@ func testEliteLocalPresentation() {
     first.avatarStyle = globalStyle
     presentationExpect(first.avatarPresentationOverride(peerId: 2, hasPhoto: false)?.gradientAnimation?.colors == [1, 2, 3, 4], "All selected colors survive global fallback")
     presentationExpect(first.avatarPresentationOverride(peerId: 2, hasPhoto: true) == nil, "Real photo respects the global missing-photo filter")
+    var lettering = EliteLocalPresentationOverride()
+    lettering.avatarTextColor = 0x2399ee
+    first.setLocalPresentationOverride(peerId: 2, value: lettering)
+    presentationExpect(first.resolvedAvatarStyle(peerId: 2, hasPhoto: false)?.foreground == 0x2399ee, "Changing text color overrides only the letters")
+    presentationExpect(first.avatarPresentationOverride(peerId: 2, hasPhoto: false)?.gradientAnimation == global.gradientAnimation, "Changing text color preserves inherited motion")
+    first.defaultPresentationMask.gradientAnimation = .preset("aurora")
+    presentationExpect(first.avatarPresentationOverride(peerId: 2, hasPhoto: false)?.gradientAnimation == .preset("aurora"), "Text color permits later global motion changes")
+    first.setLocalPresentationOverride(peerId: 2, value: .init())
+    presentationExpect(first.localPresentationOverride(peerId: 2) == nil && !first.localPresentationPeerIds.contains(2), "Clearing the last change removes its chat from the customized list")
+    defaults.set(try! JSONEncoder().encode(EliteLocalPresentationOverride()), forKey: "elite.account.100.presentation.v1.3")
+    presentationExpect(!first.localPresentationPeerIds.contains(3), "Empty records from previous versions do not appear in the customized list")
     first.avatarStyle = EliteAvatarStyle()
     first.defaultPresentationMask = EliteLocalPresentationOverride()
     first.setLocalPresentationOverride(peerId: 1, value: value)
@@ -77,6 +88,22 @@ func testEliteLocalPresentation() {
     presentationExpect(gradient.resolvedDuration == 8 && gradient.resolvedIntensity == 0.65 && gradient.resolvedColors.count == 2, "Invalid animation values cannot exhaust the renderer")
     gradient.colors = [0xff123456]
     presentationExpect(gradient.resolvedColors == [0x123456, 0x123456], "Colors are valid RGB even after malformed imports")
+    for mode in [EliteAvatarGradientAnimation.Mode.shift, .rotate, .aurora, .rainbow] {
+        var animation = EliteAvatarGradientAnimation(mode: mode)
+        let beginning = animation.axis(at: 0)
+        let end = animation.axis(at: 1)
+        presentationExpect(beginning == end, "Gradient geometry must join at the cycle boundary")
+        let quarter = animation.axis(at: 0.25)
+        presentationExpect(beginning != quarter, "Motion must move the gradient in space")
+        for frame in 0...32 {
+            let axis = animation.axis(at: Double(frame) / 32)
+            let delta = axis.end - axis.start
+            presentationExpect(delta.x * delta.x + delta.y * delta.y > 0.25, "A gradient must not collapse into one flat color mid-cycle")
+        }
+        animation.clockwise = false
+        let reversed = animation.axis(at: 0.75)
+        presentationExpect(abs(reversed.start.x - quarter.start.x) < 1e-12 && abs(reversed.end.y - quarter.end.y) < 1e-12, "Reverse direction follows the same trajectory backwards")
+    }
     first.setLocalPresentationOverride(peerId: -200, value: value)
     second.setLocalPresentationOverride(peerId: 1, value: value)
     first.setLocalPresentationOverride(peerId: 1, value: nil)
@@ -101,6 +128,7 @@ func testEliteLocalPresentation() {
         presentationExpect(photos.localAvatarURL(imageId: "../../profile") == nil, "Asset identity cannot traverse directories")
         presentationExpect(photos.localAvatarURL(imageId: imageId) != otherPhotos.localAvatarURL(imageId: imageId), "Photo directories are account isolated")
         photos.removeLocalAvatarImage(peerId: 1)
+        presentationExpect(photos.localPresentationPeerIds.isEmpty, "Removing the only custom photo also removes the list entry")
         presentationExpect(!FileManager.default.fileExists(atPath: photoURL.path), "Photo reset cleans up its durable asset")
         presentationExpect(otherPhotos.localPresentationOverride(peerId: 1)?.avatarImageId != nil, "Reset never touches another account's photo")
         do { try photos.setLocalAvatarImage(peerId: 2, data: Data("not an image".utf8)); fatalError("Must reject arbitrary file data") } catch EliteLocalAvatarError.invalidImage {} catch { fatalError("Unexpected image validation error") }

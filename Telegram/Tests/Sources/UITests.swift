@@ -30,6 +30,25 @@ class UITests: XCTestCase {
         XCTAssert(app.wait(for: .runningForeground, timeout: 10.0))
     }
 
+    func testPhoneEntryPrivacyDefaultsAndDeviceEditor() throws {
+        app.launch()
+        let start = app.buttons["Auth.Welcome.StartButton"]
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+
+        let editDevice = app.buttons["Auth.PhoneEntry.EditDevice"]
+        XCTAssertTrue(editDevice.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        let syncContacts = app.switches["Auth.PhoneEntry.SyncContacts"]
+        XCTAssertEqual(syncContacts.value as? String, "0")
+        syncContacts.tap()
+        XCTAssertEqual(syncContacts.value as? String, "1")
+
+        editDevice.tap()
+        let editor = app.descendants(matching: .any).matching(identifier: "Elite.DeviceEditor").firstMatch
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+    }
+
     func testSignUp() throws {
         deleteTestAccount(phone: "9996625296")
         app.launch()
@@ -84,9 +103,11 @@ class UITests: XCTestCase {
         XCTAssert(signUpButton.waitForExistence(timeout: 3.0))
         signUpButton.tap()
 
-        // Wait for post-signup UI to appear
-        sleep(10)
-        let description = app.debugDescription
-        XCTFail("UI DUMP:\n\(description)")
+        let reachedAccount = app.tabBars.firstMatch.waitForExistence(timeout: 15)
+        let hierarchy = XCTAttachment(string: app.debugDescription)
+        hierarchy.name = "Post-signup UI hierarchy"
+        hierarchy.lifetime = .keepAlways
+        add(hierarchy)
+        XCTAssertTrue(reachedAccount, "The account's main tab bar did not appear after signup.")
     }
 }

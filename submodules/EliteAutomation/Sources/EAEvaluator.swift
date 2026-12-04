@@ -7,6 +7,7 @@ public struct EAExecutionContext {
     public var runId: String
     public var dryRun: Bool
     public var variables: [String: EAValue]
+    var unavailablePreviewResults: [String: String] = [:]
     public var results: [String: EAValue]
     public init(accountId: String, event: EAEvent, automationId: String = "", runId: String = UUID().uuidString, dryRun: Bool = false, variables: [String: EAValue] = [:], results: [String: EAValue] = [:]) { self.accountId = accountId; self.event = event; self.automationId = automationId; self.runId = runId; self.dryRun = dryRun; self.variables = variables; self.results = results }
 }
@@ -21,15 +22,21 @@ public final class EAEvaluator {
         return current
     }
     public func evaluate(_ expression: EAExpression, context: EAExecutionContext) throws -> EAValue { return try self.value(expression, context: context, depth: 0) }
+    private func result(_ key: String, context: EAExecutionContext) throws -> EAValue {
+        if let action = context.unavailablePreviewResults[key] {
+            throw EAError.unavailable("The result of “\(action)” is only available during a live run")
+        }
+        return context.results[key] ?? .null
+    }
     private func value(_ expression: EAExpression, context: EAExecutionContext, depth: Int) throws -> EAValue {
         guard depth < 64 else { throw EAError.limit("Expression is nested too deeply") }
         switch expression {
         case let .literal(value): return value
         case let .variable(key):
             if let value = context.variables[key] { return value }
-            switch key { case "currentTime", "currentDate": return .date(Date().timeIntervalSince1970); case "weekday": return .number(Double(Calendar.current.component(.weekday, from: Date()))); case "lastResult": return context.results["last"] ?? .null; default: return self.property(key, values: context.variables) }
+            switch key { case "currentTime", "currentDate": return .date(Date().timeIntervalSince1970); case "weekday": return .number(Double(Calendar.current.component(.weekday, from: Date()))); case "lastResult": return try self.result("last", context: context); default: return self.property(key, values: context.variables) }
         case let .event(key): return self.property(key, values: context.event.values)
-        case let .result(key): return context.results[key] ?? .null
+        case let .result(key): return try self.result(key, context: context)
         case let .transform(input, id, arguments): return try self.registry.transform(id, value: self.value(input, context: context, depth: depth + 1), arguments: arguments.map { try self.value($0, context: context, depth: depth + 1) })
         case let .interpolate(parts):
             var result = ""

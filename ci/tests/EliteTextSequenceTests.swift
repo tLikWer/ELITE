@@ -7,6 +7,13 @@ private func expect(_ value: @autoclosure () -> Bool, _ message: String) {
 @main
 struct EliteTextSequenceTests {
     static func main() {
+        for blank in ["", " \t\n"] {
+            expect(EliteTextSequenceConfiguration.messageTextError(for: blank) != nil, "Empty messages must fail before sending")
+        }
+        let atLimit = String(repeating: "🙂", count: 2048)
+        expect(EliteTextSequenceConfiguration.messageTextError(for: atLimit) == nil, "Allow exactly 4096 UTF-16 units including emoji")
+        expect(EliteTextSequenceConfiguration.messageTextError(for: atLimit + "!") != nil, "Reject overlong messages before sending")
+        expect(EliteTextSequenceConfiguration.messageTextError(for: "\n Hello 🙂 \n") == nil, "Allow whitespace around real text")
         expect(EliteTextAnimationStyle.typing.frames(text: "Hello") == ["H", "He", "Hel", "Hell", "Hello"], "The initial send is H, not the complete secret text")
         expect(EliteTextAnimationStyle.cursor.frames(text: "Hi") == ["▒", "H", "H▒", "Hi"], "Cursor alternates with the revealed text")
         expect(EliteTextAnimationStyle.eraseAndType.frames(text: "Hi!") == ["H", "Hi", "Hi!", "Hi", "H", "Hi", "Hi!"], "Reveal before erasing; never begin with the complete draft")

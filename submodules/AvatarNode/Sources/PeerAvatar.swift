@@ -85,6 +85,36 @@ public func peerAvatarImageData(postbox: Postbox, peerReference: PeerReference?,
     }
 }
 
+private func elitePeerAvatarImage(account: Account, peer: EnginePeer, style: EliteAvatarStyle, size: CGSize, round: Bool, background: Bool) -> UIImage {
+    let settings = account.network.eliteSettings
+    let id = peer.id.toInt64()
+    var first = peer.debugDisplayTitle
+    var last = ""
+    if case let .user(user) = peer { first = user.firstName ?? ""; last = user.lastName ?? "" }
+    let local = settings.localPresentationOverride(peerId: id)
+    first = local?.firstName ?? first
+    last = local?.lastName ?? last
+    let title = settings.localDisplayTitle(peerId: id, original: peer.debugDisplayTitle, first: first, last: last)
+    let colors = background ? settings.avatarPresentationOverride(peerId: id, hasPhoto: peer.smallProfileImage != nil)?.gradientAnimation?.resolvedColors : nil
+    return eliteAvatarImage(style: style, first: first, last: last, title: title, size: size, round: round, drawBackground: background, colors: colors)
+}
+
+/// The same glyph and compositor used by profile avatars, embedded in a smaller tab icon.
+public func eliteTabAvatarArtwork(account: Account, peer: EnginePeer, size: CGSize, gradient: EliteAvatarGradientAnimation) -> (() -> UIView)? {
+    let settings = account.network.eliteSettings
+    let id = peer.id.toInt64()
+    guard gradient.mode != .still, settings.presentationMask(peerId: id).ghost != true,
+          let style = settings.resolvedAvatarStyle(peerId: id, hasPhoto: peer.smallProfileImage != nil),
+          eliteLocalAvatarImage(settings: settings, peerId: id, size: size, round: true) == nil else { return nil }
+    let glyph = elitePeerAvatarImage(account: account, peer: peer, style: style, size: size, round: true, background: false)
+    return {
+        let view = EliteAvatarGradientView(frame: CGRect(origin: .zero, size: size))
+        view.update(descriptor: gradient, foreground: glyph, peerId: id)
+        view.hierarchyVisible = true
+        return view
+    }
+}
+
 public func peerAvatarCompleteImage(account: Account, peer: EnginePeer, forceProvidedRepresentation: Bool = false, representation: TelegramMediaImageRepresentation? = nil, size: CGSize, round: Bool = true, font: UIFont = avatarPlaceholderFont(size: 13.0), drawLetters: Bool = true, fullSize: Bool = false, blurred: Bool = false) -> Signal<UIImage?, NoError> {
     let settings = account.network.eliteSettings
     if !forceProvidedRepresentation, settings.presentationMask(peerId: peer.id.toInt64()).ghost == true {
@@ -92,12 +122,7 @@ public func peerAvatarCompleteImage(account: Account, peer: EnginePeer, forcePro
     }
     if !forceProvidedRepresentation, let style = settings.resolvedAvatarStyle(peerId: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil) {
         if let image = eliteLocalAvatarImage(settings: settings, peerId: peer.id.toInt64(), size: size, round: round) { return .single(image) }
-        var first = peer.debugDisplayTitle; var last = ""
-        if case let .user(user) = peer { first = user.firstName ?? ""; last = user.lastName ?? "" }
-        let local = settings.localPresentationOverride(peerId: peer.id.toInt64())
-        first = local?.firstName ?? first; last = local?.lastName ?? last
-        let title = settings.localDisplayTitle(peerId: peer.id.toInt64(), original: peer.debugDisplayTitle, first: first, last: last)
-        return .single(eliteAvatarImage(style: style, first: first, last: last, title: title, size: size, round: round, colors: settings.avatarPresentationOverride(peerId: peer.id.toInt64(), hasPhoto: peer.smallProfileImage != nil)?.gradientAnimation?.resolvedColors))
+        return .single(elitePeerAvatarImage(account: account, peer: peer, style: style, size: size, round: round, background: true))
     }
 
     return peerAvatarCompleteImage(

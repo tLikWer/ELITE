@@ -90,7 +90,7 @@ private final class EliteTextSequenceJob {
 
     func start() {
         guard !self.cancelled.with({ $0 }) else { return }
-        guard !self.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, self.text.utf16.count <= 4096,
+        guard EliteTextSequenceConfiguration.messageTextError(for: self.text) == nil,
               self.peerId.namespace != Namespaces.Peer.SecretChat,
               self.configuration.animation == nil || !self.frames.isEmpty else { self.fail(.unavailable); return }
         self.lastDeliveryProgressTime = ProcessInfo.processInfo.systemUptime

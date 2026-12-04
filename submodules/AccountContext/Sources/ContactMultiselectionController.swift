@@ -49,6 +49,7 @@ public enum ContactMultiselectionControllerMode {
         public var disableChannels: Bool
         public var disableBots: Bool
         public var disableContacts: Bool
+        public var includeSecretChats: Bool
         
         public init(
             title: String,
@@ -61,7 +62,8 @@ public enum ContactMultiselectionControllerMode {
             onlyUsers: Bool = false,
             disableChannels: Bool = false,
             disableBots: Bool = false,
-            disableContacts: Bool = false
+            disableContacts: Bool = false,
+            includeSecretChats: Bool = false
         ) {
             self.title = title
             self.searchPlaceholder = searchPlaceholder
@@ -74,6 +76,7 @@ public enum ContactMultiselectionControllerMode {
             self.disableChannels = disableChannels
             self.disableBots = disableBots
             self.disableContacts = disableContacts
+            self.includeSecretChats = includeSecretChats
         }
     }
     

@@ -9,6 +9,7 @@ public final class AvatarBackgroundPickerController: UIViewController {
     private let context: AccountContext
     private let backgrounds: [AvatarBackground]
     private let finished: ([UInt32]) -> Void
+    private let originalColors: [UInt32]
     private let swatches = ComponentView<Empty>()
     private var picker = ComponentView<Empty>()
     private let preview = UIImageView()
@@ -22,6 +23,7 @@ public final class AvatarBackgroundPickerController: UIViewController {
     public init(context: AccountContext, title: String, colors: [UInt32], presets: [[UInt32]] = [], finished: @escaping ([UInt32]) -> Void) {
         self.context = context
         self.finished = finished
+        self.originalColors = colors.map { $0 & 0xffffff }
         let backgrounds = presets.filter { !$0.isEmpty }.map { AvatarBackground.gradient($0.prefix(4).map { $0 | 0xff000000 }, false) } + AvatarBackground.defaultBackgrounds
         self.backgrounds = backgrounds
         let colors = colors.prefix(4).map { $0 | 0xff000000 }
@@ -44,7 +46,10 @@ public final class AvatarBackgroundPickerController: UIViewController {
     }
     @objc private func cancel() { self.dismiss(animated: true) }
     @objc private func done() {
-        self.finished(self.selected.colors.map { $0 & 0xffffff })
+        let colors = self.selected.colors.map { $0 & 0xffffff }
+        // Telegram's picker edits four stops. Opening it and confirming a longer
+        // automation palette unchanged must preserve all of its original stops.
+        self.finished(colors == Array(self.originalColors.prefix(4)) ? self.originalColors : colors)
         self.dismiss(animated: true)
     }
     private func updateNavigationButtons() {

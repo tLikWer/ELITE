@@ -69,6 +69,135 @@ final class EliteAutomationTests: XCTestCase {
         XCTAssertNil(try EAStore(directory: directory, accountId: "b").snapshot().variables["name"])
         token.cancel(); try store.update { $0.variables["name"] = .text("Bob") }; XCTAssertEqual(observed, 1)
     }
+    func testSavedValueIsAvailableAsPreviousResultAndNamedBlockResult() throws {
+        let value = EABlock(id: "saved", kind: .setVariable, parameters: ["name": .literal(.text("score")), "value": .literal(.number(7))])
+        for expression: EAExpression in [.result("saved"), .variable("lastResult")] {
+            let workflow = EAAutomation(name: "Score", blocks: [value, .init(kind: .returnValue, parameters: ["value": expression])])
+            XCTAssertEqual(try self.execute(workflow, dryRun: true).result, .number(7))
+        }
+    }
+
+    func testNestedLoopsRestoreOuterItemAndIndex() throws {
+        let store = EAStore.inMemory(accountId: "a")
+        let inner = EABlock(kind: .forEach, parameters: ["list": .literal(.list([.text("inner")])), "item": .literal(.text("alias"))], children: [])
+        let outer = EABlock(kind: .forEach, parameters: ["list": .literal(.list([.text("A"), .text("B")])), "item": .literal(.text("alias"))],
+            children: [inner, self.set("seen", .interpolate([.variable("alias"), .variable("loop.item")])), self.set("index", .variable("loop.index"))])
+        let workflow = EAAutomation(name: "Nested", blocks: [self.set("alias", .literal(.text("before")), scope: "run"), outer, .init(kind: .returnValue, parameters: ["value": .variable("alias")])])
+        XCTAssertEqual(try self.execute(workflow, store: store).result, .text("before"))
+        XCTAssertEqual(store.snapshot().variables["seen"], .text("BB"))
+        XCTAssertEqual(store.snapshot().variables["index"], .number(2))
+    }
+
+    func testPreviewCanCallUnapprovedNetworkWorkflowWithoutSending() throws {
+        let store = EAStore.inMemory(accountId: "a"), host = TestHost()
+        let target = EAAutomation(name: "Send", blocks: [.init(kind: .action, component: "send")])
+        try store.update { $0.automations = [target] }
+        let caller = EAAutomation(name: "Caller", blocks: [.init(kind: .call, parameters: ["automationId": .literal(.text(target.id))])])
+        XCTAssertEqual(try self.execute(caller, store: store, host: host, dryRun: true).status, .succeeded)
+        XCTAssertEqual(try self.execute(caller, store: store, host: host).status, .failed)
+        XCTAssertTrue(host.calls.isEmpty)
+    }
+
+    func testTimeAndDurationAcceptedByEditorAlsoValidateAndExecute() throws {
+        let registry = self.registry()
+        let parameters: [EAParameterDescriptor] = [.init(id: "seconds", title: "Duration", types: [.duration]), .init(id: "start", title: "Time", types: [.time])]
+        registry.register(.init(id: "timing", title: "Timing", category: "Test", kind: .action, parameters: parameters))
+        let block = EABlock(kind: .action, component: "timing", parameters: ["seconds": .literal(.number(2.5)), "start": .literal(.date(123))])
+        let workflow = EAAutomation(name: "Timing", blocks: [block])
+        XCTAssertTrue(registry.validate(workflow).isEmpty)
+        XCTAssertEqual(try self.execute(workflow, registry: registry).status, .succeeded)
+        XCTAssertFalse(EAValueType.text.isCompatible(with: [.time, .duration]))
+    }
+
+    func testActionParameterConstraintsApplyToDraftsPreviewsAndLiveValues() throws {
+        let registry = self.registry()
+        let parameter = EAParameterDescriptor(id: "text", title: "Message", types: [.text])
+        registry.register(.init(id: "sendText", title: "Send", category: "Test", kind: .action, parameters: [parameter]))
+        registry.registerParameterValidator(for: "sendText", parameter: "text") { value in
+            guard case let .text(text) = value else { return "Unexpected type" }
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Add message text" : nil
+        }
+        func workflow(_ value: EAExpression) -> EAAutomation {
+            EAAutomation(name: "Send", blocks: [.init(id: "send", kind: .action, component: "sendText", parameters: ["text": value])])
+        }
+        for (invalid, message): (EAValue, String) in [(.text(" \n"), "Add message text"), (.null, "Choose Message"), (.number(1), "Message has an incompatible value")] {
+            let literal = workflow(.literal(invalid))
+            XCTAssertEqual(registry.validate(literal), [.init(severity: .error, message: message, path: "send")])
+            let dynamic = workflow(.event("input"))
+            XCTAssertTrue(registry.validate(dynamic).isEmpty)
+            for preview in [true, false] {
+                let host = TestHost()
+                let record = try self.execute(dynamic, registry: registry, host: host, event: self.event(values: ["input": invalid]), dryRun: preview)
+                XCTAssertEqual(record.status, .failed)
+                XCTAssertEqual(record.error, message)
+                XCTAssertTrue(host.calls.isEmpty)
+            }
+        }
+        let host = TestHost()
+        for expression: EAExpression in [.literal(.text("Hello")), .event("input")] {
+            let valid = workflow(expression)
+            XCTAssertTrue(registry.validate(valid).isEmpty)
+            for preview in [true, false] {
+                let previousCalls = host.calls.count
+                let record = try self.execute(valid, registry: registry, host: host, event: self.event(values: ["input": .text("Hello")]), dryRun: preview)
+                XCTAssertEqual(record.status, .succeeded)
+                XCTAssertEqual(record.steps.last?.input["text"], .text("Hello"))
+                XCTAssertEqual(host.calls.count, previousCalls + (preview ? 0 : 1))
+            }
+        }
+    }
+
+    func testPreviewUsesOneSettingsSnapshotForLaterActions() throws {
+        let registry = self.registry(), host = TestHost()
+        host.live["muted"] = .bool(false)
+        registry.registerPreview(for: "test") { values, context in
+            if let value = values["value"] { context.variables["muted"] = value }
+            return context.variables["muted"] ?? .null
+        }
+        let set = EABlock(kind: .action, component: "test", parameters: ["value": .literal(.bool(true))])
+        let get = EABlock(kind: .action, component: "test")
+        let workflow = EAAutomation(name: "Mute", blocks: [set, get, .init(kind: .returnValue, parameters: ["value": .variable("lastResult")])])
+        let record = try self.execute(workflow, registry: registry, host: host, dryRun: true)
+        XCTAssertEqual(record.status, .succeeded)
+        XCTAssertEqual(record.result, .bool(true))
+        XCTAssertEqual(host.live["muted"], .bool(false))
+        XCTAssertTrue(host.calls.isEmpty)
+    }
+
+    func testAskEachTimeUsesSampleOnlyInPreviewAndCancelStopsTheSend() throws {
+        let registry = self.registry()
+        registry.register(.askForText)
+        let host = TestHost()
+        let prompt = EABlock(kind: .action, component: EAComponentDescriptor.askForText.id, parameters: ["previewResult": .literal(.text("Demo"))])
+        let send = EABlock(kind: .action, component: "send", parameters: ["value": .interpolate([.literal(.text("Answer: ")), .result(prompt.id)])])
+        let workflow = EAAutomation(name: "Ask and send", blocks: [prompt, send], permissions: ["telegram.write"])
+        let preview = try self.execute(workflow, registry: registry, host: host, dryRun: true)
+        XCTAssertEqual(preview.status, .succeeded)
+        XCTAssertEqual(preview.steps.last?.input["value"], .text("Answer: Demo"))
+        XCTAssertTrue(host.calls.isEmpty)
+        host.operation = { request, complete in
+            complete(.success(request.action == prompt.component ? .text("Actual") : .bool(true)))
+            return nil
+        }
+        let live = try self.execute(workflow, registry: registry, host: host)
+        XCTAssertEqual(live.status, .succeeded)
+        XCTAssertEqual(host.calls.last?.parameters["value"], .text("Answer: Actual"))
+        host.calls.removeAll()
+        host.operation = { _, complete in complete(.failure(EAError.cancelled)); return nil }
+        let cancelled = try self.execute(workflow, registry: registry, host: host)
+        XCTAssertEqual(cancelled.status, .cancelled)
+        XCTAssertEqual(host.calls.map(\.action), [prompt.component])
+    }
+
+    func testPreviewDoesNotTakeFalseBranchOnUnknownServerResult() throws {
+        let send = EABlock(kind: .action, component: "send")
+        let branch = EABlock(kind: .condition, condition: .compare(.result(send.id), .equal, .literal(.bool(true)), caseSensitive: false))
+        let record = try self.execute(EAAutomation(name: "Server result", blocks: [send, branch]), dryRun: true)
+        XCTAssertEqual(record.status, .failed)
+        XCTAssertTrue(record.error?.contains("live run") == true)
+        XCTAssertEqual(record.steps.map(\.blockId), [send.id])
+    }
+
     func testFailedTransactionIsAtomic() throws {
         let store = EAStore.inMemory(accountId: "a")
         XCTAssertThrowsError(try store.update { $0.variables["x"] = .number(1); throw EAError.invalid("abort") })
@@ -106,6 +235,47 @@ final class EliteAutomationTests: XCTestCase {
         state.history.append(run("new", workflow: "a", status: .succeeded))
         state.clearCompletedRuns(shown, for: "a")
         XCTAssertEqual(state.runHistory(for: nil).map(\.id), ["new", "other", "active"])
+    }
+
+    func testExportFollowsEachGestureAndNestedButtonReferences() throws {
+        let source = EAStore.inMemory(accountId: "a")
+        let hold = EAAutomation(name: "Hold", trigger: "button.pressed")
+        let twice = EAAutomation(name: "Twice", trigger: "button.pressed")
+        let counter = EAButton(title: "Counter", longPressAutomationId: hold.id, doublePressAutomationId: twice.id)
+        let reset = EABlock(kind: .action, component: "button.reset", parameters: ["buttonId": .literal(.text(counter.id))])
+        let owner = EAAutomation(name: "Reset", blocks: [.init(kind: .condition, otherwise: [reset], condition: .all([]))])
+        var doubleAction = twice
+        doubleAction.blocks = [reset] // The gesture also edits its own button.
+        let unrelated = EAButton(title: "Other")
+        try source.update { $0.automations = [hold, doubleAction, owner]; $0.buttons = [counter, unrelated] }
+
+        for root in [hold, twice, owner] {
+            let target = EAStore.inMemory(accountId: "b")
+            let review = try target.reviewImport(data: source.export(automationIds: [root.id]), registry: self.registry())
+            try target.importReviewed(review, permissions: review.requiredPermissions)
+            let state = target.snapshot()
+            XCTAssertEqual(state.buttons.count, 1)
+            let imported = try XCTUnwrap(state.buttons.first)
+            XCTAssertEqual(imported.title, counter.title)
+            XCTAssertNotEqual(imported.id, counter.id)
+            XCTAssertEqual(imported.automationId, "")
+            XCTAssertEqual(imported.longPressAutomationId, state.automations.first { $0.name == hold.name }?.id)
+            let importedDouble = try XCTUnwrap(state.automations.first { $0.name == twice.name })
+            XCTAssertEqual(imported.doublePressAutomationId, importedDouble.id)
+            XCTAssertEqual(importedDouble.blocks.first?.parameters["buttonId"], .literal(.text(imported.id)))
+            if root.id == owner.id {
+                let workflow = try XCTUnwrap(state.automations.first { $0.name == owner.name })
+                XCTAssertEqual(workflow.blocks.first?.otherwise.first?.parameters["buttonId"], .literal(.text(imported.id)))
+            }
+        }
+        let target = EAStore.inMemory(accountId: "c")
+        let standalone = try target.reviewImport(data: source.export(automationIds: [], buttonIds: [unrelated.id]), registry: self.registry())
+        XCTAssertTrue(standalone.automations.isEmpty)
+        XCTAssertEqual(standalone.buttons.map(\.id), [unrelated.id])
+        try target.importReviewed(standalone, permissions: [])
+        XCTAssertEqual(target.snapshot().buttons.map(\.title), [unrelated.title])
+        XCTAssertThrowsError(try source.export(automationIds: [], buttonIds: ["removed"]))
+
     }
 
     func testSharingDraftIncludesLinkedWorkflowsAndLeavesLiveVersionUntouched() throws {
@@ -522,6 +692,18 @@ final class EliteAutomationTests: XCTestCase {
         let record = try self.execute(get, store: store, host: host, event: self.event(values: ["buttonId": .text(button.id)]))
         guard case let .object(fields) = record.result else { return XCTFail("Expected button state") }
         XCTAssertEqual(fields["state"], .text("active")); XCTAssertEqual(fields["icon"], .text("eye.slash"))
+    }
+    func testChoosingButtonAppearanceReplacesOnlyTheEditedOverride() {
+        var button = EAButton(title: "Read receipts", icon: "eye", appearance: [
+            "icon": .text("hourglass"), "title": .text("Working"), "badge": .text("3"), "haptic": .bool(true)
+        ])
+        XCTAssertEqual(button.resolvingAppearance().icon, "hourglass")
+        button.editBaseAppearance(replacing: ["icon"]) { $0.icon = "eye" }
+        let displayed = button.resolvingAppearance()
+        XCTAssertEqual(displayed.icon, "eye")
+        XCTAssertEqual(displayed.badge, "3")
+        XCTAssertEqual(displayed.appearance["haptic"], .bool(true))
+        XCTAssertEqual(displayed.pressValues(gesture: "long")["buttonTitle"], .text("Working"))
     }
     func testTypedMagicValuesAndPreviousResultsResolveToButtonAppearance() throws {
         let registry = self.registry(), store = EAStore.inMemory(accountId: "a"), button = EAButton(title: "Typed")

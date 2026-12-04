@@ -1436,6 +1436,7 @@ private final class ItemComponent: Component {
                             }
                         }
                         iconTransition.setFrame(view: imageIconView, frame: iconFrame)
+                        TabBarLiveIcon.display(iconImage, in: imageIconView)
                     }
                 }
             case let .customItem(customItem):
@@ -1514,6 +1515,7 @@ private final class ItemComponent: Component {
                     let iconFrame = CGRect(origin: CGPoint(x: floor((availableSize.width - iconSize.width) * 0.5), y: imageIconY(regular: 8.0, height: iconSize.height)), size: iconSize)
                     iconMaxX = iconFrame.maxX
                     if let imageIconView = imageIcon.view {
+                        TabBarLiveIcon.display(nil, in: imageIconView)
                         if imageIconView.superview == nil {
                             if let badgeView = self.badge {
                                 self.contextContainerView.contentView.insertSubview(imageIconView, belowSubview: badgeView)

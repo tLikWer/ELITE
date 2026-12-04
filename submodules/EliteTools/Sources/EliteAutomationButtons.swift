@@ -135,36 +135,53 @@ final class EliteAutomationButtonsController: EliteListController {
     }
     private func create() {
         guard let store = self.store else { return }
-        let document = EAAutomation(name: self.l("Новая кнопка", "New Button"), trigger: "button.pressed", enabled: true)
-        let button = EAButton(title: document.name, order: store.snapshot().buttons.count, automationId: document.id, appearance: ["editorDraft": .bool(true)])
-        do {
-            try store.update { state in
-                state.drafts[document.id] = document
-                state.buttons.append(button)
-            }
-            self.push(EliteAutomationButtonController(context: self.context, store: store, buttonId: button.id))
-        }
-        catch { eliteAlert(self, context: self.context, title: self.l("Не удалось создать кнопку", "Could not create button"), text: error.localizedDescription) }
+        let button = EAButton(title: self.l("Новая кнопка", "New Button"), automationId: UUID().uuidString, appearance: ["editorDraft": .bool(true)])
+        self.push(EliteAutomationButtonController(context: self.context, store: store, buttonId: button.id, newButton: EliteNewButton(button)))
+    }
+}
+
+// The editor can be opened, inspected and dismissed without adding a blank button.
+// Its first actual edit stores the definition and any gesture draft together.
+private final class EliteNewButton {
+    private(set) var initial: EAButton?
+    init(_ button: EAButton) { self.initial = button }
+
+    func resolve(_ stored: EAButton?) -> EAButton? {
+        if stored != nil { self.initial = nil }
+        return stored ?? self.initial
+    }
+
+    func insertIfNeeded(in state: inout EAState) {
+        guard var button = self.initial, !state.buttons.contains(where: { $0.id == button.id }) else { return }
+        let last = state.buttons.map(\.order).max() ?? -1
+        button.order = last == Int.max ? last : last + 1
+        state.buttons.append(button)
     }
 }
 
 private class EliteButtonPage: EliteListController {
     let store: EAStore
     let buttonId: String
-    var button: EAButton? { self.store.snapshot().buttons.first { $0.id == self.buttonId } }
+    let newButton: EliteNewButton?
+    var button: EAButton? {
+        let stored = self.store.snapshot().buttons.first { $0.id == self.buttonId }
+        return self.newButton?.resolve(stored) ?? stored
+    }
 
-    init(context: AccountContext, store: EAStore, buttonId: String, title: String) {
+    init(context: AccountContext, store: EAStore, buttonId: String, title: String, newButton: EliteNewButton? = nil) {
+        self.newButton = newButton
         self.store = store
         self.buttonId = buttonId
         super.init(context: context, title: title)
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func update(_ change: (inout EAButton) -> Void) {
+    func update(clearing overrides: [String] = [], _ change: (inout EAButton) -> Void) {
         do {
             try self.store.update { state in
+                self.newButton?.insertIfNeeded(in: &state)
                 guard let index = state.buttons.firstIndex(where: { $0.id == self.buttonId }) else { throw EAError.invalid(self.l("Кнопка удалена", "Button removed")) }
-                change(&state.buttons[index])
+                state.buttons[index].editBaseAppearance(replacing: overrides, change)
             }
             self.reloadEntries()
         }
@@ -184,9 +201,15 @@ private final class EliteAutomationButtonController: EliteButtonPage {
     private var session: EliteAutomationEditorSession? { self.sessions[self.activeGesture] }
     private var workflow: EliteAutomationWorkflowEditor? { self.editors[self.activeGesture] }
 
-    init(context: AccountContext, store: EAStore, buttonId: String) {
-        super.init(context: context, store: store, buttonId: buttonId, title: eliteText(context, "Кнопка", "Button"))
-        self.openGesture("tap")
+    init(context: AccountContext, store: EAStore, buttonId: String, newButton: EliteNewButton? = nil) {
+        super.init(context: context, store: store, buttonId: buttonId, title: eliteText(context, "Кнопка", "Button"), newButton: newButton)
+        let state = store.snapshot()
+        let configured = self.button.flatMap { button in
+            ["tap", "long", "double"].first { gesture in
+                self.gestureDocument(gesture, button: button, state: state)?.blocks.isEmpty == false
+            }
+        }
+        self.openGesture(configured ?? "tap")
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func listTitle() -> String { self.button?.title ?? self.l("Кнопка", "Button") }
@@ -205,13 +228,15 @@ private final class EliteAutomationButtonController: EliteButtonPage {
                     guard let self else { return }
                     self.nameInput = text
                     let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !name.isEmpty { self.update { $0.title = name } }
+                    if !name.isEmpty { self.update(clearing: ["title"]) { $0.title = name } }
                 }, action: { [weak self] in self?.view.endEditing(true) })
             },
             .custom { [weak self] data in
                 ItemListDisclosureItem(presentationData: data, icon: eaAutomationIcon(name: appearance.icon, color: eaColor(appearance.color)), title: self?.l("Внешний вид", "Appearance") ?? "", label: "", sectionId: 0, style: .blocks, action: { [weak self] in self?.openOptions(.appearance) })
             }
-        ], [.action(self.l("Жест", "Gesture"), self.gestureTitle(self.activeGesture) + (self.session?.document.enabled == false ? self.l(" · Выключен", " · Off") : ""), { [weak self] in self?.chooseGesture() })]]
+        ], [.action(self.l("Показывать в чатах", "Show in Chats"), eaAudienceTitle(button.visibility, context: self.context, forChats: true) ?? self.l("Своё условие", "Custom Condition"), { [weak self] in
+            self?.chooseVisibility()
+        })], [.action(self.l("Редактировать жест", "Edit Gesture"), self.gestureTitle(self.activeGesture) + (self.session?.document.enabled == false ? self.l(" · Выключен", " · Off") : ""), { [weak self] in self?.chooseGesture() })]]
         if self.session?.document.blocks.isEmpty == true {
             result.append([.action(self.l("Переключать настройку", "Toggle a Setting"), "", { [weak self] in self?.buildToggle() })])
         }
@@ -221,16 +246,27 @@ private final class EliteAutomationButtonController: EliteButtonPage {
             result.append([.action(self.l("Проверить без отправки", "Test Without Sending"), "", { [weak self] in
                 guard let self, let button = self.button else { return }
                 let appearance = self.appearance(of: button)
-                var inputs = appearance.pressValues(gesture: self.activeGesture)
-                inputs["buttonTitle"] = .text(appearance.title)
+                let inputs = appearance.pressValues(gesture: self.activeGesture)
                 eaRun(self, session: session, dryRun: true, buttonInputs: inputs)
             })])
         }
         if let error = self.session?.error { result.append([.info(error)]) }
         return result
     }
+    private func chooseVisibility() {
+        guard let button, let session else { return }
+        let title = self.l("Показывать в чатах", "Show in Chats")
+        eaChooseAudience(self, title: title, condition: button.visibility, forChats: true, custom: { [weak self] in
+            guard let self else { return }
+            self.push(EliteAutomationConditionController(context: self.context, session: session, condition: button.visibility ?? .all([]), forChats: true) { [weak self] value in
+                self?.update { $0.visibility = value == .all([]) ? nil : value }
+            })
+        }) { [weak self] value in
+            self?.update { $0.visibility = value }
+        }
+    }
     private func openOptions(_ page: EliteButtonOptionsController.Page) {
-        self.push(EliteButtonOptionsController(context: self.context, store: self.store, buttonId: self.buttonId, page: page))
+        self.push(EliteButtonOptionsController(context: self.context, store: self.store, buttonId: self.buttonId, page: page, newButton: self.newButton))
     }
     private func options() {
         guard let button else { return }
@@ -238,6 +274,11 @@ private final class EliteAutomationButtonController: EliteButtonPage {
             (self.l("Настройки кнопки", "Button Settings"), false, { [weak self] in self?.openOptions(.settings) })
         ]
         if let session {
+            if session.document.condition == nil {
+                actions.append((self.l("Добавить условие для жеста", "Add Gesture Condition"), false, { [weak self] in
+                    guard let self else { return }; self.workflow?.editCondition(from: self, forChats: true)
+                }))
+            }
             if !session.document.blocks.isEmpty {
                 let title = session.document.enabled ? self.l("Выключить этот жест", "Turn Off This Gesture") : self.l("Включить этот жест", "Turn On This Gesture")
                 actions.append((title, false, { [weak self] in session.change { $0.enabled.toggle() }; self?.reloadEntries() }))
@@ -245,8 +286,23 @@ private final class EliteAutomationButtonController: EliteButtonPage {
             if session.canUndo { actions.append((self.l("Отменить изменение", "Undo Edit"), false, { [weak self] in session.undo(); self?.reloadEntries() })) }
             if session.canRedo { actions.append((self.l("Повторить изменение", "Redo Edit"), false, { [weak self] in session.redo(); self?.reloadEntries() })) }
         }
+        if button.appearance["editorDraft"]?.bool != true {
+            actions.append((self.l("Экспортировать сохранённую кнопку", "Export Saved Button"), false, { [weak self] in
+                guard let self else { return }
+                eaShareAutomationPackage(self, store: self.store, buttonIds: [self.buttonId])
+            }))
+        }
         actions.append((self.l("Удалить кнопку", "Delete Button"), true, { [weak self] in self?.confirmRemoval() }))
         eliteActions(self, context: self.context, title: button.title, actions: actions)
+    }
+    private func finishInlineEditing() {
+        self.view.endEditing(true)
+        for session in self.sessions.values { session.finishInlineEditing() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        self.finishInlineEditing()
     }
     private func confirmRemoval() {
         guard let button else { return }
@@ -258,6 +314,7 @@ private final class EliteAutomationButtonController: EliteButtonPage {
         eliteActions(self, context: self.context, title: question, actions: [(self.l("Удалить кнопку", "Delete Button"), true, { [weak self] in
             guard let self else { return }
             do {
+                self.finishInlineEditing()
                 try self.store.update { state in
                     state.buttons.removeAll { $0.id == self.buttonId }
                     let linked = EAAutomationLibrary.buttonAutomationIds(in: state)
@@ -289,7 +346,21 @@ private final class EliteAutomationButtonController: EliteButtonPage {
         self.workflow?.reorder(from: from, to: to, offset: self.workflowOffset) ?? false
     }
     private func chooseGesture() {
-        self.choices(self.l("Нажатие", "Press"), labels: ["tap", "long", "double"].map(self.gestureTitle)) { [weak self] index in self?.openGesture(["tap", "long", "double"][index]) }
+        guard let button else { return }
+        let state = self.store.snapshot()
+        let gestures = ["tap", "long", "double"]
+        let labels = gestures.map { gesture -> String in
+            let title = self.gestureTitle(gesture)
+            guard let document = self.gestureDocument(gesture, button: button, state: state), !document.blocks.isEmpty else {
+                return title + self.l(" · Добавить действия", " · Add Actions")
+            }
+            return document.enabled ? title : title + self.l(" · Выключен", " · Off")
+        }
+        self.choices(self.l("Для какого жеста настроить действия?", "Which gesture do you want to edit?"), labels: labels) { [weak self] index in self?.openGesture(gestures[index]) }
+    }
+    private func gestureDocument(_ gesture: String, button: EAButton, state: EAState) -> EAAutomation? {
+        let id = self.linkedId(gesture, button: button) ?? self.draftId(gesture)
+        return self.sessions[gesture]?.document ?? state.drafts[id] ?? state.automations.first { $0.id == id }
     }
     private func linkedId(_ gesture: String, button: EAButton) -> String? {
         switch gesture {
@@ -310,12 +381,14 @@ private final class EliteAutomationButtonController: EliteButtonPage {
             let saved = state.automations.first { $0.id == id }
             let document = saved ?? EAAutomation(id: id, name: button.title + " — " + self.gestureTitle(gesture), trigger: "button.pressed", enabled: true)
             let session = self.sessions.values.first { $0.document.id == id } ?? EliteAutomationEditorSession(context: self.context, store: self.store, document: document)
+            if let newButton { session.prepareDraft = { state in newButton.insertIfNeeded(in: &state) } }
             self.sessions[gesture] = session
             self.editors[gesture] = EliteAutomationWorkflowEditor(context: self.context, session: session)
         }
         self.reloadEntries()
     }
     private func save() {
+        self.finishInlineEditing()
         guard let button else { return }
         let name = (self.nameInput ?? button.title).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
@@ -323,44 +396,62 @@ private final class EliteAutomationButtonController: EliteButtonPage {
             return
         }
         let state = self.store.snapshot()
-        var pending: [(String, EliteAutomationEditorSession)] = []
+        var pending: [(gesture: String, session: EliteAutomationEditorSession, document: EAAutomation)] = []
         var seen = Set<String>()
         for gesture in ["tap", "long", "double"] {
             let linked = self.linkedId(gesture, button: button)
             let id = linked ?? self.draftId(gesture)
-            let restored = state.drafts[id].map { EliteAutomationEditorSession(context: self.context, store: self.store, document: $0) }
-            guard let session = self.sessions[gesture] ?? restored, seen.insert(id).inserted else { continue }
-            // Merely inspecting Double Tap must never install a recognizer in a chat.
-            if linked == nil && session.document.blocks.isEmpty { continue }
+            let session = self.sessions[gesture] ?? state.drafts[id].map { EliteAutomationEditorSession(context: self.context, store: self.store, document: $0) }
+            guard let session, seen.insert(id).inserted else { continue }
+            var document = session.document
+            if linked == nil && document.blocks.isEmpty { continue }
             if button.appearance["editorDraft"]?.bool == true || linked == nil {
-                session.change { $0.name = gesture == "tap" ? name : name + " — " + self.gestureTitle(gesture) }
+                document.name = gesture == "tap" ? name : name + " — " + self.gestureTitle(gesture)
             }
-            if linked != nil, state.drafts[id] == nil, state.automations.contains(where: { $0 == session.document }), button.appearance["editorDraft"]?.bool != true { continue }
-            pending.append((gesture, session))
+            if linked != nil, state.drafts[id] == nil, state.automations.contains(document), button.appearance["editorDraft"]?.bool != true { continue }
+            pending.append((gesture, session, document))
         }
 
-        func next(_ index: Int) {
-            guard index < pending.count else {
+        let documents = pending.map { $0.document }
+        let permissions = pending.map { $0.session.requiredPermissions(editing: documents).subtracting($0.document.permissions) }
+        let missing = permissions.reduce(into: Set<String>()) { $0.formUnion($1) }
+        let save = { [weak self] in
+            guard let self else { return }
+            do {
+                try self.store.update { current in
+                    self.newButton?.insertIfNeeded(in: &current)
+                    guard let index = current.buttons.firstIndex(where: { $0.id == self.buttonId }) else {
+                        throw EAError.invalid(self.l("Кнопка удалена", "Button removed"))
+                    }
+                    for (offset, entry) in pending.enumerated() {
+                        var document = entry.document
+                        guard self.linkedId(entry.gesture, button: current.buttons[index]) == self.linkedId(entry.gesture, button: button),
+                              current.drafts[document.id] == state.drafts[document.id],
+                              current.automations.first(where: { $0.id == document.id }) == state.automations.first(where: { $0.id == document.id }) else {
+                            throw EAError.invalid(self.l("Сценарий изменился. Откройте кнопку снова.", "The workflow changed. Reopen the button."))
+                        }
+                        document.permissions.formUnion(permissions[offset])
+                        try entry.session.save(document: document, in: &current)
+                        switch entry.gesture {
+                        case "long": current.buttons[index].longPressAutomationId = document.id
+                        case "double": current.buttons[index].doublePressAutomationId = document.id
+                        default: current.buttons[index].automationId = document.id
+                        }
+                    }
+                    current.buttons[index].appearance.removeValue(forKey: "editorDraft")
+                }
                 (self.navigationController as? NavigationController)?.filterController(self, animated: true)
-                return
+            } catch {
+                eliteAlert(self, context: self.context, title: self.l("Не удалось сохранить кнопку", "Could Not Save Button"), text: error.localizedDescription)
             }
-            let (gesture, session) = pending[index]
-            let expected = self.linkedId(gesture, button: button)
-            eaSaveAutomation(self, session: session, onSave: { state in
-                guard let position = state.buttons.firstIndex(where: { $0.id == self.buttonId }),
-                      self.linkedId(gesture, button: state.buttons[position]) == expected else {
-                    throw EAError.invalid(self.l("Кнопка изменилась. Откройте её снова.", "The button changed. Open it again."))
-                }
-                switch gesture {
-                case "long": state.buttons[position].longPressAutomationId = session.document.id
-                case "double": state.buttons[position].doublePressAutomationId = session.document.id
-                default: state.buttons[position].automationId = session.document.id
-                }
-                if index + 1 == pending.count { state.buttons[position].appearance.removeValue(forKey: "editorDraft") }
-            }, completion: { next(index + 1) })
         }
-        self.view.endEditing(true)
-        next(0)
+        if missing.isEmpty { save() }
+        else {
+            let permissionsText = missing.sorted().map { eaPermissionTitle($0, context: self.context) }.joined(separator: "\n")
+            eliteActions(self, context: self.context, title: self.l("Разрешить эти действия?\n", "Allow These Actions?\n") + permissionsText, actions: [
+                (self.l("Разрешить и сохранить", "Allow and Save"), false, save)
+            ])
+        }
     }
 }
 
@@ -369,7 +460,7 @@ private final class EliteButtonOptionsController: EliteButtonPage {
     private let page: Page
     private var photoPicker: EliteLocalAvatarPhotoPicker?
 
-    init(context: AccountContext, store: EAStore, buttonId: String, page: Page) {
+    init(context: AccountContext, store: EAStore, buttonId: String, page: Page, newButton: EliteNewButton? = nil) {
         self.page = page
         let title: String
         switch page {
@@ -377,7 +468,7 @@ private final class EliteButtonOptionsController: EliteButtonPage {
         case .settings: title = eliteText(context, "Настройки кнопки", "Button Settings")
         case .order: title = eliteText(context, "Место на панели", "Toolbar Position")
         }
-        super.init(context: context, store: store, buttonId: buttonId, title: title)
+        super.init(context: context, store: store, buttonId: buttonId, title: title, newButton: newButton)
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -393,18 +484,25 @@ private final class EliteButtonOptionsController: EliteButtonPage {
                 .toggle(self.l("Значок показывает режим прочтений", "Show Read Receipt Mode on Icon"), automaticIcon, { [weak self] value in self?.update { $0.appearance["bindAnonymous"] = .bool(value) } })
             ]
             if !automaticIcon {
-                iconRows.append(.action(self.l("Значок", "Icon"), "", { [weak self] in guard let self else { return }; self.push(EliteAutomationIconController(context: self.context) { [weak self] value in self?.update { $0.icon = value } }) }))
+                iconRows.append(.action(self.l("Значок", "Icon"), "", { [weak self] in guard let self else { return }; self.push(EliteAutomationIconController(context: self.context) { [weak self] value in self?.update(clearing: ["icon"]) { $0.icon = value } }) }))
                 iconRows.append(.action(self.l("Своё изображение", "Choose Image"), "", { [weak self] in self?.chooseImage() }))
-                if !button.icon.hasPrefix("elite-png:") {
-                    iconRows.append(.action(self.l("Цвет значка", "Icon Color"), "", { [weak self] in self?.color(button.color) { $0.color = $1 } }))
+                if !resolved.icon.hasPrefix("elite-png:") {
+                    iconRows.append(.colorSwatch(self.l("Цвет значка", "Icon Color"), eaColor(resolved.color), { [weak self] in self?.color(resolved.color, key: "color") { $0.color = $1 } }))
                 }
             }
-            if button.gradient.isEmpty {
-                iconRows.append(.action(self.l("Цвет фона", "Background Color"), "", { [weak self] in self?.color(button.background) { $0.background = $1 } }))
+            if resolved.gradient.isEmpty {
+                let title = self.l("Цвет фона", "Background Color")
+                let pick: () -> Void = { [weak self] in self?.color(resolved.background, key: "background") { $0.background = $1 } }
+                let hex = resolved.background.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+                if hex.count == 8 && hex.hasSuffix("00") {
+                    iconRows.append(.action(title, self.l("Прозрачный", "Transparent"), pick))
+                } else {
+                    iconRows.append(.colorSwatch(title, eaColor(resolved.background), pick))
+                }
             }
             var sections: [[EliteRow]] = [[.custom { data in EliteButtonPreviewItem(button: resolved, background: data.theme.list.itemBlocksBackgroundColor) }], iconRows + [
-             .action(self.l("Градиент", "Gradient"), button.gradient.isEmpty ? self.l("Нет", "None") : self.l("Включён", "Enabled"), { [weak self] in self?.gradient() }),
-             .action(self.l("Непрозрачность", "Opacity"), eaValueTitle(.number(button.opacity * 100)) + "%", { [weak self] in guard let self else { return }; self.choices(self.l("Непрозрачность", "Opacity"), labels: ["25%", "50%", "75%", "100%"]) { [weak self] index in self?.update { $0.opacity = [0.25, 0.5, 0.75, 1][index] } } }),
+             .action(self.l("Градиент", "Gradient"), resolved.gradient.isEmpty ? self.l("Нет", "None") : self.l("Включён", "Enabled"), { [weak self] in self?.gradient() }),
+             .action(self.l("Непрозрачность", "Opacity"), eaValueTitle(.number(resolved.opacity * 100)) + "%", { [weak self] in guard let self else { return }; self.choices(self.l("Непрозрачность", "Opacity"), labels: ["25%", "50%", "75%", "100%"]) { [weak self] index in self?.update(clearing: ["opacity"]) { $0.opacity = [0.25, 0.5, 0.75, 1][index] } } }),
              .action(self.l("Анимация при появлении", "Appearance Animation"), animation.1, { [weak self] in
                  guard let self else { return }
                  self.choices(self.l("Анимация при появлении", "Appearance Animation"), labels: animations.map { $0.1 }) { [weak self] index in
@@ -415,12 +513,12 @@ private final class EliteButtonOptionsController: EliteButtonPage {
                      }
                  }
              }),
-             .namedInput(self.l("Метка", "Badge"), self.l("Текст или число", "Text or number"), button.badge, { [weak self] value in self?.update { $0.badge = value } })]]
-            if !button.gradient.isEmpty {
-                sections[1].append(.action(self.l("Убрать градиент", "Remove Gradient"), "", { [weak self] in self?.update { $0.gradient = [] } }))
+             .namedInput(self.l("Метка", "Badge"), self.l("Текст или число", "Text or number"), resolved.badge, { [weak self] value in self?.update(clearing: ["badge"]) { $0.badge = value } })]]
+            if !resolved.gradient.isEmpty {
+                sections[1].append(.action(self.l("Убрать градиент", "Remove Gradient"), "", { [weak self] in self?.update(clearing: ["gradient"]) { $0.gradient = [] } }))
             }
-            if button.background != "#00000000" {
-                sections[1].append(.action(self.l("Сделать фон прозрачным", "Make Background Transparent"), "", { [weak self] in self?.update { $0.background = "#00000000"; $0.gradient = [] } }))
+            if resolved.background != "#00000000" {
+                sections[1].append(.action(self.l("Сделать фон прозрачным", "Make Background Transparent"), "", { [weak self] in self?.update(clearing: ["background", "gradient"]) { $0.background = "#00000000"; $0.gradient = [] } }))
             }
             return sections
         case .order:
@@ -431,28 +529,31 @@ private final class EliteButtonOptionsController: EliteButtonPage {
                 .check(self.l("После «", "After “") + other.title + self.l("»", "”"), previous == other.id, { [weak self] in self?.move(after: other.id) })
             }]
         case .settings:
+            let resolved = self.appearance(of: button)
             var sections: [[EliteRow]] = [[.header(self.l("Поведение", "Behavior")),
              .toggle(self.l("Тактильный отклик", "Haptic Feedback"), button.appearance["haptic"]?.bool ?? false, { [weak self] value in self?.update { $0.appearance["haptic"] = .bool(value) } }),
-             .action(self.l("Состояние", "State"), self.buttonStateTitle(button.state), { [weak self] in guard let self else { return }; self.choices(self.l("Состояние", "State"), labels: EAButtonState.allCases.map(self.buttonStateTitle)) { [weak self] index in self?.update { $0.state = EAButtonState.allCases[index] } } }),
-             .toggle(self.l("Разрешить нажатия", "Allow Taps"), button.enabled, { [weak self] value in self?.update { $0.enabled = value } }),
-             .toggle(self.l("Показывать на панели", "Show in Toolbar"), button.visible, { [weak self] value in self?.update { $0.visible = value } })],
-            [.action(self.l("Показывать в чатах", "Show in Chats"), self.visibilityTitle(button.visibility), { [weak self] in self?.visibility() })]]
+             .action(self.l("Состояние", "State"), self.buttonStateTitle(resolved.state), { [weak self] in guard let self else { return }; self.choices(self.l("Состояние", "State"), labels: EAButtonState.allCases.map(self.buttonStateTitle)) { [weak self] index in self?.update(clearing: ["state"]) { $0.state = EAButtonState.allCases[index] } } }),
+             .toggle(self.l("Разрешить нажатия", "Allow Taps"), resolved.enabled, { [weak self] value in self?.update(clearing: ["enabled"]) { $0.enabled = value } }),
+             .toggle(self.l("Показывать на панели", "Show in Toolbar"), resolved.visible, { [weak self] value in self?.update(clearing: ["visible"]) { $0.visible = value } })]]
             let ordered = self.orderedButtons()
             if ordered.count > 1, let index = ordered.firstIndex(where: { $0.id == button.id }) {
-                sections[1].append(.action(self.l("Место на панели", "Toolbar Position"), String(index + 1) + self.l(" из ", " of ") + String(ordered.count), { [weak self] in
+                sections[0].append(.action(self.l("Место на панели", "Toolbar Position"), String(index + 1) + self.l(" из ", " of ") + String(ordered.count), { [weak self] in
                     guard let self else { return }
-                    self.push(EliteButtonOptionsController(context: self.context, store: self.store, buttonId: self.buttonId, page: .order))
+                    self.push(EliteButtonOptionsController(context: self.context, store: self.store, buttonId: self.buttonId, page: .order, newButton: self.newButton))
                 }))
             }
             return sections
         }
     }
     private func orderedButtons() -> [EAButton] {
-        self.store.snapshot().buttons.sorted { ($0.order, $0.id) < ($1.order, $1.id) }
+        var state = self.store.snapshot()
+        self.newButton?.insertIfNeeded(in: &state)
+        return state.buttons.filter { $0.id == self.buttonId || $0.appearance["editorDraft"]?.bool != true }.sorted { ($0.order, $0.id) < ($1.order, $1.id) }
     }
     private func move(after predecessor: String?) {
         do {
             try self.store.update { state in
+                self.newButton?.insertIfNeeded(in: &state)
                 var ids = state.buttons.sorted { ($0.order, $0.id) < ($1.order, $1.id) }.map(\.id)
                 guard let old = ids.firstIndex(of: self.buttonId) else { throw EAError.invalid(self.l("Кнопка удалена", "Button removed")) }
                 ids.remove(at: old)
@@ -470,17 +571,6 @@ private final class EliteButtonOptionsController: EliteButtonPage {
             eliteAlert(self, context: self.context, title: self.l("Не удалось изменить порядок", "Could not reorder buttons"), text: error.localizedDescription)
         }
     }
-    private func visibilityTitle(_ condition: EACondition?) -> String {
-        guard let condition else { return self.l("Во всех", "All") }
-        switch condition {
-        case .compare(.event("chatType"), .equal, .literal(.text("private")), _): return self.l("Личные чаты", "Private Chats")
-        case .compare(.event("chatType"), .equal, .literal(.text("group")), _): return self.l("Группы", "Groups")
-        case .compare(.event("isBot"), .equal, .literal(.bool(true)), _): return self.l("Боты", "Bots")
-        case .compare(.event("chat"), .equal, .literal(.reference(type: .chat, id: _)), _): return self.l("Выбранный чат", "Selected Chat")
-        case .compare(.event("chat"), .notEqual, .literal(.reference(type: .chat, id: _)), _): return self.l("Все кроме выбранного", "All Except Selected")
-        default: return self.l("Своё условие", "Custom Condition")
-        }
-    }
     private func chooseImage() {
         let picker = EliteLocalAvatarPhotoPicker(presenter: self) { [weak self] image in
             guard let self else { return }
@@ -495,39 +585,22 @@ private final class EliteButtonOptionsController: EliteButtonPage {
             let data = UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
                 image.draw(in: CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height))
             }
-            self.update { $0.icon = "elite-png:" + data.base64EncodedString() }
+            self.update(clearing: ["icon"]) { $0.icon = "elite-png:" + data.base64EncodedString() }
         }
         self.photoPicker = picker
         self.present(picker.controller, animated: true)
     }
-    private func color(_ value: String, change: @escaping (inout EAButton, String) -> Void) {
-        let hex = value.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
-        let rgb = hex.count == 8 ? String(hex.prefix(6)) : hex
-        self.push(EliteAutomationColorController(context: self.context, color: eaColor(rgb)) { [weak self] color in self?.update { change(&$0, eaColorText(color)) } })
+    private func color(_ value: String, key: String, change: @escaping (inout EAButton, String) -> Void) {
+        self.push(EliteAutomationColorController(context: self.context, color: eaColor(value)) { [weak self] color in self?.update(clearing: [key]) { change(&$0, eaColorText(color)) } })
     }
     private func gradient() {
         guard let button else { return }
-        let picker = AvatarBackgroundPickerController(context: self.context, title: self.l("Градиент", "Gradient"), colors: button.gradient.map(eaColor), presets: [[0x1ae0b7, 0x8958e8], [0xffbe76, 0xff7979], [0x101c3c, 0x4834d4]]) { [weak self] colors in
-            self?.update { $0.gradient = colors.map(eaColorText) }
+        let picker = AvatarBackgroundPickerController(context: self.context, title: self.l("Градиент", "Gradient"), colors: self.appearance(of: button).gradient.map(eaColor), presets: [[0x1ae0b7, 0x8958e8], [0xffbe76, 0xff7979], [0x101c3c, 0x4834d4]]) { [weak self] colors in
+            self?.update(clearing: ["gradient"]) { $0.gradient = colors.map(eaColorText) }
         }
         self.present(UINavigationController(rootViewController: picker), animated: true)
     }
-    private func visibility() {
-        guard let button = self.button else { return }
-        self.choices(self.l("Видимость кнопки", "Button Visibility"), labels: [self.l("Во всех чатах", "All Chats"), self.l("Личные чаты", "Private Chats"), self.l("Группы", "Groups"), self.l("Боты", "Bots"), self.l("Выбранный чат", "Selected Chat"), self.l("Все кроме выбранного", "All Except Selected"), self.l("Своё условие", "Custom Condition")]) { [weak self] index in
-            guard let self else { return }
-            switch index {
-            case 0: self.update { $0.visibility = nil }
-            case 1, 2: self.update { $0.visibility = .compare(.event("chatType"), .equal, .literal(.text(index == 1 ? "private" : "group")), caseSensitive: false) }
-            case 3: self.update { $0.visibility = .compare(.event("isBot"), .equal, .literal(.bool(true)), caseSensitive: false) }
-            case 4, 5:
-                eliteAutomationSelectPeer(self, context: self.context) { [weak self] peer in self?.update { $0.visibility = .compare(.event("chat"), index == 4 ? .equal : .notEqual, .literal(.reference(type: .chat, id: String(peer.id.toInt64()))), caseSensitive: false) } }
-            default:
-                let document = self.store.snapshot().automations.first { $0.id == button.automationId } ?? EAAutomation(name: button.title)
-                self.push(EliteAutomationConditionController(context: self.context, session: .init(context: self.context, store: self.store, document: document), condition: button.visibility ?? .all([])) { [weak self] value in self?.update { $0.visibility = value } })
-            }
-        }
-    }
+
 }
 
 func eaToggleSettings(context: AccountContext) -> [(String, String)] {

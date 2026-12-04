@@ -1,9 +1,19 @@
 import Foundation
 
 public extension EAButton {
+    var gestureAutomationIds: [String] {
+        [self.automationId, self.longPressAutomationId, self.doublePressAutomationId].compactMap { $0 }.filter { !$0.isEmpty }
+    }
+
+    /// Choosing a base value in the editor also replaces a previous action's override for that field.
+    mutating func editBaseAppearance(replacing overrides: [String], _ change: (inout EAButton) -> Void) {
+        change(&self)
+        for key in overrides { self.appearance.removeValue(forKey: key) }
+    }
+
     /// The resolved button supplies the same trigger inputs to the editor and chat.
     func pressValues(gesture: String) -> [String: EAValue] {
-        ["buttonId": .text(self.id), "buttonState": .text(self.state.rawValue), "gesture": .text(gesture)]
+        ["buttonId": .text(self.id), "buttonTitle": .text(self.title), "buttonState": .text(self.state.rawValue), "gesture": .text(gesture)]
     }
 
     /// Resolve presentation in one place for chat rendering, action results and previews.

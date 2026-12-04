@@ -10,7 +10,11 @@ import ItemListUI
 import PresentationDataUtils
 
 public func eliteText(_ context: AccountContext, _ ru: String, _ en: String) -> String {
-    return context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.lowercased().hasPrefix("ru") } ? ru : en
+    return eliteText(context.sharedContext, ru, en)
+}
+
+func eliteText(_ sharedContext: SharedAccountContext, _ ru: String, _ en: String) -> String {
+    return sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode.lowercased().hasPrefix("ru") } ? ru : en
 }
 
 func eliteAutomationsTitle(_ context: AccountContext) -> String {
@@ -45,8 +49,12 @@ public func eliteLinkToolsController(context: AccountContext, text: String = "")
 }
 
 func eliteAlert(_ presenter: ViewController, context: AccountContext, title: String, text: String) {
-    let data = context.sharedContext.currentPresentationData.with { $0 }
-    presenter.present(textAlertController(context: context, title: title, text: text, actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root))
+    eliteAlert(presenter, sharedContext: context.sharedContext, title: title, text: text)
+}
+
+func eliteAlert(_ presenter: ViewController, sharedContext: SharedAccountContext, title: String, text: String) {
+    let data = sharedContext.currentPresentationData.with { $0 }
+    presenter.present(textAlertController(sharedContext: sharedContext, title: title, text: text, actions: [TextAlertAction(type: .defaultAction, title: data.strings.Common_OK, action: {})]), in: .window(.root))
 }
 
 func eliteShare(_ presenter: UIViewController, items: [Any], completion: (() -> Void)? = nil) {

@@ -88,23 +88,21 @@ public final class EliteReadReceiptSettings {
         set { self.set(newValue.rawValue, key: "activityMode") }
     }
 
+    private var deviceIdentities: EliteDeviceIdentityStore {
+        return EliteDeviceIdentityStore(defaults: self.defaults, accountPrefix: self.prefix, didWrite: self.notifyChanges)
+    }
+
     public var deviceIdentity: EliteDeviceIdentity {
-        get {
-            self.defaults?.synchronize()
-            // v1 saved arbitrary metadata before checking whether Telegram accepted it.
-            // Keep it as a recoverable draft, but start upgraded installs with real metadata.
-            let values = self.defaults?.dictionary(forKey: self.prefix + "deviceIdentity.v2") as? [String: String] ?? [:]
-            return EliteDeviceIdentity(values: values)
-        }
-        set { self.set(newValue.values, key: "deviceIdentity.v2") }
+        get { self.deviceIdentities.current }
+        set { self.deviceIdentities.save(newValue) }
+    }
+
+    public func deviceIdentityForLogin() -> EliteDeviceIdentity {
+        return self.deviceIdentities.profileForLogin()
     }
 
     public var legacyDeviceIdentityDraft: EliteDeviceIdentity? {
-        self.defaults?.synchronize()
-        guard self.defaults?.object(forKey: self.prefix + "deviceIdentity.v2") == nil,
-              let values = self.defaults?.dictionary(forKey: self.prefix + "deviceIdentity.v1") as? [String: String],
-              !values.isEmpty else { return nil }
-        return EliteDeviceIdentity(values: values)
+        return self.deviceIdentities.legacyDraft
     }
 
     public var confirmCalls: Bool {
@@ -164,7 +162,7 @@ public final class EliteReadReceiptSettings {
     public func setLocalPresentationOverride(peerId: Int64, value: EliteLocalPresentationOverride?) {
         let key = "presentation.v1.\(peerId)"
         let oldImageId = self.localPresentationOverride(peerId: peerId)?.avatarImageId
-        if let value {
+        if let value, value != EliteLocalPresentationOverride() {
             guard value.version == 1, let data = try? JSONEncoder().encode(value) else { return }
             self.set(data, key: key)
         } else {
@@ -223,7 +221,10 @@ public final class EliteReadReceiptSettings {
     public var localPresentationPeerIds: [Int64] {
         let prefix = self.prefix + "presentation.v1."
         return (self.defaults?.dictionaryRepresentation().keys ?? Dictionary<String, Any>().keys)
-            .filter { $0.hasPrefix(prefix) }.compactMap { Int64($0.dropFirst(prefix.count)) }.sorted()
+            .filter { $0.hasPrefix(prefix) }.compactMap { Int64($0.dropFirst(prefix.count)) }.filter {
+                guard let stored = self.localPresentationOverride(peerId: $0) else { return false }
+                return stored != EliteLocalPresentationOverride()
+            }.sorted()
     }
 
     /// Ephemeral account-instance state: no preferences, asset files or Darwin notification writes.

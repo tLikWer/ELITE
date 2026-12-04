@@ -2,10 +2,31 @@ import Foundation
 
 public enum EAValueType: String, Codable, CaseIterable { case null, text, number, boolean, date, time, duration, user, chat, message, media, emoji, list, object, color, icon, any }
 
+public extension EAValueType {
+    func isCompatible(with targets: [EAValueType]) -> Bool {
+        if targets.contains(.any) || targets.contains(self) { return true }
+        // Dates and numbers are the storage representations for times and durations.
+        return (self == .date && targets.contains(.time)) || (self == .number && targets.contains(.duration))
+    }
+}
+
 public indirect enum EAValue: Codable, Equatable {
     case null, text(String), number(Double), bool(Bool), date(Double), list([EAValue]), object([String: EAValue]), reference(type: EAValueType, id: String)
     public var type: EAValueType {
         switch self { case .null: return .null; case .text: return .text; case .number: return .number; case .bool: return .boolean; case .date: return .date; case .list: return .list; case .object: return .object; case let .reference(type, _): return type }
+    }
+    /// Message references always carry their source chat, including when passed between actions.
+    public var messageCoordinates: (peerId: Int64, namespace: Int32, id: Int32)? {
+        guard case let .reference(.message, encoded) = self else { return nil }
+        let parts = encoded.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 3, let peerId = Int64(parts[0]), let namespace = Int32(parts[1]), let id = Int32(parts[2]) else { return nil }
+        return (peerId, namespace, id)
+    }
+
+    /// A typed example used only for dry runs. Looking up a real message would read chat history.
+    public static func previewMessage(in chat: EAValue?) -> EAValue? {
+        guard case let .reference(type, id)? = chat, type == .chat || type == .user, let peerId = Int64(id) else { return nil }
+        return .reference(type: .message, id: "\(peerId):0:1")
     }
     public var string: String? {
         switch self { case let .text(value): return value; case let .number(value): return value.isFinite ? String(value) : nil; case let .bool(value): return value ? "true" : "false"; case let .reference(_, id): return id; default: return nil }
@@ -119,6 +140,37 @@ public struct EASchedule: Codable, Equatable {
     public var maximumLateness: Double
     public init(id: String = UUID().uuidString, automationId: String, nextDate: Date, interval: Double? = nil, maximumLateness: Double = 60) { self.id = id; self.automationId = automationId; self.nextDate = nextDate; self.interval = interval; self.maximumLateness = maximumLateness }
 }
+
+/// The scheduler can consume or advance a date while its editor is open.
+/// Apply only fields the author changed so publishing cannot replay a consumed occurrence.
+public struct EAScheduleDraft: Codable, Equatable {
+    public let original: [EASchedule]
+    public var edited: [EASchedule]
+
+    public init(schedules: [EASchedule]) {
+        self.original = schedules
+        self.edited = schedules
+    }
+
+    public func applying(to live: [EASchedule]) -> [EASchedule] {
+        let originals = Dictionary(grouping: original, by: \.id)
+        let changes = Dictionary(grouping: edited, by: \.id)
+        let liveIds = Set(live.map(\.id))
+        var result = live.compactMap { current -> EASchedule? in
+            guard let previous = originals[current.id]?.first else { return current }
+            guard let next = changes[current.id]?.first else { return nil }
+            var merged = current
+            if previous.nextDate != next.nextDate { merged.nextDate = next.nextDate }
+            if previous.interval != next.interval { merged.interval = next.interval }
+            return merged
+        }
+        for next in edited where !liveIds.contains(next.id) {
+            if originals[next.id]?.first?.nextDate != next.nextDate { result.append(next) }
+        }
+        return result
+    }
+}
+
 public struct EAState: Codable, Equatable {
     public func runHistory(for automationId: String?) -> [EARunRecord] {
         history.reversed().filter { automationId == nil || $0.automationId == automationId }
@@ -138,6 +190,41 @@ public struct EAState: Codable, Equatable {
     public var history: [EARunRecord] = []
     public var schedules: [EASchedule] = []
     public var drafts: [String: EAAutomation] = [:]
+    /// Absent from existing version-one account files.
+    public var draftSchedules: [String: EAScheduleDraft]?
+
+    public mutating func storeDraft(_ document: EAAutomation, schedule: EAScheduleDraft?) {
+        if let schedule, schedule.edited != schedule.original {
+            if draftSchedules == nil { draftSchedules = [:] }
+            draftSchedules?[document.id] = schedule
+        } else {
+            draftSchedules?.removeValue(forKey: document.id)
+        }
+        if draftSchedules?[document.id] == nil && automations.contains(document) {
+            drafts.removeValue(forKey: document.id)
+        } else {
+            drafts[document.id] = document
+        }
+    }
+
+    public mutating func discardDraft(_ id: String) {
+        drafts.removeValue(forKey: id)
+        draftSchedules?.removeValue(forKey: id)
+    }
+
+    public mutating func publish(_ document: EAAutomation) {
+        if let index = automations.firstIndex(where: { $0.id == document.id }) { automations[index] = document }
+        else { automations.append(document) }
+        if let draft = draftSchedules?[document.id] {
+            let merged = draft.applying(to: schedules.filter { $0.automationId == document.id })
+            schedules.removeAll { $0.automationId == document.id }
+            schedules.append(contentsOf: merged)
+        }
+        for index in schedules.indices where schedules[index].automationId == document.id {
+            schedules[index].maximumLateness = document.maximumEventAge
+        }
+        discardDraft(document.id)
+    }
     public var favoriteComponents: Set<String> = []
     public var recentComponents: [String] = []
     public var claimedEffects: [String: Date] = [:]

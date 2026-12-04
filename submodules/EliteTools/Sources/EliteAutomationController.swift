@@ -13,6 +13,15 @@ public func eliteAutomationsController(context: AccountContext) -> ViewControlle
     EliteAutomationsController(context: context)
 }
 
+func eaShareAutomationPackage(_ presenter: EliteListController, store: EAStore, automationIds: [String] = [], editing: EAAutomation? = nil, buttonIds: [String] = []) {
+    do {
+        let data = try store.export(automationIds: automationIds, editing: editing, buttonIds: buttonIds)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("Elite-" + UUID().uuidString + ".eliteautomation")
+        try data.write(to: file, options: .atomic)
+        eliteShare(presenter, items: [file]) { try? FileManager.default.removeItem(at: file) }
+    } catch { eliteAlert(presenter, context: presenter.context, title: presenter.l("Экспорт не выполнен", "Export Failed"), text: error.localizedDescription) }
+}
+
 func eaColor(_ text: String) -> UInt32 {
     let hex = text.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
     guard let value = UInt32(hex, radix: 16) else { return 0x2481cc }
@@ -33,20 +42,24 @@ func eaValueTitle(_ value: EAValue) -> String {
     }
 }
 
-func eaExpressionTitle(_ value: EAExpression, registry: EARegistry) -> String {
+func eaExpressionTitle(_ value: EAExpression, registry: EARegistry, context: AccountContext) -> String {
+    func componentTitle(_ name: String) -> String {
+        if let descriptor = registry.descriptor(id: name) { return eaEditorComponentTitle(descriptor, context: context) }
+        return name.hasPrefix("chat.") ? String(name.dropFirst(5)) : name
+    }
+    func title(_ part: EAExpression) -> String { eaExpressionTitle(part, registry: registry, context: context) }
     switch value {
     case let .literal(value): return eaValueTitle(value)
-    case let .variable(name), let .event(name): return "[\(registry.descriptor(id: name)?.title ?? (name.hasPrefix("chat.") ? String(name.dropFirst(5)) : name))]"
-    case .result: return "[Action Result]"
-    case let .transform(value, name, arguments):
-        return eaExpressionTitle(value, registry: registry) + " → " + (registry.descriptor(id: name)?.title ?? name) + (arguments.isEmpty ? "" : " " + arguments.map { eaExpressionTitle($0, registry: registry) }.joined(separator: ", "))
-    case let .interpolate(parts): return parts.map { eaExpressionTitle($0, registry: registry) }.joined()
+    case let .variable(name), let .event(name): return "[" + componentTitle(name) + "]"
+    case .result: return "[" + eliteText(context, "Результат действия", "Action Result") + "]"
+    case let .transform(input, name, arguments):
+        let suffix = arguments.isEmpty ? "" : " " + arguments.map(title).joined(separator: ", ")
+        return title(input) + " → " + componentTitle(name) + suffix
+    case let .interpolate(parts): return parts.map(title).joined()
     }
 }
 
 func eaParameterTitle(_ key: String, expression: EAExpression, session: EliteAutomationEditorSession) -> String {
-    if case let .event(id) = expression, let descriptor = session.registry.descriptor(id: id) { return "[" + eaEditorComponentTitle(descriptor, context: session.context) + "]" }
-    if case let .variable(id) = expression, let descriptor = session.registry.descriptor(id: id) { return "[" + eaEditorComponentTitle(descriptor, context: session.context) + "]" }
     if case let .literal(.reference(type, id)) = expression {
         if type == .chat || type == .user {
             if id == String(session.context.account.peerId.toInt64()) { return eliteText(session.context, "Избранное", "Saved Messages") }
@@ -62,7 +75,7 @@ func eaParameterTitle(_ key: String, expression: EAExpression, session: EliteAut
         if key == "buttonId" { return session.store.snapshot().buttons.first { $0.id == id }?.title ?? eliteText(session.context, "Выберите кнопку", "Choose Button") }
         if key == "templateId" { return (try? session.context.engine.automations.messageTemplates.load(id: id))?.name ?? eliteText(session.context, "Выберите шаблон", "Choose Template") }
     }
-    return eaExpressionTitle(expression, registry: session.registry)
+    return eaExpressionTitle(expression, registry: session.registry, context: session.context)
 }
 
 func eaExpressionType(_ value: EAExpression, session: EliteAutomationEditorSession) -> EAValueType {
@@ -76,161 +89,18 @@ func eaExpressionType(_ value: EAExpression, session: EliteAutomationEditorSessi
     }
 }
 
-func eaCloneBlocks(_ source: [EABlock]) -> [EABlock] {
-    var mapping: [String: String] = [:]
-    func collect(_ blocks: [EABlock]) { for block in blocks { mapping[block.id] = UUID().uuidString; collect(block.children); collect(block.otherwise) } }
-    collect(source)
-    func expression(_ value: EAExpression) -> EAExpression {
-        switch value {
-        case let .result(id): return .result(mapping[id] ?? id)
-        case let .transform(input, component, arguments): return .transform(expression(input), component, arguments.map(expression))
-        case let .interpolate(parts): return .interpolate(parts.map(expression))
-        default: return value
-        }
-    }
-    func condition(_ value: EACondition) -> EACondition {
-        switch value {
-        case let .compare(left, operation, right, sensitive): return .compare(expression(left), operation, expression(right), caseSensitive: sensitive)
-        case let .all(values): return .all(values.map(condition))
-        case let .any(values): return .any(values.map(condition))
-        case let .not(value): return .not(condition(value))
-        }
-    }
-    func clone(_ values: [EABlock]) -> [EABlock] {
-        values.map { original in
-            var value = original; value.id = mapping[value.id] ?? UUID().uuidString
-            value.parameters = value.parameters.mapValues(expression)
-            value.condition = value.condition.map(condition)
-            value.children = clone(value.children); value.otherwise = clone(value.otherwise)
-            return value
-        }
-    }
-    return clone(source)
-}
-
-/// One document session backs the automation canvas, conditions, parameter editors and buttons.
-final class EliteAutomationEditorSession {
+final class EliteAutomationEditorSession: EliteAutomationDraftSession {
     let context: AccountContext
-    let store: EAStore
-    let registry: EARegistry
-    var peerTitles: [String: String] = [:]
-    private(set) var document: EAAutomation
-    private var undoStack: [EAAutomation] = []
-    private var redoStack: [EAAutomation] = []
-    var canUndo: Bool { !self.undoStack.isEmpty }
-    var canRedo: Bool { !self.redoStack.isEmpty }
-    var error: String?
     init(context: AccountContext, store: EAStore, document: EAAutomation) {
-        self.context = context; self.store = store; self.registry = context.engine.automations.registry
-        self.document = store.snapshot().drafts[document.id] ?? document
-    }
-    func change(_ body: (inout EAAutomation) -> Void) {
-        let previous = self.document
-        body(&self.document)
-        guard previous != self.document else { return }
-        self.undoStack.append(previous); self.redoStack.removeAll()
-        self.persistDraft()
-    }
-    func undo() { guard let previous = self.undoStack.popLast() else { return }; self.redoStack.append(self.document); self.document = previous; self.persistDraft() }
-    func redo() { guard let next = self.redoStack.popLast() else { return }; self.undoStack.append(self.document); self.document = next; self.persistDraft() }
-    private func persistDraft() {
-        do { try self.store.update { $0.drafts[self.document.id] = self.document }; self.error = nil }
-        catch { self.error = error.localizedDescription }
-    }
-    func save(onSave: (inout EAState) throws -> Void = { _ in }) throws {
-        let issues = self.registry.validate(self.document).filter { $0.severity == .error }
-        guard issues.isEmpty else { throw EAError.invalid(issues.map(\.message).joined(separator: "\n")) }
-        try self.store.update { state in
-            if let index = state.automations.firstIndex(where: { $0.id == self.document.id }) { state.automations[index] = self.document }
-            else { state.automations.append(self.document) }
-            state.drafts.removeValue(forKey: self.document.id)
-            try onSave(&state)
-        }
-        self.error = nil
-    }
-    func requiredPermissions() -> Set<String> {
-        let saved = self.store.snapshot().automations
-        var visited = Set<String>()
-        var permissions = Set<String>()
-        func visit(_ document: EAAutomation) {
-            guard visited.insert(document.id).inserted else { return }
-            permissions.formUnion(self.registry.permissions(for: document))
-            func blocks(_ values: [EABlock]) {
-                for block in values {
-                    if block.kind == .call, case let .literal(.text(id)) = block.parameters["automationId"], let target = saved.first(where: { $0.id == id }) { visit(target) }
-                    blocks(block.children); blocks(block.otherwise)
-                }
-            }
-            blocks(document.blocks)
-        }
-        visit(self.document)
-        return permissions
-    }
-    func block(_ id: String) -> EABlock? {
-        func find(_ values: [EABlock]) -> EABlock? {
-            for block in values {
-                if block.id == id { return block }
-                if let result = find(block.children) ?? find(block.otherwise) { return result }
-            }
-            return nil
-        }
-        return find(self.document.blocks)
-    }
-    func updateBlock(_ id: String, _ body: (inout EABlock) -> Void) {
-        func update(_ blocks: inout [EABlock]) {
-            for index in blocks.indices {
-                if blocks[index].id == id { body(&blocks[index]); return }
-                update(&blocks[index].children); update(&blocks[index].otherwise)
-            }
-        }
-        self.change { update(&$0.blocks) }
-    }
-    func removeBlock(_ id: String) {
-        func remove(_ blocks: inout [EABlock]) {
-            blocks.removeAll { $0.id == id }
-            for index in blocks.indices { remove(&blocks[index].children); remove(&blocks[index].otherwise) }
-        }
-        self.change { remove(&$0.blocks) }
-    }
-    func duplicateBlock(_ id: String) {
-        func duplicate(_ blocks: inout [EABlock]) {
-            if let index = blocks.firstIndex(where: { $0.id == id }), let copy = eaCloneBlocks([blocks[index]]).first { blocks.insert(copy, at: index + 1); return }
-            for index in blocks.indices { duplicate(&blocks[index].children); duplicate(&blocks[index].otherwise) }
-        }
-        self.change { duplicate(&$0.blocks) }
-    }
-    func moveBlock(_ source: String, before target: String) {
-        guard source != target, let sourceBlock = self.block(source) else { return }
-        func contains(_ blocks: [EABlock], _ id: String) -> Bool { blocks.contains { $0.id == id || contains($0.children, id) || contains($0.otherwise, id) } }
-        guard !contains(sourceBlock.children + sourceBlock.otherwise, target) else { return }
-        var order: [String] = []
-        func collect(_ blocks: [EABlock]) { for block in blocks { order.append(block.id); collect(block.children); collect(block.otherwise) } }
-        collect(self.document.blocks)
-        let after = (order.firstIndex(of: source) ?? 0) < (order.firstIndex(of: target) ?? 0)
-        func remove(_ blocks: inout [EABlock]) -> EABlock? {
-            if let index = blocks.firstIndex(where: { $0.id == source }) { return blocks.remove(at: index) }
-            for index in blocks.indices {
-                if let value = remove(&blocks[index].children) { return value }
-                if let value = remove(&blocks[index].otherwise) { return value }
-            }
-            return nil
-        }
-        func insert(_ value: EABlock, into blocks: inout [EABlock]) -> Bool {
-            if let index = blocks.firstIndex(where: { $0.id == target }) { blocks.insert(value, at: index + (after ? 1 : 0)); return true }
-            for index in blocks.indices {
-                if insert(value, into: &blocks[index].children) { return true }
-                if insert(value, into: &blocks[index].otherwise) { return true }
-            }
-            return false
-        }
-        var blocks = self.document.blocks
-        if let value = remove(&blocks), insert(value, into: &blocks) { self.change { $0.blocks = blocks } }
+        self.context = context
+        super.init(store: store, registry: context.engine.automations.registry, document: document)
     }
 }
 
 private final class EliteAutomationsController: EliteListController, UIDocumentPickerDelegate {
     private var query = ""
     private var folder: String?
+    private var createdDocumentId: String?
     private var changes: Disposable?
     init(context: AccountContext) {
         super.init(context: context, title: eliteAutomationsTitle(context))
@@ -238,6 +108,28 @@ private final class EliteAutomationsController: EliteListController, UIDocumentP
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     deinit { self.changes?.dispose() }
+    override func viewWillAppear(_ animated: Bool) {
+        if let id = self.createdDocumentId, let state = self.context.engine.automations.store?.snapshot() {
+            self.createdDocumentId = nil
+            if let created = state.drafts[id] ?? state.automations.first(where: { $0.id == id }) {
+                if self.folder != nil { self.folder = created.folder }
+                if !self.matchesSearch(created) { self.query = "" }
+            }
+        }
+        super.viewWillAppear(animated)
+    }
+    private func triggerTitle(_ document: EAAutomation) -> String {
+        let language = self.context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
+        if let descriptor = self.context.engine.automations.registry.descriptor(id: document.trigger) {
+            return EATriggerCatalog.entry(for: descriptor, languageCode: language).title
+        }
+        return document.trigger.isEmpty ? self.l("Событие не выбрано", "Choose an Event") : self.l("Событие недоступно", "Event Unavailable")
+    }
+    private func matchesSearch(_ document: EAAutomation) -> Bool {
+        let search = self.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !search.isEmpty else { return true }
+        return [document.name, document.description, document.folder, self.triggerTitle(document)].contains { $0.localizedCaseInsensitiveContains(search) }
+    }
     override func navigationAction() -> ItemListNavigationButton? {
         if self.libraryIsEmpty { return self.moreButton }
         return ItemListNavigationButton(content: .icon(.add), style: .regular, enabled: self.context.engine.automations.store != nil, action: { [weak self] in self?.create() })
@@ -259,9 +151,13 @@ private final class EliteAutomationsController: EliteListController, UIDocumentP
         let liveEnabled = Dictionary(uniqueKeysWithValues: state.automations.map { ($0.id, $0.enabled) })
         let library = EAAutomationLibrary.standaloneAutomations(in: state).map { state.drafts[$0.id] ?? $0 }
         if library.isEmpty {
-            return [[.action(self.l("Создать автоматизацию", "Create Automation"), "", { [weak self] in self?.create() })]]
+            let title = self.l("Создать автоматизацию", "Create Automation")
+            let icon = eaAutomationIcon(name: "plus", color: 0x2481cc)
+            return [[.custom { [weak self] data in
+                ItemListDisclosureItem(presentationData: data, icon: icon, title: title, label: "", sectionId: 0, style: .blocks, action: { [weak self] in self?.create() })
+            }]]
         }
-        let documents = library.filter { (self.folder == nil || $0.folder == self.folder) && (self.query.isEmpty || ($0.name + " " + $0.description).localizedCaseInsensitiveContains(self.query)) }.sorted { ($0.folder, $0.name) < ($1.folder, $1.name) }
+        let documents = library.filter { (self.folder == nil || $0.folder == self.folder) && self.matchesSearch($0) }.sorted { ($0.folder, $0.name) < ($1.folder, $1.name) }
         var result: [[EliteRow]] = [[
             .input(self.l("Поиск автоматизаций", "Search automations"), self.query, { [weak self] in self?.query = $0; self?.reloadEntries() })]]
         if library.contains(where: { !$0.folder.isEmpty }) || self.folder != nil {
@@ -280,8 +176,7 @@ private final class EliteAutomationsController: EliteListController, UIDocumentP
             var rows: [EliteRow] = []
             for document in documents {
                 let shown = state.drafts[document.id] ?? document
-                let language = self.context.sharedContext.currentPresentationData.with { $0.strings.baseLanguageCode }
-                let trigger = service.registry.descriptor(id: shown.trigger).map { EATriggerCatalog.entry(for: $0, languageCode: language).title } ?? self.l("Событие недоступно", "Event Unavailable")
+                let trigger = self.triggerTitle(shown)
                 var status = self.l("Черновик", "Draft")
                 if let enabled = liveEnabled[document.id] {
                     status = enabled ? self.l("Включена", "On") : self.l("Выключена", "Off")
@@ -289,8 +184,10 @@ private final class EliteAutomationsController: EliteListController, UIDocumentP
                 }
                 let icon = eaAutomationIcon(name: shown.icon, color: eaColor(shown.color))
                 let title = shown.name.isEmpty ? self.l("Без названия", "Untitled") : shown.name
+                let detail = title == trigger ? shown.blocks.first.map { eaBlockTitle($0, context: self.context, registry: service.registry) } : trigger
+                let subtitle = detail.map { $0 + " · " + status } ?? status
                 rows.append(.custom { [weak self] data in
-                    ItemListDisclosureItem(presentationData: data, icon: icon, title: title, label: trigger + " · " + status, labelStyle: .multilineDetailText, sectionId: 1, style: .blocks, action: { [weak self] in self?.edit(document, store: store) })
+                    ItemListDisclosureItem(presentationData: data, icon: icon, title: title, label: subtitle, labelStyle: .multilineDetailText, sectionId: 1, style: .blocks, action: { [weak self] in self?.edit(document, store: store) })
                 })
             }
             result.append(rows)
@@ -316,19 +213,25 @@ private final class EliteAutomationsController: EliteListController, UIDocumentP
     }
     private func create() {
         guard let store = self.context.engine.automations.store else { return }
-        let document = EAAutomation(name: self.l("Новая автоматизация", "New Automation"), enabled: true)
-        self.edit(document, store: store)
+        self.push(EliteAutomationEventPicker(context: self.context) { [weak self] picker, event, navigation in
+            guard let self else { return }
+            let document: EAAutomation
+            do {
+                document = try EAAutomationLibrary.createDraft(for: event, folder: self.folder ?? "", in: store)
+            } catch {
+                eliteAlert(picker, context: self.context, title: self.l("Не удалось сохранить черновик", "Could Not Save Draft"), text: error.localizedDescription)
+                return
+            }
+            self.createdDocumentId = document.id
+            let session = EliteAutomationEditorSession(context: self.context, store: store, document: document)
+            navigation.replaceController(picker, with: EliteAutomationDocumentController(context: self.context, session: session), animated: true)
+        })
     }
     private func edit(_ document: EAAutomation, store: EAStore) {
         self.push(EliteAutomationDocumentController(context: self.context, session: EliteAutomationEditorSession(context: self.context, store: store, document: document)))
     }
     private func export(store: EAStore) {
-        do {
-            let data = try store.export(automationIds: store.snapshot().automations.map(\.id))
-            let file = FileManager.default.temporaryDirectory.appendingPathComponent("Elite-Automations-" + UUID().uuidString + ".eliteautomation")
-            try data.write(to: file, options: .atomic)
-            eliteShare(self, items: [file]) { try? FileManager.default.removeItem(at: file) }
-        } catch { eliteAlert(self, context: self.context, title: self.l("Экспорт не выполнен", "Export Failed"), text: error.localizedDescription) }
+        eaShareAutomationPackage(self, store: store, automationIds: store.snapshot().automations.map(\.id))
     }
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first, let store = self.context.engine.automations.store else { return }

@@ -25,6 +25,7 @@ private func peerTokenTitle(accountPeerId: EnginePeer.Id, peer: EnginePeer, stri
     case .replies:
         return strings.DialogList_Replies
     case nil:
+        if case .secretChat = peer { return strings.SecretChat_Title }
         return peer.displayTitle(strings: strings, displayOrder: nameDisplayOrder)
     }
 }
@@ -166,9 +167,9 @@ class ContactMultiselectionControllerImpl: ViewController, ContactMultiselection
                         }
                     }
                 }
-                strongSelf.contactsNode.editableTokens.append(contentsOf: peers.map { peer -> EditableTokenListToken in
-                    return EditableTokenListToken(id: peer.id, title: peerTokenTitle(accountPeerId: params.context.account.peerId, peer: peer, strings: strongSelf.presentationData.strings, nameDisplayOrder: strongSelf.presentationData.nameDisplayOrder), fixedPosition: nil, subject: .peer(peer))
-                })
+                for peer in peers {
+                    strongSelf.appendSelectionToken(EditableTokenListToken(id: peer.id, title: peerTokenTitle(accountPeerId: params.context.account.peerId, peer: peer, strings: strongSelf.presentationData.strings, nameDisplayOrder: strongSelf.presentationData.nameDisplayOrder), fixedPosition: nil, subject: .peer(peer)))
+                }
                 strongSelf._peersReady.set(.single(true))
                 if strongSelf.isNodeLoaded {
                     strongSelf.requestLayout(transition: .immediate)
@@ -326,6 +327,27 @@ class ContactMultiselectionControllerImpl: ViewController, ContactMultiselection
         }
     }
     
+    private func appendSelectionToken(_ token: EditableTokenListToken) {
+        guard case let .peer(.secretChat(chat)) = token.subject, case .chats = self.contactsNode.contentNode else {
+            self.contactsNode.editableTokens.append(token)
+            return
+        }
+        // Token nodes keep their initial title and avatar for a selection ID.
+        let _ = (self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: chat.regularPeerId))
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] user in
+            guard let self, case let .chats(node) = self.contactsNode.contentNode,
+                  node.currentState.selectedPeerIds.contains(chat.id),
+                  !self.contactsNode.editableTokens.contains(where: { $0.id == token.id }) else { return }
+            if let user {
+                let name = user.displayTitle(strings: self.presentationData.strings, displayOrder: self.presentationData.nameDisplayOrder)
+                self.contactsNode.editableTokens.append(EditableTokenListToken(id: token.id, title: name.isEmpty ? token.title : name, fixedPosition: nil, subject: .peer(user)))
+            } else {
+                self.contactsNode.editableTokens.append(token)
+            }
+            self.requestLayout(transition: .immediate)
+        })
+    }
+
     override func loadDisplayNode() {
         self.displayNode = ContactMultiselectionControllerNode(navigationBar: self.navigationBar, context: self.context, presentationData: self.presentationData, updatedPresentationData: self.params.updatedPresentationData, mode: self.mode, isPeerEnabled: self.isPeerEnabled, attemptDisabledItemSelection: self.attemptDisabledItemSelection, options: self.options, filters: self.filters, onlyWriteable: self.onlyWriteable, isGroupInvitation: self.isGroupInvitation, limit: self.limit, reachedSelectionLimit: self.params.reachedLimit, present: { [weak self] c, a in
             self?.present(c, in: .window(.root), with: a)
@@ -430,7 +452,7 @@ class ContactMultiselectionControllerImpl: ViewController, ContactMultiselection
                 }
                 
                 if let addedToken = addedToken {
-                    strongSelf.contactsNode.editableTokens.append(addedToken)
+                    strongSelf.appendSelectionToken(addedToken)
                 } else if let removedTokenId = removedTokenId {
                     strongSelf.contactsNode.editableTokens = strongSelf.contactsNode.editableTokens.filter { token in
                         return token.id != removedTokenId

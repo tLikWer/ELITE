@@ -54,11 +54,11 @@ extension EliteAutomationService {
             ("hasMention", "Mentions Me", .boolean),
             ("textLength", "Text Length", .number), ("fileSize", "File Size", .number), ("isReply", "Is a Reply", .boolean),
             ("account", "Current Account", .text), ("currentUser", "My Profile", .user), ("buttonId", "Pressed Button", .text),
-            ("gesture", "Button Gesture", .text), ("buttonState", "Pressed Button State", .text),
+            ("buttonTitle", "Pressed Button Name", .text), ("gesture", "Button Gesture", .text), ("buttonState", "Pressed Button State", .text),
             ("profile", "My Updated Profile", .object), ("previousProfile", "My Previous Profile", .object),
             ("changedProfileFields", "Changed Profile Fields", .list),
             ("variable.name", "Changed Variable Name", .text), ("variable.value", "Changed Variable Value", .any),
-            ("isContact", "Sender Is a Contact", .boolean), ("darkMode", "Dark Appearance", .boolean)
+            ("isContact", "Sender Is a Contact", .boolean), ("darkMode", "Dark Appearance", .boolean), ("connection", "Connection Status", .text)
         ]
         for (id, title, type) in fields { self.registry.register(.init(id: id, title: title, category: "Event", kind: .variable, output: type)) }
         for (id, title, type) in [("anonymous", "Anonymous Mode", EAValueType.boolean), ("elite.confirmCalls", "Confirm Calls", .boolean), ("elite.cleanLinks", "Clean Links", .boolean), ("elite.filterEnabled", "Word Filter", .boolean), ("elite.stopAfterVoice", "Stop After Voice", .boolean), ("elite.activityMode", "Activity Mode", .text)] {
@@ -88,6 +88,12 @@ extension EliteAutomationService {
         action("telegram.reply", "Reply to Message", "Telegram", [chat, text, .init(id: "message", title: "Reply To", types: [.message], required: false)], .text, "telegram.write")
         action("elite.spam", "Spam in Agreed Test Chat", "Elite", [chat, text, .init(id: "count", title: "Messages (1–20)", types: [.number], defaultValue: .number(3)), .init(id: "interval", title: "Seconds Between Messages (1–5)", types: [.number], defaultValue: .number(1))], .text, "telegram.write")
         action("elite.editAnimation", "Run EditAnimation", "Elite", [chat, text, .init(id: "style", title: "Animation Style", types: [.number], defaultValue: .number(0)), .init(id: "interval", title: "Seconds Between Edits (1–5)", types: [.number], defaultValue: .number(1))], .text, "telegram.write")
+        for id in ["telegram.sendText", "telegram.reply", "elite.spam", "elite.editAnimation"] {
+            self.registry.registerParameterValidator(for: id, parameter: "text") { value in
+                guard case let .text(message) = value else { return "Choose message text" }
+                return EliteTextSequenceConfiguration.messageTextError(for: message)
+            }
+        }
         action("telegram.archive", "Set Chat Archive", "Telegram", [chat, .init(id: "archived", title: "Archived", types: [.boolean], defaultValue: .bool(true))], .boolean, "telegram.write")
         action("telegram.mute", "Mute Chat", "Telegram", [chat, .init(id: "duration", title: "Seconds (0 to Unmute)", types: [.number], defaultValue: .number(3600))], .boolean, "telegram.write")
         action("telegram.read", "Mark Chat Read", "Telegram", [chat], .boolean, "telegram.write")
@@ -128,12 +134,39 @@ extension EliteAutomationService {
         action("local.haptic", "Play Haptic Feedback", "Device", [], .boolean)
         action("local.sound", "Play Notification Sound", "Device", [], .boolean)
         action("local.alert", "Show Message", "Device", [.init(id: "text", title: "Message", types: [.text])], .boolean, nil, interaction: true)
+        self.registry.register(.askForText)
         action("local.confirm", "Ask for Confirmation", "Device", [.init(id: "text", title: "Question", types: [.text])], .boolean, nil, interaction: true)
         action("ui.openChat", "Open Chat", "Interface", [chat], .boolean, "local.navigation")
         action("ui.openProfile", "Open Profile", "Interface", [chat], .boolean, "local.navigation")
         self.registerDataComponents()
         self.registerEmojiStatusComponents()
         self.registerAvatarScopeComponents()
+        self.registry.registerPreview(for: "anonymous.get") { _, context in context.variables["anonymous"] ?? .null }
+        self.registry.registerPreview(for: "anonymous.set") { parameters, context in
+            guard let enabled = parameters["enabled"]?.bool else { throw EliteAutomationAdapterError("Choose On or Off") }
+            context.variables["elite.anonymous"] = .bool(enabled)
+            context.variables["anonymous"] = .bool(enabled)
+            return .bool(enabled)
+        }
+        self.registry.registerPreview(for: "anonymous.toggle") { _, context in
+            guard let current = context.variables["anonymous"]?.bool else { throw EliteAutomationAdapterError("Anonymous Mode is unavailable") }
+            context.variables["anonymous"] = .bool(!current)
+            context.variables["elite.anonymous"] = .bool(!current)
+            return .bool(!current)
+        }
+        self.registry.registerPreview(for: "elite.setting.get") { parameters, context in
+            guard let key = parameters["setting"]?.string, let value = context.variables["elite." + key] else { throw EliteAutomationAdapterError("Unknown Elite setting") }
+            return value
+        }
+        self.registry.registerPreview(for: "elite.setting.set") { parameters, context in
+            guard let key = parameters["setting"]?.string, let prior = context.variables["elite." + key],
+                  let value = parameters["value"], prior.type == value.type else { throw EliteAutomationAdapterError("Choose a compatible setting and value") }
+            if key == "activityMode", value.string.flatMap(EliteActivityMode.init(rawValue:)) == nil { throw EliteAutomationAdapterError("Choose an activity mode") }
+            context.variables["elite." + key] = value
+            if key == "anonymous" { context.variables["anonymous"] = value }
+            return value
+        }
+        self.registry.registerPreview(for: "text.cleanLinks") { values, _ in .text(EliteContentTools.cleanLinks(in: values["text"]?.string ?? "")) }
         for id in ["anonymous.get", "anonymous.set", "anonymous.toggle", "anonymous.release", "elite.setting.get", "elite.setting.set", "presentation.set", "presentation.get", "presentation.reset", "text.cleanLinks"] {
             if var descriptor = self.registry.descriptor(id: id) {
                 descriptor.availability = [.foreground, .backgroundWhenAllowed]

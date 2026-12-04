@@ -12,16 +12,18 @@ final class EliteAvatarPreviewItem: ListViewItem, ItemListItem {
     let title: String
     let image: UIImage?
     let gradient: EliteAvatarGradientAnimation?
+    let peerId: Int64?
     let sectionId: ItemListSectionId
     let action: (() -> Void)?
     let checked: Bool?
     var selectable: Bool { self.action != nil }
 
-    init(data: ItemListPresentationData, title: String, image: UIImage?, gradient: EliteAvatarGradientAnimation? = nil, sectionId: ItemListSectionId = 0, checked: Bool? = nil, action: (() -> Void)? = nil) {
+    init(data: ItemListPresentationData, title: String, image: UIImage?, gradient: EliteAvatarGradientAnimation? = nil, peerId: Int64? = nil, sectionId: ItemListSectionId = 0, checked: Bool? = nil, action: (() -> Void)? = nil) {
         self.data = data
         self.title = title
         self.image = image
         self.gradient = gradient
+        self.peerId = peerId
         self.sectionId = sectionId
         self.checked = checked
         self.action = action
@@ -100,7 +102,7 @@ private final class EliteAvatarPreviewNode: ListViewItemNode, ItemListItemNode {
             let motion = self.motion ?? EliteAvatarGradientView(frame: self.photo.bounds)
             if self.motion == nil { self.photo.addSubview(motion); self.motion = motion }
             motion.frame = self.photo.bounds
-            motion.update(descriptor: gradient, foreground: item.image)
+            motion.update(descriptor: gradient, foreground: item.image, peerId: item.peerId)
             motion.hierarchyVisible = self.visibility != .none
         } else {
             self.motion?.removeFromSuperview()

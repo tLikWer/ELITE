@@ -7,6 +7,7 @@ import TelegramPresentationData
 import Display
 import SwiftSignalKit
 import EliteAutomation
+import EliteTools
 import PresentationDataUtils
 
 private final class EliteAutomationDoneButton: UIBarButtonItem {
@@ -34,6 +35,41 @@ private final class EliteAutomationDoneButton: UIBarButtonItem {
     }
 }
 
+private final class EliteAutomationTextPrompt {
+    let alert: UIAlertController
+    private var completion: ((Result<EAValue, Error>) -> Void)?
+
+    init(question: String, context: AccountContext, completion: @escaping (Result<EAValue, Error>) -> Void) {
+        let data = context.sharedContext.currentPresentationData.with { $0 }
+        let title = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.alert = UIAlertController(title: title.isEmpty ? eliteText(context, "Введите текст", "Enter Text") : title, message: nil, preferredStyle: .alert)
+        self.completion = completion
+        self.alert.addTextField { field in field.returnKeyType = .done }
+        self.alert.addAction(UIAlertAction(title: data.strings.Common_Cancel, style: .cancel, handler: { [weak self] _ in
+            self?.finish(.failure(EAError.cancelled))
+        }))
+        let done = UIAlertAction(title: data.strings.Common_Done, style: .default, handler: { [weak self] _ in
+            guard let self else { return }
+            self.finish(.success(.text(self.alert.textFields?.first?.text ?? "")))
+        })
+        self.alert.addAction(done)
+        self.alert.preferredAction = done
+        self.alert.overrideUserInterfaceStyle = data.theme.overallDarkAppearance ? .dark : .light
+    }
+
+    func cancel() {
+        guard self.completion != nil else { return }
+        self.alert.dismiss(animated: false)
+        self.finish(.failure(EAError.cancelled))
+    }
+
+    private func finish(_ result: Result<EAValue, Error>) {
+        let complete = self.completion
+        self.completion = nil
+        complete?(result)
+    }
+}
+
 /// Retained by AccountContextImpl. It owns UI capabilities; the engine remains UIKit-free.
 final class EliteAutomationApplicationBridge {
     private weak var context: AccountContext?
@@ -44,6 +80,7 @@ final class EliteAutomationApplicationBridge {
     private var connectedCall = false
     private var endedCall = false
     private var primaryAccount: Int64?
+    private weak var textPrompt: EliteAutomationTextPrompt?
 
     init(context: AccountContext) {
         self.context = context
@@ -72,7 +109,8 @@ final class EliteAutomationApplicationBridge {
             guard let self = self else { completion(.failure(EliteAutomationAdapterError("Account interface closed"))); return nil }
             return self.execute(request, completion: completion)
         }
-        self.subscriptions.add((context.sharedContext.applicationBindings.applicationInForeground |> deliverOnMainQueue).start(next: { [weak context] value in
+        self.subscriptions.add((context.sharedContext.applicationBindings.applicationInForeground |> deliverOnMainQueue).start(next: { [weak self, weak context] value in
+            if !value { self?.textPrompt?.cancel() }
             context?.engine.automations.setForeground(value)
         }))
         self.subscriptions.add((context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] data in
@@ -85,6 +123,7 @@ final class EliteAutomationApplicationBridge {
             guard let self = self else { return }
             let previous = self.primaryAccount
             self.primaryAccount = value.primary?.int64
+            if self.primaryAccount != self.context?.account.id.int64 { self.textPrompt?.cancel() }
             self.context?.engine.automations.setAccountSelected(self.primaryAccount != nil && self.primaryAccount == self.context?.account.id.int64)
             if let previous = previous, previous != self.primaryAccount, self.primaryAccount == self.context?.account.id.int64 {
                 self.context?.engine.automations.dispatch(kind: "account.switched", values: ["previousAccount": .text(String(previous))])
@@ -137,6 +176,21 @@ final class EliteAutomationApplicationBridge {
         case "local.sound":
             AudioServicesPlaySystemSound(1007)
             completion(.success(.bool(true)))
+        case "local.askText":
+            guard self.primaryAccount == context.account.id.int64,
+                  var presenter = context.sharedContext.mainWindow?.hostView.containerView.window?.rootViewController else {
+                completion(.failure(EAError.unavailable("Open this account to answer the question")))
+                return nil
+            }
+            while let next = presenter.presentedViewController { presenter = next }
+            guard presenter.viewIfLoaded?.window != nil, !presenter.isBeingDismissed, !(presenter is UIAlertController) else {
+                completion(.failure(EAError.unavailable("Close the current dialog to answer the question")))
+                return nil
+            }
+            let prompt = EliteAutomationTextPrompt(question: request.parameters["text"]?.string ?? "", context: context, completion: completion)
+            self.textPrompt = prompt
+            presenter.present(prompt.alert, animated: true)
+            return EACancellation { Queue.mainQueue().async { prompt.cancel() } }
         case "local.alert", "local.confirm":
             let data = context.sharedContext.currentPresentationData.with { $0 }
             var actions: [TextAlertAction] = []

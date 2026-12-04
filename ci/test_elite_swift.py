@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 import platform
 import subprocess
+import sys
 import tempfile
 from test_elite_automations import run_automation_tests
 
@@ -53,6 +54,13 @@ def main():
         raise SystemExit("NOT RUN: native Elite tests require macOS and Xcode (run in Codemagic).")
     with tempfile.TemporaryDirectory(prefix="elite-swift-tests-") as directory:
         out = Path(directory)
+        values_binary = out / "EliteDeviceIdentityValuesTests"
+        subprocess.run([
+            "xcrun", "swiftc", "-parse-as-library", "-swift-version", "5", "-warnings-as-errors",
+            str(CORE / "Settings/EliteDeviceIdentity.swift"), str(ROOT / "ci/tests/EliteDeviceIdentityValuesTests.swift"),
+            "-o", str(values_binary),
+        ], check=True)
+        subprocess.run([str(values_binary)], check=True, timeout=30)
         # Compile the real Objective-C environment and exercise its Swift-imported API.
         mtproto = ROOT / "submodules/MtProtoKit"
         module = out / "MtProtoKit"
@@ -151,6 +159,7 @@ def main():
         subprocess.run([str(out / "EliteLocalOptionsTests")], check=True, timeout=30)
         # The pure engine tests run on the same host before UIKit/Bazel work.
         run_automation_tests(scratch=out / "EliteAutomationBuild")
+        subprocess.run([sys.executable, str(ROOT / "ci/test_elite_editor_values.py")], check=True, timeout=240)
         # Parse the integration files too. This is syntax validation, not UIKit typechecking.
         integration = [
             ROOT / "submodules/DebugSettingsUI/Sources/DebugController.swift",
@@ -159,7 +168,8 @@ def main():
             ROOT / "submodules/TelegramUI/Sources/AppDelegate.swift",
             ROOT / "submodules/TelegramUI/Sources/SharedAccountContext.swift",
             ROOT / "submodules/SettingsUI/Sources/Privacy and Security/Recent Sessions/RecentSessionsController.swift",
-            *sorted((ROOT / "submodules/EliteTools/Sources").glob("*.swift")),
+            # Match the Swift source glob of the EliteTools Bazel target.
+            *(ROOT / "submodules/EliteTools/Sources").rglob("*.swift"),
             *sorted((CORE / "TelegramEngine/Messages").glob("Elite*.swift")),
             CORE / "State/Sync/StateReplay+Messages.swift",
             CORE / "State/Sync/StateReplay.swift",
@@ -309,6 +319,19 @@ def main():
             ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoAvatarTransformContainerNode.swift',
             ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoHeaderNode.swift',
             ROOT / 'submodules/TelegramUI/Components/PeerNameTextComponent/Sources/PeerNameTextComponent.swift',
+        ])
+        integration.extend([
+            ROOT / "Telegram/Tests/Sources/UITests.swift",
+            ROOT / "submodules/Display/Source/TabBarLiveIcon.swift",
+            ROOT / "submodules/TabBarUI/Sources/TabBarNode.swift",
+            ROOT / "submodules/TelegramUI/Components/TabBarComponent/Sources/TabBarComponent.swift",
+            ROOT / "submodules/TelegramUI/Components/PeerInfo/AccountPeerContextItem/Sources/AccountPeerContextItem.swift",
+            ROOT / "submodules/AuthorizationUI/Sources/AuthorizationSequenceController.swift",
+            ROOT / "submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryController.swift",
+            ROOT / "submodules/AuthorizationUI/Sources/AuthorizationSequencePhoneEntryControllerNode.swift",
+            ROOT / "submodules/TelegramUI/Sources/ApplicationContext.swift",
+            ROOT / "submodules/TelegramUI/Sources/EliteLoginTabController.swift",
+            ROOT / "submodules/TelegramUI/Sources/EliteAutomationApplicationBridge.swift",
         ])
         integration = sorted(set(integration))
         # Different modules intentionally have identically named source files. Swift's parser

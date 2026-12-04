@@ -53,7 +53,11 @@ private final class AccountPeerContextItemNode: ASDisplayNode, ContextMenuCustom
         self.textNode.isAccessibilityElement = false
         self.textNode.isUserInteractionEnabled = false
         self.textNode.displaysAsynchronously = false
-        let peerTitle = item.peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+        let originalTitle = item.peer.displayTitle(strings: presentationData.strings, displayOrder: presentationData.nameDisplayOrder)
+        let peerTitle: String
+        if case let .user(user) = item.peer {
+            peerTitle = item.account.network.eliteSettings.localDisplayTitle(peerId: user.id.toInt64(), original: originalTitle, first: user.firstName ?? "", last: user.lastName ?? "", lastNameFirst: presentationData.nameDisplayOrder == .lastFirst)
+        } else { peerTitle = originalTitle }
         self.textNode.attributedText = NSAttributedString(string: peerTitle, font: textFont, textColor: presentationData.theme.contextMenu.primaryColor)
         self.textNode.maximumNumberOfLines = 1
         
