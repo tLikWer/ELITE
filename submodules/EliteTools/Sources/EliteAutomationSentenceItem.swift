@@ -59,7 +59,7 @@ final class EASentenceItem: ListViewItem, ItemListItem {
             completion(node, { (nil, { _ in }) })
         }
     }
-    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void)) {
+    func updateNode(async: @escaping (@escaping () -> Void) -> Void, node: @escaping () -> ListViewItemNode, params: ListViewItemLayoutParams, neighbors: ListViewItemNeighbors, animation: ListViewItemUpdateAnimation, completion: @escaping (ListViewItemNodeLayout, @escaping (ListViewItemApply) -> Void) -> Void) {
         Queue.mainQueue().async {
             guard let node = node() as? EASentenceNode else { return }
             completion(node.layoutItem(self, params, apply: false), { _ in _ = node.layoutItem(self, params, apply: true) })
