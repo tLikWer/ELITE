@@ -6595,6 +6595,63 @@ public struct PeerInfoSwitchToMediaTarget {
     }
 }
 
+private struct SettingsTabAvatarSource: Equatable {
+    let account: Account
+    let peer: EnginePeer
+    let theme: PresentationTheme
+    let reduceMotion: Bool
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        return lhs.account === rhs.account && lhs.peer == rhs.peer && lhs.theme === rhs.theme && lhs.reduceMotion == rhs.reduceMotion
+    }
+
+    private struct Appearance: Equatable {
+        let mask: EliteLocalPresentationOverride
+        let style: EliteAvatarStyle
+        let gradient: EliteAvatarGradientAnimation?
+    }
+
+    func imageSignal() -> Signal<UIImage?, NoError> {
+        let settings = self.account.network.eliteSettings
+        let id = self.peer.id.toInt64()
+        let hasPhoto = self.peer.smallProfileImage != nil
+        let changes = Signal<Appearance, NoError> { subscriber in
+            let emit = {
+                let gradient = settings.avatarPresentationOverride(peerId: id, hasPhoto: hasPhoto)?.gradientAnimation
+                let value = Appearance(mask: settings.presentationMask(peerId: id), style: settings.avatarStyle, gradient: gradient)
+                subscriber.putNext(value)
+            }
+            let observer = EliteReadReceiptSettings.observeChanges(emit)
+            emit()
+            return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
+        }
+        return changes
+        |> distinctUntilChanged
+        |> mapToSignal { value -> Signal<UIImage?, NoError> in
+            return self.render(gradient: self.reduceMotion ? nil : value.gradient)
+        }
+    }
+
+    private func render(gradient: EliteAvatarGradientAnimation?) -> Signal<UIImage?, NoError> {
+        let size = CGSize(width: 31.0, height: 31.0)
+        let rect = CGRect(origin: .zero, size: size).insetBy(dx: 3.0, dy: 3.0)
+        let live: (() -> UIView)? = gradient.flatMap { eliteTabAvatarArtwork(account: self.account, peer: self.peer, size: rect.size, gradient: $0) }
+        return peerAvatarCompleteImage(account: self.account, peer: self.peer, size: rect.size)
+        |> map { avatar -> UIImage? in
+            guard let avatar else { return nil }
+            let bitmap = generateImage(size, rotatedContext: { size, cg in
+                cg.clear(CGRect(origin: .zero, size: size))
+                UIGraphicsPushContext(cg)
+                avatar.draw(in: rect)
+                UIGraphicsPopContext()
+            })
+            guard let image = bitmap?.withRenderingMode(.alwaysOriginal) else { return nil }
+            if let live { TabBarLiveIcon.attach(to: image, rect: rect, makeView: live) }
+            return image
+        }
+    }
+}
+
 public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortcutResponder {
     private var eliteAutomationProfileOpen = false
     let context: AccountContext
@@ -6825,69 +6882,19 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
             }
             |> distinctUntilChanged
             
-            let accountTabBarAvatar: Signal<(UIImage, UIImage)?, NoError> = combineLatest(self.accountsAndPeers.get(), context.sharedContext.presentationData)
-            |> map { primaryAndOther, presentationData -> (Account, EnginePeer, PresentationTheme, Bool)? in
-                if let primary = primaryAndOther.0, !primaryAndOther.1.isEmpty {
-                    return (primary.0.account, primary.1, presentationData.theme, presentationData.reduceMotion)
-                } else {
-                    return nil
-                }
+            let avatarSource: Signal<SettingsTabAvatarSource?, NoError> = combineLatest(self.accountsAndPeers.get(), context.sharedContext.presentationData)
+            |> map { accounts, data -> SettingsTabAvatarSource? in
+                guard let primary = accounts.0, !accounts.1.isEmpty else { return nil }
+                return SettingsTabAvatarSource(account: primary.0.account, peer: primary.1, theme: data.theme, reduceMotion: data.reduceMotion)
             }
-            |> distinctUntilChanged(isEqual: { $0?.0 === $1?.0 && $0?.1 == $1?.1 && $0?.2 === $1?.2 && $0?.3 == $1?.3 })
-            |> mapToSignal { primary -> Signal<(UIImage, UIImage)?, NoError> in
-                if let primary = primary {
-                    let size = CGSize(width: 31.0, height: 31.0)
-                    let inset: CGFloat = 3.0
-                    let settings = primary.0.network.eliteSettings
-                    let id = primary.1.id.toInt64()
-                    let appearance = Signal<(EliteLocalPresentationOverride, EliteAvatarStyle, EliteAvatarGradientAnimation?), NoError> { subscriber in
-                        let emit = {
-                            let gradient = settings.avatarPresentationOverride(peerId: id, hasPhoto: primary.1.smallProfileImage != nil)?.gradientAnimation
-                            subscriber.putNext((settings.presentationMask(peerId: id), settings.avatarStyle, gradient))
-                        }
-                        let observer = EliteReadReceiptSettings.observeChanges(emit)
-                        emit()
-                        return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
-                    }
-                    return appearance
-                    |> distinctUntilChanged(isEqual: { $0.0 == $1.0 && $0.1 == $1.1 && $0.2 == $1.2 })
-                    |> mapToSignal { appearance in
-                        let diameter = size.width - inset * 2
-                        let avatarSize = CGSize(width: diameter, height: diameter)
-                        let live = primary.3 ? nil : appearance.2.flatMap {
-                            eliteTabAvatarArtwork(account: primary.0, peer: primary.1, size: avatarSize, gradient: $0)
-                        }
-                        return peerAvatarCompleteImage(account: primary.0, peer: primary.1, size: CGSize(width: diameter, height: diameter))
-                        |> map { avatar -> (UIImage, UIImage)? in
-                            guard let avatar, let image = generateImage(size, rotatedContext: { size, cg in
-                                cg.clear(CGRect(origin: .zero, size: size))
-                                UIGraphicsPushContext(cg)
-                                avatar.draw(in: CGRect(x: inset, y: inset, width: diameter, height: diameter))
-                                UIGraphicsPopContext()
-                            })?.withRenderingMode(.alwaysOriginal) else { return nil }
-                            if let live {
-                                TabBarLiveIcon.attach(to: image, rect: CGRect(x: inset, y: inset, width: diameter, height: diameter), makeView: live)
-                            }
-                            return (image, image)
-                        }
-                    }
-                } else {
-                    return .single(nil)
-                }
+            let accountTabBarAvatar: Signal<UIImage?, NoError> = avatarSource
+            |> distinctUntilChanged
+            |> mapToSignal { source -> Signal<UIImage?, NoError> in
+                guard let source else { return .single(nil) }
+                return source.imageSignal()
             }
-            |> distinctUntilChanged(isEqual: { lhs, rhs in
-                if let lhs = lhs, let rhs = rhs {
-                    if lhs.0 !== rhs.0 || lhs.1 !== rhs.1 {
-                        return false
-                    } else {
-                        return true
-                    }
-                } else if (lhs == nil) != (rhs == nil) {
-                    return false
-                }
-                return true
-            })
-            
+            |> distinctUntilChanged(isEqual: { lhs, rhs in lhs === rhs })
+
             let notificationsAuthorizationStatus = Promise<AccessType>(.allowed)
             if #available(iOSApplicationExtension 10.0, iOS 10.0, *) {
                 notificationsAuthorizationStatus.set(
@@ -6932,7 +6939,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                 }
                 let hasWarning = notificationsWarning || phoneNumberWarning || passwordWarning
                 // The numeric badge of the other accounts is read as it shows; the warning mark is not.
-                return (presentationData.strings.Settings_Title, accountTabBarAvatar?.0 ?? icon, accountTabBarAvatar?.1 ?? icon, hasWarning ? "!" : otherAccountsBadge, hasWarning ? presentationData.strings.VoiceOver_TabBar_AttentionRequired : nil, accountTabBarAvatar != nil, presentationData.reduceMotion)
+                return (presentationData.strings.Settings_Title, accountTabBarAvatar ?? icon, accountTabBarAvatar ?? icon, hasWarning ? "!" : otherAccountsBadge, hasWarning ? presentationData.strings.VoiceOver_TabBar_AttentionRequired : nil, accountTabBarAvatar != nil, presentationData.reduceMotion)
             }
             
             self.tabBarItemDisposable = (tabBarItem |> deliverOnMainQueue).startStrict(next: { [weak self] title, image, selectedImage, badgeValue, badgeAccessibilityValue, isAvatar, reduceMotion in
