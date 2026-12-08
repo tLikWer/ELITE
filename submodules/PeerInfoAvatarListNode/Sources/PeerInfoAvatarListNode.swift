@@ -1464,36 +1464,36 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
     
     private var localPhotoObserver: NSObjectProtocol?
     private var localPhotoPeerId: EnginePeer.Id?
+    private var localPhotoSize: CGSize?
     private var hasResolvedLocalPhoto = false
-    private var localPhotoNode: ASImageNode?
-    private var localPhotoId: String?
+    private var localPhotoNode: AvatarNode?
+
     private func updateLocalPhoto(peer: EnginePeer?, size: CGSize) {
-        let frame = CGRect(x: -size.width / 2.0, y: -size.height / 2.0, width: size.width, height: size.height)
-        if self.hasResolvedLocalPhoto, self.localPhotoPeerId == peer?.id {
-            self.localPhotoNode?.frame = frame
-            return
-        }
+        guard size.width > 0.0, size.height > 0.0 else { return }
+        if self.hasResolvedLocalPhoto, self.localPhotoPeerId == peer?.id, self.localPhotoSize == size { return }
         self.localPhotoPeerId = peer?.id
+        self.localPhotoSize = size
         self.hasResolvedLocalPhoto = true
         let settings = self.context.account.network.eliteSettings
-        let imageId = peer.flatMap { settings.localAvatarImageId(peerId: $0.id.toInt64()) }
-        if imageId != self.localPhotoId {
+        guard let peer, settings.localAvatarImageId(peerId: peer.id.toInt64()) != nil || settings.pastedProfile(peerId: peer.id.toInt64()) != nil else {
             self.localPhotoNode?.removeFromSupernode()
             self.localPhotoNode = nil
-            self.localPhotoId = imageId
-            if imageId != nil, let peer, let image = eliteLocalAvatarImage(settings: settings, peerId: peer.id.toInt64(), size: CGSize(width: 512.0, height: 512.0)) {
-                let node = ASImageNode()
-                node.isUserInteractionEnabled = false
-                node.contentMode = .scaleAspectFill
-                node.clipsToBounds = true
-                node.displaysAsynchronously = false
-                node.image = image
-                self.contentNode.addSubnode(node)
-                node.layer.zPosition = 1.0
-                self.localPhotoNode = node
-            }
+            return
         }
-        self.localPhotoNode?.frame = frame
+        let photo: AvatarNode
+        if let current = self.localPhotoNode {
+            photo = current
+        } else {
+            photo = AvatarNode(font: avatarPlaceholderFont(size: floor(size.width * 0.42)))
+            photo.isUserInteractionEnabled = false
+            self.contentNode.addSubnode(photo)
+            photo.layer.zPosition = 1.0
+            self.localPhotoNode = photo
+        }
+        photo.frame = CGRect(x: -size.width / 2.0, y: -size.height / 2.0, width: size.width, height: size.height)
+        photo.font = avatarPlaceholderFont(size: floor(size.width * 0.42))
+        photo.setPeer(context: self.context, theme: self.context.sharedContext.currentPresentationData.with { $0 }.theme, peer: peer, clipStyle: .none, displayDimensions: size)
+        photo.updateSize(size: size)
     }
 
     private var additionalEntryProgress: Signal<Float?, NoError>? = nil
