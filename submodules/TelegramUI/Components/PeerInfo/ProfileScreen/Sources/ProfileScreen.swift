@@ -12,6 +12,7 @@ import AccountContext
 import TelegramUIPreferences
 import PhoneNumberFormat
 import PeerInfoData
+import PeerInfoCommon
 import PeerInfoPaneNode
 import GlassBackgroundComponent
 import ProfileModel
@@ -1347,13 +1348,18 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
 
     /// The page's ⋯ (design §6.2): what the page hides from the header, then the bot's More menu, from the facts the
     /// hidden page's snapshot holds.
+    func eliteProfileMenuItems() -> [ContextMenuItem] {
+        guard let data = self.currentData, let peer = data.peer, data.threadData == nil else { return [] }
+        return EliteProfileAppearanceMenu.items(context: self.context, peer: peer, cachedData: data.cachedData, gifts: data.profileGiftsContext, controller: self)
+    }
+
     private func presentWidgetPageMenu(sourceView: UIView, gesture: ContextGesture?) {
         guard let page = self.widgetPage, let snapshot = self.pageView?.snapshot else {
             gesture?.cancel()
             return
         }
         let entries = profileWidgetPageMenu(buttons: snapshot.buttons, notification: snapshot.notification, moreMenu: snapshot.moreMenu, buttonOpensApp: page.phase == .openApp, canAddToGroup: snapshot.bot?.worksWithGroups ?? false)
-        let _ = self.menuPresenter.present(.single(entries), tip: nil, anchor: .barButton(sourceView), gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: {})
+        let _ = self.menuPresenter.present(.single(entries), extraItems: self.eliteProfileMenuItems(), tip: nil, anchor: .barButton(sourceView), gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: {})
     }
 
     /// The page's geometry from the screen's layout: the device's edges (the status bar, the home indicator, the sides)

@@ -81,13 +81,15 @@ func managedEliteArchiveResources(postbox: Postbox) -> Signal<Never, NoError> {
     }
 }
 
-private func eliteArchiveContentAttributes(_ attributes: [MessageAttribute]) -> Data {
+func eliteArchiveContentAttributes(_ attributes: [MessageAttribute]) -> Data {
     let encoder = PostboxEncoder()
     encoder.encodeGenericObjectArray(attributes.filter { $0 is TextEntitiesMessageAttribute || $0 is RichTextMessageAttribute }, forKey: "attributes")
     return encoder.makeData()
 }
 
 func eliteMessageContentWasEdited(_ previous: Message, _ updated: StoreMessage) -> Bool {
+    // A server refresh still contains the remote author's revision while a local override is visible.
+    if previous.attributes.contains(where: { $0 is EliteLocalRevisionAttribute }) { return false }
     if previous.text != updated.text || eliteArchiveContentAttributes(previous.attributes) != eliteArchiveContentAttributes(updated.attributes) { return true }
     if previous.media.map({ $0.id }) != updated.media.map({ $0.id }) { return true }
     let before = previous.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.first
@@ -97,7 +99,7 @@ func eliteMessageContentWasEdited(_ previous: Message, _ updated: StoreMessage) 
 }
 
 @discardableResult
-func eliteCaptureMessage(_ message: Message?, kind: EliteArchivedMessage.Kind, transaction: Transaction, archive: inout EliteMessageArchiveCaptureState) -> Bool {
+func eliteCaptureMessage(_ message: Message?, kind: EliteArchivedMessage.Kind, transaction: Transaction, archive: inout EliteMessageArchiveCaptureState, explicitLocalEdit: Bool = false, deduplicateServerRevision: Bool = false) -> Bool {
     guard let message, message.id.namespace == Namespaces.Message.Cloud,
         message.id.peerId.namespace != Namespaces.Peer.SecretChat,
         !message.isCopyProtectedLocally(),
@@ -109,13 +111,13 @@ func eliteCaptureMessage(_ message: Message?, kind: EliteArchivedMessage.Kind, t
     if let peer = transaction.getPeer(message.id.peerId), EliteContentAccess.restrictsCopying(peer.isCopyProtectionEnabled) { return false }
     if let cached = transaction.getPeerCachedData(peerId: message.id.peerId) as? CachedUserData,
         EliteContentAccess.restrictsCopying(cached.flags.contains(.copyProtectionEnabled) || cached.flags.contains(.myCopyProtectionEnabled)) { return false }
-    if message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) { return kind == .deleted }
+    if !explicitLocalEdit && message.attributes.contains(where: { $0 is EliteDeletedMessageAttribute }) { return kind == .deleted }
     if message.attributes.contains(where: { $0 is ElitePreservedMessageAttribute }) { return kind == .deleted }
     // Avoid decoding megabytes of history for ordinary incoming/typing/presence updates.
     if archive.value == nil {
         archive.value = transaction.getPreferencesEntry(key: PreferencesKeys.eliteMessageArchive)?.get(EliteMessageArchive.self) ?? EliteMessageArchive()
     }
-    guard (kind == .edited ? archive.value?.saveEdits : archive.value?.saveDeleted) == true else { return false }
+    guard explicitLocalEdit || (kind == .edited ? archive.value?.saveEdits : archive.value?.saveDeleted) == true else { return false }
     let snapshot = PostboxEncoder()
     snapshot.encodeGenericObjectArray(message.media, forKey: "media")
     snapshot.encodeGenericObjectArray(message.attributes.filter { $0 is TextEntitiesMessageAttribute || $0 is RichTextMessageAttribute }, forKey: "attributes")
@@ -129,16 +131,34 @@ func eliteCaptureMessage(_ message: Message?, kind: EliteArchivedMessage.Kind, t
         incoming: message.flags.contains(.Incoming)
     )
     guard !record.text.isEmpty || record.snapshot != nil else { return false }
-    if archive.value?.append(record) == true { archive.changed = true }
+    if deduplicateServerRevision, archive.value?.records.contains(where: {
+        $0.peerId == record.peerId && $0.namespace == record.namespace && $0.messageId == record.messageId &&
+        $0.versionAt == record.versionAt && $0.kind == record.kind && $0.text == record.text && $0.snapshot == record.snapshot
+    }) == true { return true }
+    if archive.value?.append(record, explicitLocalEdit: explicitLocalEdit) == true { archive.changed = true }
     return true
+}
+
+/// Preserve a newly received author revision while the device keeps showing its chosen local version.
+func eliteCaptureShadowedServerEdit(_ previous: Message, updated: StoreMessage, transaction: Transaction, archive: inout EliteMessageArchiveCaptureState) {
+    guard previous.attributes.contains(where: { $0 is EliteLocalRevisionAttribute }),
+          !updated.attributes.contains(where: { $0 is EliteLocalRevisionAttribute }),
+          updated.attributes.contains(where: { $0 is EditedMessageAttribute }) else { return }
+    let remote = previous.withUpdatedText(updated.text).withUpdatedAttributes(updated.attributes).withUpdatedMedia(updated.media).withUpdatedFlags(MessageFlags(updated.flags))
+    guard eliteCanOverlayMessage(remote) else { return }
+    eliteCaptureMessage(remote, kind: .edited, transaction: transaction, archive: &archive, deduplicateServerRevision: true)
 }
 
 /// Used before server pages and successful local edits overwrite a stored version.
 func eliteCaptureMessageUpdates(_ messages: [StoreMessage], transaction: Transaction) {
     var archive = EliteMessageArchiveCaptureState()
     for message in messages {
-        if case let .Id(id) = message.id, let previous = transaction.getMessage(id), eliteMessageContentWasEdited(previous, message) {
-            eliteCaptureMessage(previous, kind: .edited, transaction: transaction, archive: &archive)
+        if case let .Id(id) = message.id, let previous = transaction.getMessage(id) {
+            if eliteMessageContentWasEdited(previous, message) {
+                eliteCaptureMessage(previous, kind: .edited, transaction: transaction, archive: &archive)
+            } else {
+                eliteCaptureShadowedServerEdit(previous, updated: message, transaction: transaction, archive: &archive)
+            }
         }
     }
     archive.save(transaction: transaction)
@@ -255,6 +275,7 @@ public extension TelegramEngine.Messages {
                     if let messageId { return record.namespace == messageId.namespace && record.messageId == messageId.id }
                     return record.kind == .deleted && (threadId == nil || record.threadId == threadId)
                 }
+                let current = messageId.flatMap { transaction.getMessage($0) }
                 var items: [EliteMessageHistoryItem] = records.enumerated().map { index, record in
                     let id = MessageId(peerId: peerId, namespace: record.namespace, id: record.messageId)
                     let decoder = record.snapshot.map { PostboxDecoder(buffer: MemoryBuffer(data: $0)) }
@@ -267,7 +288,7 @@ public extension TelegramEngine.Messages {
                     if let peer = transaction.getPeer(peerId) { peers[peerId] = peer }
                     if let author { peers[author.id] = author }
                     let message = Message(stableId: UInt32(index + 1), stableVersion: 0, id: id, globallyUniqueId: nil, groupingKey: nil, groupInfo: nil, threadId: record.threadId, timestamp: record.versionAt ?? record.sentAt, flags: record.incoming ? [.Incoming] : [], tags: [], globalTags: [], localTags: [], customTags: [], forwardInfo: nil, author: author, text: record.text, attributes: attributes, media: media, peers: peers, associatedMessages: SimpleDictionary(), associatedMessageIds: [], associatedMedia: [:], associatedThreadInfo: nil, associatedStories: [:])
-                    return EliteMessageHistoryItem(message: EngineMessage(message), date: record.kind == .deleted ? record.capturedAt : (record.versionAt ?? record.sentAt), author: record.author, isCurrent: false, isDeleted: record.kind == .deleted)
+                    return EliteMessageHistoryItem(message: EngineMessage(message), date: record.kind == .deleted ? record.capturedAt : (record.versionAt ?? record.sentAt), author: record.author, isCurrent: false, isDeleted: record.kind == .deleted, sourceAccount: self.account.id, record: record, canApplyLocally: record.kind == .edited && current.map { eliteCanOverlayMessage($0) && (record.snapshot != nil || $0.media.isEmpty) } == true)
                 }
                 if let messageId, let message = transaction.getMessage(messageId), !message.isCopyProtectedLocally(),
                    !message.attributes.contains(where: { $0 is AutoremoveTimeoutMessageAttribute || $0 is AutoclearTimeoutMessageAttribute }) {
@@ -276,7 +297,7 @@ public extension TelegramEngine.Messages {
                     // chat message must still be openable from its history menu.
                     if (!items.isEmpty || deletedAt != nil) && (deletedAt == nil || !records.contains(where: { $0.kind == .deleted })) {
                         let date = deletedAt ?? message.attributes.compactMap { ($0 as? EditedMessageAttribute)?.date }.first ?? message.timestamp
-                        items.append(EliteMessageHistoryItem(message: EngineMessage(message), date: date, author: message.author.map { EnginePeer($0).debugDisplayTitle } ?? "", isCurrent: deletedAt == nil, isDeleted: deletedAt != nil))
+                        items.append(EliteMessageHistoryItem(message: EngineMessage(message), date: date, author: message.author.map { EnginePeer($0).debugDisplayTitle } ?? "", isCurrent: deletedAt == nil, isDeleted: deletedAt != nil, sourceAccount: self.account.id, record: nil, canApplyLocally: false))
                     }
                 }
                 return items
@@ -305,4 +326,7 @@ public struct EliteMessageHistoryItem {
     public let author: String
     public let isCurrent: Bool
     public let isDeleted: Bool
+    let sourceAccount: AccountRecordId
+    let record: EliteArchivedMessage?
+    public let canApplyLocally: Bool
 }

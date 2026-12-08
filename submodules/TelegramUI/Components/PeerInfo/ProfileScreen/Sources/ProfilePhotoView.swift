@@ -47,6 +47,7 @@ final class ProfilePhotoView: UIView {
     private var underlayDisposable: Disposable?
     private var readyDisposable: Disposable?
     private var underlayPeerId: EnginePeer.Id?
+    private var underlayLocalPhotoId: String?
     private var underlayRepresentation: TelegramMediaImageRepresentation?
     private var layoutKey: (width: CGFloat, statusBarHeight: CGFloat, cutoutBottom: CGFloat?)?
     private(set) var width: CGFloat = 0.0
@@ -245,12 +246,14 @@ final class ProfilePhotoView: UIView {
     /// The round avatar's current photo, unrounded, from the cache the chat's avatar already filled.
     private func updateUnderlay(context: AccountContext, peer: EnginePeer) {
         let representation = peer.smallProfileImage
-        if self.underlayPeerId == peer.id && self.underlayRepresentation == representation {
+        let localPhotoId = context.account.network.eliteSettings.localAvatarImageId(peerId: peer.id.toInt64())
+        if self.underlayPeerId == peer.id && self.underlayRepresentation == representation && self.underlayLocalPhotoId == localPhotoId {
             return
         }
+        self.underlayLocalPhotoId = localPhotoId
         self.underlayPeerId = peer.id
         self.underlayRepresentation = representation
-        guard representation != nil else {
+        guard representation != nil || localPhotoId != nil else {
             self.underlayDisposable?.dispose()
             self.underlayDisposable = nil
             self.underlayView.image = nil

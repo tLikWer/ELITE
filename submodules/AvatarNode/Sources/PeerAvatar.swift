@@ -27,6 +27,14 @@ public enum PeerAvatarImageType {
     case complete
 }
 
+public func fullPeerAvatarPhotoData(account: Account, peer: EnginePeer) -> Signal<Data?, NoError>? {
+    guard let data = peerAvatarImageData(postbox: account.postbox, peerReference: PeerReference(peer), authorOfMessage: nil, representation: peer.largeProfileImage ?? peer.smallProfileImage, synchronousLoad: false) else { return nil }
+    return data |> map { value -> Data? in
+        guard let (bytes, kind) = value, case .complete = kind else { return nil }
+        return bytes
+    }
+}
+
 public func peerAvatarImageData(postbox: Postbox, peerReference: PeerReference?, authorOfMessage: MessageReference?, representation: TelegramMediaImageRepresentation?, synchronousLoad: Bool) -> Signal<(Data, PeerAvatarImageType)?, NoError>? {
     if let smallProfileImage = representation {
         let resourceData = postbox.mediaBox.resourceData(smallProfileImage.resource, attemptSynchronously: synchronousLoad)
@@ -34,7 +42,7 @@ public func peerAvatarImageData(postbox: Postbox, peerReference: PeerReference?,
         |> take(1)
         |> mapToSignal { maybeData -> Signal<(Data, PeerAvatarImageType)?, NoError> in
             if maybeData.complete {
-                if let data = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path)) {
+                if let data = maybeData.read() {
                     return .single((data, .complete))
                 } else {
                     return .single(nil)
@@ -49,7 +57,7 @@ public func peerAvatarImageData(postbox: Postbox, peerReference: PeerReference?,
 
                     let resourceDataDisposable = resourceData.start(next: { data in
                         if data.complete {
-                            if let dataValue = try? Data(contentsOf: URL(fileURLWithPath: maybeData.path)) {
+                            if let dataValue = data.read() {
                                 subscriber.putNext((dataValue, .complete))
                             } else {
                                 subscriber.putNext(nil)
@@ -91,7 +99,7 @@ private func elitePeerAvatarImage(account: Account, peer: EnginePeer, style: Eli
     var first = peer.debugDisplayTitle
     var last = ""
     if case let .user(user) = peer { first = user.firstName ?? ""; last = user.lastName ?? "" }
-    let local = settings.localPresentationOverride(peerId: id)
+    let local = settings.avatarPresentationOverride(peerId: id, hasPhoto: peer.smallProfileImage != nil)
     first = local?.firstName ?? first
     last = local?.lastName ?? last
     let title = settings.localDisplayTitle(peerId: id, original: peer.debugDisplayTitle, first: first, last: last)

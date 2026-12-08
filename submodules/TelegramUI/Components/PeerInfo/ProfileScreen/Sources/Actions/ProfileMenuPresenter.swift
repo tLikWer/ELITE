@@ -237,18 +237,18 @@ final class ProfileMenuPresenter {
     }
 
     /// Opens `entries` from `anchor`. `dismissed` runs when the menu goes away, however it closes.
-    func present(_ entries: [ProfileMenuEntry], tip: ProfileMenuTip? = nil, anchor: ProfileMenuAnchor, gesture: ContextGesture?, dismissed: @escaping () -> Void) {
-        guard !entries.isEmpty else {
+    func present(_ entries: [ProfileMenuEntry], extraItems: [ContextMenuItem] = [], tip: ProfileMenuTip? = nil, anchor: ProfileMenuAnchor, gesture: ContextGesture?, dismissed: @escaping () -> Void) {
+        guard !entries.isEmpty || !extraItems.isEmpty else {
             dismissed()
             return
         }
-        self.present(.single(entries), tip: tip, anchor: anchor, gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: dismissed)
+        self.present(.single(entries), extraItems: extraItems, tip: tip, anchor: anchor, gesture: gesture, overlay: .controller, passthroughTouchEvent: nil, dismissed: dismissed)
     }
 
     /// The general form: the entries are a signal, so a stay-open item's change redraws the menu, and the menu goes into
     /// `overlay`. Returns the menu, for a caller that dismisses it later (a bar menu, on the pane's scroll).
     @discardableResult
-    func present(_ entries: Signal<[ProfileMenuEntry], NoError>, tip: ProfileMenuTip?, anchor: ProfileMenuAnchor, gesture: ContextGesture?, overlay: ProfileMenuOverlay, passthroughTouchEvent: ((UIView, CGPoint) -> ContextControllerHandledTouchEvent)?, dismissed: @escaping () -> Void) -> ContextControllerProtocol? {
+    func present(_ entries: Signal<[ProfileMenuEntry], NoError>, extraItems: [ContextMenuItem] = [], tip: ProfileMenuTip?, anchor: ProfileMenuAnchor, gesture: ContextGesture?, overlay: ProfileMenuOverlay, passthroughTouchEvent: ((UIView, CGPoint) -> ContextControllerHandledTouchEvent)?, dismissed: @escaping () -> Void) -> ContextControllerProtocol? {
         guard let controller = self.environment.controller else {
             dismissed()
             return nil
@@ -272,7 +272,10 @@ final class ProfileMenuPresenter {
         let contextTip = tip.flatMap { self.contextTip($0) }
         let items = entries
         |> map { [weak self] entries -> ContextController.Items in
-            return ContextController.Items(content: .list(self?.contextItems(entries) ?? []), tip: contextTip)
+            var items = self?.contextItems(entries) ?? []
+            if !items.isEmpty && !extraItems.isEmpty { items.append(.separator) }
+            items.append(contentsOf: extraItems)
+            return ContextController.Items(content: .list(items), tip: contextTip)
         }
         let contextController = makeContextController(presentationData: self.environment.presentationData, source: source, items: items, gesture: gesture)
         if let passthroughTouchEvent {

@@ -1,4 +1,5 @@
 import Foundation
+import PeerInfoCommon
 import UIKit
 import Display
 import AccountContext
@@ -72,6 +73,7 @@ func infoItems(
         return []
     }
     
+    let pastedProfile = data.peer.flatMap { context.account.network.eliteSettings.pastedProfile(peerId: $0.id.toInt64()) }
     var currentPeerInfoSection: InfoSection = .peerInfo
         
     var items: [InfoSection: [PeerInfoScreenItem]] = [:]
@@ -96,6 +98,11 @@ func infoItems(
         }))
     }
     
+    if let pastedProfile {
+        for detail in EliteProfileAppearanceMenu.details(pastedProfile, strings: presentationData.strings) {
+            items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: "eliteSnapshot." + detail.id, label: detail.label, text: detail.text, textColor: .primary, textBehavior: .multiLine(maxLines: 100, enabledEntities: []), action: nil, requestLayout: { animated in interaction.requestLayout(animated) }))
+        }
+    }
     let bioContextAction: (ASDisplayNode, ContextGesture?, CGPoint?) -> Void = { node, gesture, _ in
         interaction.openBioContextMenu(node, gesture)
     }
@@ -214,7 +221,7 @@ func infoItems(
                 interaction.requestLayout(animated)
             }))
         }
-        if let mainUsername = user.addressName {
+        if pastedProfile == nil, let mainUsername = user.addressName {
             var additionalUsernames: String?
             let usernames = user.usernames.filter { $0.isActive && $0.username != mainUsername }
             if !usernames.isEmpty {
@@ -270,7 +277,7 @@ func infoItems(
             }
             
             var hasAbout = false
-            if let about = cachedData.about, !about.isEmpty {
+            if pastedProfile == nil, let about = cachedData.about, !about.isEmpty {
                 hasAbout = true
             }
             var hasNote = false
@@ -342,7 +349,7 @@ func infoItems(
                     if let about = cachedData.about, !about.isEmpty {
                         label = user.botInfo == nil ? presentationData.strings.Profile_About : presentationData.strings.Profile_BotInfo
                     }
-                    items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemAbout, label: label, text: cachedData.about ?? "", textColor: .primary, textBehavior: .multiLine(maxLines: 100, enabledEntities: user.isPremium ? enabledPublicBioEntities : enabledPrivateBioEntities), action: isMyProfile ? { node, _ in
+                    items[currentPeerInfoSection]!.append(PeerInfoScreenLabeledValueItem(id: ItemAbout, label: label, text: hasAbout ? (cachedData.about ?? "") : "", textColor: .primary, textBehavior: .multiLine(maxLines: 100, enabledEntities: user.isPremium ? enabledPublicBioEntities : enabledPrivateBioEntities), action: isMyProfile ? { node, _ in
                         bioContextAction(node, nil, nil)
                     } : nil, linkItemAction: bioLinkAction, button: actionButton, contextAction: bioContextAction, requestLayout: { animated in
                         interaction.requestLayout(animated)
@@ -717,7 +724,7 @@ func infoItems(
                 items[currentPeerInfoSection]!.append(PeerInfoScreenCommentItem(id: ItemUsernameInfo, text: presentationData.strings.PeerInfo_PrivateShareLinkInfo))
             }
         } else {
-            if let mainUsername = channel.addressName {
+            if pastedProfile == nil, let mainUsername = channel.addressName {
                 var additionalUsernames: String?
                 let usernames = channel.usernames.filter { $0.isActive && $0.username != mainUsername }
                 if !usernames.isEmpty {
@@ -768,7 +775,7 @@ func infoItems(
                     } else {
                         aboutText = presentationData.strings.GroupInfo_ScamGroupWarning
                     }
-                } else if let about = cachedData.about, !about.isEmpty {
+                } else if pastedProfile == nil, let about = cachedData.about, !about.isEmpty {
                     aboutText = about
                 } else {
                     aboutText = nil
@@ -922,7 +929,7 @@ func infoItems(
                 aboutText = presentationData.strings.GroupInfo_FakeGroupWarning
             } else if group.isScam {
                 aboutText = presentationData.strings.GroupInfo_ScamGroupWarning
-            } else if let about = cachedData.about, !about.isEmpty {
+            } else if pastedProfile == nil, let about = cachedData.about, !about.isEmpty {
                 aboutText = about
             } else {
                 aboutText = nil

@@ -176,11 +176,7 @@ class ChatImageGalleryItem: GalleryItem {
     func thumbnailItem() -> (Int64, GalleryThumbnailItem)? {
         if let paidContent = self.message.paidContent {
             var mediaReference: AnyMediaReference?
-            var mediaIndex: Int = 0
-            if case let .paidMediaIndex(index) = self.mediaSubject {
-                mediaIndex = index
-            }
-            if case let .full(fullMedia) = paidContent.extendedMedia[Int(mediaIndex)], let m = fullMedia as? TelegramMediaImage {
+            if let m = unlockedGalleryMedia(paidContent, subject: self.mediaSubject) as? TelegramMediaImage {
                 mediaReference = .message(message: MessageReference(self.message), media: m)
             }
             if let mediaReference {
@@ -746,7 +742,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
                         }
                         let _ = (fetchMediaData(context: context, userLocation: .other, mediaReference: media)
                         |> deliverOnMainQueue).start(next: { [weak self] (value, isImage) in
-                            guard let self, case let .data(data) = value, data.isComplete, isImage, let image = UIImage(contentsOfFile: data.path) else {
+                            guard let self, case let .data(data) = value, data.isComplete, isImage, let image = data.read().flatMap({ UIImage(data: $0) }) else {
                                 return
                             }
                             let sendSticker = self.sendSticker
@@ -767,19 +763,14 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
                         })
                     })))
                     
+                }
+                if let media = self.contextAndMedia?.1, canSaveGalleryMedia(media.media, message: message, subject: self.mediaSubject, peerIsCopyProtected: self.peerIsCopyProtected) {
                     items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Gallery_SaveImage, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { [weak self] _, f in
                         f(.default)
                                                 
-                        let _ = (SaveToCameraRoll.saveToCameraRoll(context: context, userLocation: .peer(message.id.peerId), mediaReference: media)
-                        |> deliverOnMainQueue).start(completed: { [weak self] in
-                            guard let strongSelf = self else {
-                                return
-                            }
-                            guard let controller = strongSelf.galleryController() else {
-                                return
-                            }
-                            controller.present(UndoOverlayController(presentationData: strongSelf.presentationData, content: .mediaSaved(text: strongSelf.presentationData.strings.Gallery_ImageSaved), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
-                        })
+                        if let controller = self?.galleryController() {
+                            saveGalleryMedia(context: context, peerId: message.id.peerId, reference: media, controller: controller)
+                        }
                     })))
                 }
             }

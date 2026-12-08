@@ -1245,7 +1245,7 @@ final class ProfileScreenComponent: Component {
                 let bandInsets = profileContentBandInsets(width: availableSize.width, safeInsetLeft: environment.safeInsets.left, safeInsetRight: environment.safeInsets.right)
                 let bandMinX = bandInsets.left
                 let bandWidth = availableSize.width - bandInsets.left - bandInsets.right
-                let hasPhoto = component.data?.peer?.smallProfileImage != nil
+                let hasPhoto = component.data?.peer.map { $0.smallProfileImage != nil || component.context.account.network.eliteSettings.localAvatarImageId(peerId: $0.id.toInt64()) != nil } ?? false
                 if !self.didDecideInitialExpansion, component.data?.peer != nil, let controller = self.controller {
                     // Opened from a chat's avatar: start on the expanded photo when there is one and it fits; an open
                     // that pins a tab starts at rest.
@@ -1364,6 +1364,13 @@ final class ProfileScreenComponent: Component {
                     let row = ProfileInfoCardView.Row(id: "elitePeerId", label: "ID", value: NSAttributedString(string: value, attributes: ProfileInfoCardView.valueAttributes(color: ProfileInfoCardView.textSentinels.accentAction)), hasTap: true, hasMenu: true, accessibilityLabel: "ID, \(value)", accessibilityMoreLabel: environment.strings.Common_More)
                     let action = ProfileRowInteraction(tap: .perform(.copyPeerId), menu: [.item(ProfileMenuItem(kind: .copyPeerId, action: .copyPeerId))])
                     infoRows.insert((row: row, interaction: action), at: 0)
+                }
+                if !snapshot.isMediaOnly, let peer = component.data?.peer, let pasted = component.context.account.network.eliteSettings.pastedProfile(peerId: peer.id.toInt64()) {
+                    infoRows.removeAll { ["username", "groupLink", "bio", "description"].contains($0.row.id) }
+                    for detail in EliteProfileAppearanceMenu.details(pasted, strings: environment.strings) {
+                        let row = ProfileInfoCardView.Row(id: "eliteSnapshot." + detail.id, label: detail.label, value: NSAttributedString(string: detail.text, attributes: ProfileInfoCardView.valueAttributes(color: ProfileInfoCardView.textSentinels.value)), hasTap: false, hasMenu: false, accessibilityLabel: detail.label + ", " + detail.text)
+                        infoRows.append((row: row, interaction: ProfileRowInteraction(tap: .none, menu: [])))
+                    }
                 }
                 var infoInteractions = Dictionary(infoRows.map { ($0.row.id, $0.interaction) }, uniquingKeysWith: { first, _ in first })
                 let infoRowHeights = self.infoCardView.measure(rows: infoRows.map(\.row), width: cardWidth, context: component.context, theme: theme, colors: cardColors, transition: transition)
@@ -3864,26 +3871,16 @@ final class ProfileScreenComponent: Component {
                     return
                 }
             case .more:
+                let entries: [ProfileMenuEntry]
                 if let channel = snapshot.channel {
-                    // A channel's More menu (slice 6b).
-                    if let menu = channel.menu {
-                        self.presentButtonMenu(profileGroupMoreMenu(menu), kind: kind, view: view, gesture: gesture, controller: controller)
-                    } else {
-                        gesture?.cancel()
-                    }
-                    return
-                }
-                if let group = snapshot.group {
-                    // A group's More menu (slice 5b).
-                    if let menu = group.menu {
-                        self.presentButtonMenu(profileGroupMoreMenu(menu), kind: kind, view: view, gesture: gesture, controller: controller)
-                        return
-                    }
-                    action = nil
+                    entries = channel.menu.map(profileGroupMoreMenu) ?? []
+                } else if let group = snapshot.group {
+                    entries = group.menu.map(profileGroupMoreMenu) ?? []
                 } else {
-                    self.presentButtonMenu(profileUserMoreMenu(snapshot.moreMenu), kind: kind, view: view, gesture: gesture, controller: controller)
-                    return
+                    entries = profileUserMoreMenu(snapshot.moreMenu)
                 }
+                self.presentButtonMenu(entries, kind: kind, view: view, gesture: gesture, controller: controller)
+                return
             case .stop:
                 action = .stopBot
             case .leave:
@@ -3928,7 +3925,7 @@ final class ProfileScreenComponent: Component {
         /// The other buttons dim while the menu is open, as today's header does.
         private func presentButtonMenu(_ entries: [ProfileMenuEntry], kind: ProfileButtonKind, view: UIView, gesture: ContextGesture?, controller: ProfileScreen) {
             self.buttonsView.setHighlighted(kind)
-            controller.menuPresenter.present(entries, anchor: .button(view), gesture: gesture, dismissed: { [weak self] in
+            controller.menuPresenter.present(entries, extraItems: kind == .more ? controller.eliteProfileMenuItems() : [], anchor: .button(view), gesture: gesture, dismissed: { [weak self] in
                 self?.buttonsView.setHighlighted(nil)
             })
         }

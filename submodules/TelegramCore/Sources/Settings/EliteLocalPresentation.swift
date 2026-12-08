@@ -5,6 +5,33 @@ public enum EliteAvatarPresentationSurface: Equatable {
     case chatHeader
 }
 
+public struct EliteProfileSnapshot: Codable, Equatable {
+    public let title: String
+    public let username: String?
+    public let about: String?
+    public let initials: String?
+    public let avatarStyle: EliteAvatarStyle?
+    public let gradientAnimation: EliteAvatarGradientAnimation?
+    public let gifts: [String]
+    public let sourceAccountId: Int64?
+    public let sourceAccountPeerId: Int64?
+    public let sourcePeerId: Int64?
+    var imageId: String?
+
+    public init(title: String, username: String? = nil, about: String? = nil, initials: String? = nil, avatarStyle: EliteAvatarStyle? = nil, gradientAnimation: EliteAvatarGradientAnimation? = nil, gifts: [String] = [], sourceAccountId: Int64? = nil, sourceAccountPeerId: Int64? = nil, sourcePeerId: Int64? = nil) {
+        self.title = title
+        self.username = username
+        self.about = about
+        self.initials = initials
+        self.avatarStyle = avatarStyle
+        self.gradientAnimation = gradientAnimation
+        self.gifts = gifts
+        self.sourceAccountId = sourceAccountId
+        self.sourceAccountPeerId = sourceAccountPeerId
+        self.sourcePeerId = sourcePeerId
+    }
+}
+
 /// Device-only presentation. This value is never applied to a Peer or serialized to Telegram.
 /// A missing field inherits Telegram's original value (or the existing global Elite avatar style).
 public struct EliteLocalPresentationOverride: Codable, Equatable {
@@ -22,6 +49,30 @@ public struct EliteLocalPresentationOverride: Codable, Equatable {
     public var gradientAnimation: EliteAvatarGradientAnimation?
     /// Opaque local asset identity; never a URL, Telegram file id or external path.
     public var avatarImageId: String?
+    public var pastedProfile: EliteProfileSnapshot?
+
+    var visibleAppearance: Self {
+        guard let snapshot = self.pastedProfile else { return self }
+        var result = self
+        result.alias = snapshot.title
+        result.deletedName = false
+        result.ghost = false
+        result.firstName = snapshot.title
+        result.lastName = ""
+        result.initials = snapshot.initials ?? snapshot.title.split(separator: " ").prefix(2).compactMap { $0.first }.map(String.init).joined()
+        var style = snapshot.avatarStyle ?? EliteAvatarStyle()
+        style.enabled = true
+        style.onlyMissingPhotos = false
+        result.avatarStyle = style
+        result.avatarTextColor = nil
+        result.gradientAnimation = snapshot.gradientAnimation
+        result.avatarImageId = snapshot.imageId
+        return result
+    }
+
+    var imageIds: Set<String> {
+        return Set([self.avatarImageId, self.pastedProfile?.imageId].compactMap { $0 })
+    }
 
     public init() {}
 

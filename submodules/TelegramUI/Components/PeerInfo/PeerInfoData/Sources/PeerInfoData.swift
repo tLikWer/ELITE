@@ -2852,6 +2852,9 @@ public func peerInfoHeaderButtons(peer: EnginePeer?, cachedData: EngineCachedPee
         result.append(.more)
     }
     
+    if threadInfo == nil, peer != nil, !result.contains(.more) {
+        result.append(.more)
+    }
     return result
 }
 

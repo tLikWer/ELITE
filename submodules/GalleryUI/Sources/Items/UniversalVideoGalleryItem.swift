@@ -121,11 +121,7 @@ public class UniversalVideoGalleryItem: GalleryItem {
         if case let .message(message, mediaSubject) = contentInfo {
             if let paidContent = message.paidContent {
                 var mediaReference: AnyMediaReference?
-                var mediaIndex: Int = 0
-                if case let .paidMediaIndex(index) = mediaSubject {
-                    mediaIndex = index
-                }
-                if case let .full(fullMedia) = paidContent.extendedMedia[Int(mediaIndex)], let m = fullMedia as? TelegramMediaFile {
+                if let m = unlockedGalleryMedia(paidContent, subject: mediaSubject) as? TelegramMediaFile {
                     mediaReference = .message(message: MessageReference(message), media: m)
                 }
                 if let mediaReference = mediaReference {
@@ -1944,12 +1940,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                         file = f
                         break
                     } else if let paidContent = m as? TelegramMediaPaidContent {
-                        var mediaIndex: Int = 0
-                        if case let .paidMediaIndex(index) = mediaSubject {
-                            mediaIndex = index
-                        }
-                        let media = paidContent.extendedMedia[mediaIndex]
-                        if case let .full(fullMedia) = media, let m = fullMedia as? TelegramMediaFile {
+                        if let m = unlockedGalleryMedia(paidContent, subject: mediaSubject) as? TelegramMediaFile {
                             file = m
                         }
                         break
@@ -3279,12 +3270,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
             var isWebpage = false
             for m in message.media {
                 if let paidContent = m as? TelegramMediaPaidContent {
-                    var mediaIndex: Int = 0
-                    if case let .paidMediaIndex(index) = mediaSubject {
-                        mediaIndex = index
-                    }
-                    let media = paidContent.extendedMedia[mediaIndex]
-                    if case let .full(fullMedia) = media, let fullMedia = fullMedia as? TelegramMediaFile, fullMedia.isVideo {
+                    if let fullMedia = unlockedGalleryMedia(paidContent, subject: mediaSubject) as? TelegramMediaFile, fullMedia.isVideo {
                         file = fullMedia
                     }
                     break
@@ -3701,7 +3687,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                     }
                 }
             } else {
-                if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtectedLocally() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
+                if case let .message(message, subject) = item.contentInfo, let file = strongSelf.contentInfo()?.file, canSaveGalleryMedia(file, message: message, subject: subject, peerIsCopyProtected: item.peerIsCopyProtected) {
                     items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_MenuSaveToGallery, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { c, _ in
                         guard let self else {
                             c?.dismiss(result: .default, completion: nil)
@@ -3774,34 +3760,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                                             return
                                         }
                                         
-                                        let saveScreen = SaveProgressScreen(context: self.context, content: .progress(self.presentationData.strings.Story_TooltipSaving, 0.0))
-                                        controller.present(saveScreen, in: .current)
-                                        
-                                        let stringSaving = self.presentationData.strings.Story_TooltipSaving
-                                        let stringSaved = self.presentationData.strings.Story_TooltipSaved
-                                        
-                                        let saveFileReference: AnyMediaReference = qualityFile.abstract
-                                        let saveSignal = SaveToCameraRoll.saveToCameraRoll(context: self.context, userLocation: .peer(message.id.peerId), mediaReference: saveFileReference)
-                                        
-                                        let disposable = (saveSignal
-                                        |> deliverOnMainQueue).start(next: { [weak saveScreen] progress in
-                                            guard let saveScreen else {
-                                                return
-                                            }
-                                            saveScreen.content = .progress(stringSaving, progress)
-                                        }, completed: { [weak saveScreen] in
-                                            guard let saveScreen else {
-                                                return
-                                            }
-                                            saveScreen.content = .completion(stringSaved)
-                                            Queue.mainQueue().after(3.0, { [weak saveScreen] in
-                                                saveScreen?.dismiss()
-                                            })
-                                        })
-                                        
-                                        saveScreen.cancelled = {
-                                            disposable.dispose()
-                                        }
+                                        saveGalleryMedia(context: self.context, peerId: message.id.peerId, reference: qualityFile.abstract, controller: controller)
                                     })))
                                 }
                                 
@@ -3825,24 +3784,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                         } else {
                             c?.dismiss(result: .default, completion: nil)
                             
-                            switch self.fetchStatus {
-                            case .Local:
-                                let _ = (SaveToCameraRoll.saveToCameraRoll(context: self.context, userLocation: .peer(message.id.peerId), mediaReference: .message(message: MessageReference(message), media: file))
-                                |> deliverOnMainQueue).start(completed: { [weak self] in
-                                    guard let self else {
-                                        return
-                                    }
-                                    guard let controller = self.galleryController() else {
-                                        return
-                                    }
-                                    controller.present(UndoOverlayController(presentationData: self.presentationData, content: .mediaSaved(text: self.presentationData.strings.Gallery_VideoSaved), elevatedLayout: false, animateInAsReplacement: false, action: { _ in return false }), in: .window(.root))
-                                })
-                            default:
-                                guard let controller = self.galleryController() else {
-                                    return
-                                }
-                                controller.present(textAlertController(context: self.context, title: nil, text: self.presentationData.strings.Gallery_WaitForVideoDownoad, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {
-                                })]), in: .window(.root))
+                            if let controller = self.galleryController() {
+                                saveGalleryMedia(context: self.context, peerId: message.id.peerId, reference: .message(message: MessageReference(message), media: file), controller: controller)
                             }
                         }
                     })))

@@ -15,6 +15,7 @@ import AlertComponent
 import WalletContext
 import WalletSendScreen
 import PeerInfoData
+import PeerInfoCommon
 
 extension PeerInfoScreenNode {
     func performButtonAction(key: PeerInfoHeaderButtonKey, buttonNode: PeerInfoHeaderButtonNode?, gesture: ContextGesture?) {
@@ -1279,6 +1280,8 @@ extension PeerInfoScreenNode {
                     }
                 }
                 
+                if !items.isEmpty { items.append(.separator) }
+                items.append(contentsOf: EliteProfileAppearanceMenu.items(context: strongSelf.context, peer: peer, cachedData: data.cachedData, gifts: data.profileGiftsContext, controller: controller))
                 return .single(items)
             }
             

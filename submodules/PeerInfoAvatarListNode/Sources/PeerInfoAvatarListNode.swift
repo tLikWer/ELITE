@@ -1120,6 +1120,14 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
         }
         
         super.init()
+
+        self.localPhotoObserver = EliteReadReceiptSettings.observeChanges { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.hasResolvedLocalPhoto = false
+                if let size = self.validLayout { self.updateLocalPhoto(peer: self.peer, size: size) }
+            }
+        }
         
         //self.backgroundColor = .black
         
@@ -1195,6 +1203,7 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
     }
     
     deinit {
+        if let localPhotoObserver = self.localPhotoObserver { NotificationCenter.default.removeObserver(localPhotoObserver) }
         self.disposable.dispose()
         self.positionDisposable.dispose()
     }
@@ -1453,8 +1462,43 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
         return items.count == 0
     }
     
+    private var localPhotoObserver: NSObjectProtocol?
+    private var localPhotoPeerId: EnginePeer.Id?
+    private var hasResolvedLocalPhoto = false
+    private var localPhotoNode: ASImageNode?
+    private var localPhotoId: String?
+    private func updateLocalPhoto(peer: EnginePeer?, size: CGSize) {
+        let frame = CGRect(x: -size.width / 2.0, y: -size.height / 2.0, width: size.width, height: size.height)
+        if self.hasResolvedLocalPhoto, self.localPhotoPeerId == peer?.id {
+            self.localPhotoNode?.frame = frame
+            return
+        }
+        self.localPhotoPeerId = peer?.id
+        self.hasResolvedLocalPhoto = true
+        let settings = self.context.account.network.eliteSettings
+        let imageId = peer.flatMap { settings.localAvatarImageId(peerId: $0.id.toInt64()) }
+        if imageId != self.localPhotoId {
+            self.localPhotoNode?.removeFromSupernode()
+            self.localPhotoNode = nil
+            self.localPhotoId = imageId
+            if imageId != nil, let peer, let image = eliteLocalAvatarImage(settings: settings, peerId: peer.id.toInt64(), size: CGSize(width: 512.0, height: 512.0)) {
+                let node = ASImageNode()
+                node.isUserInteractionEnabled = false
+                node.contentMode = .scaleAspectFill
+                node.clipsToBounds = true
+                node.displaysAsynchronously = false
+                node.image = image
+                self.contentNode.addSubnode(node)
+                node.layer.zPosition = 1.0
+                self.localPhotoNode = node
+            }
+        }
+        self.localPhotoNode?.frame = frame
+    }
+
     private var additionalEntryProgress: Signal<Float?, NoError>? = nil
     public func update(size: CGSize, peer: EnginePeer?, customNode: ASDisplayNode? = nil, additionalEntry: Signal<(TelegramMediaImageRepresentation, Float)?, NoError> = .single(nil), isExpanded: Bool, transition: ContainedViewLayoutTransition) {
+        self.updateLocalPhoto(peer: peer, size: size)
         self.validLayout = size
         let previousExpanded = self.isExpanded
         self.isExpanded = isExpanded

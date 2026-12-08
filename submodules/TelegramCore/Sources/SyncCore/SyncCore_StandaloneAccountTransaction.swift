@@ -120,6 +120,7 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
         }),
         mergeMessageAttributes: { previous, updated in
             eliteMergePreservedMessageAttributes(previous: previous, updated: &updated)
+            eliteMergeLocalRevision(previous: previous, updated: &updated)
             if previous.isEmpty {
                 return
             }

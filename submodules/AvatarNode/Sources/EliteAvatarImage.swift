@@ -11,7 +11,7 @@ private let eliteAvatarCache: NSCache<NSString, UIImage> = {
 
 /// Downsample at decode time; a large photograph never expands to its full size in a scrolling row.
 public func eliteLocalAvatarImage(settings: EliteReadReceiptSettings, peerId: Int64, size: CGSize, round: Bool = false) -> UIImage? {
-    guard let imageId = settings.localPresentationOverride(peerId: peerId)?.avatarImageId,
+    guard let imageId = settings.localAvatarImageId(peerId: peerId),
           let url = settings.localAvatarURL(imageId: imageId) else { return nil }
     let side = max(1, min(512, max(size.width, size.height) * 2))
     let key = "photo|\(url.path)|\(side)|\(round)" as NSString

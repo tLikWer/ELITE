@@ -57,6 +57,9 @@ struct EliteContentToolsTests {
         expect(decoded == archive, "JSON archive round trip (Postbox is tested separately)")
         var otherAccount = EliteMessageArchive(); otherAccount.append(record(5))
         expect(archive.records.count == 5 && otherAccount.records.count == 1, "Independent archive values")
+        var manual = archive
+        expect(manual.append(record(2), explicitLocalEdit: true), "Manual editing keeps an undoable version when automatic collection is off")
+        expect(!manual.append(record(3)) && !manual.saveEdits && !manual.saveDeleted, "An explicit edit cannot change automatic collection settings")
         var bounded = EliteMessageArchive()
         for i in 0 ... 2000 { bounded.append(record(Int32(i))) }
         expect(bounded.records.count == 2000 && bounded.records.first?.messageId == 1, "Keep most recent 2000 records")

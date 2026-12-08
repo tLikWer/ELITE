@@ -3,6 +3,8 @@ import UIKit
 import SwiftSignalKit
 import TelegramCore
 import Photos
+import ImageIO
+import AVFoundation
 import Display
 import UniformTypeIdentifiers
 import DeviceAccess
@@ -15,6 +17,17 @@ public enum FetchMediaDataState {
 }
 
 public func fetchMediaData(context: AccountContext, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType? = nil, mediaReference: AnyMediaReference, forceVideo: Bool = false) -> Signal<(FetchMediaDataState, Bool), NoError> {
+    return fetchMediaDataChecked(context: context, userLocation: userLocation, customUserContentType: customUserContentType, mediaReference: mediaReference, forceVideo: forceVideo)
+    |> `catch` { _ in .complete() }
+}
+
+public enum SaveToCameraRollError: Error {
+    case permissionDenied
+    case unavailable
+    case saveFailed
+}
+
+private func fetchMediaDataChecked(context: AccountContext, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType?, mediaReference: AnyMediaReference, forceVideo: Bool = false) -> Signal<(FetchMediaDataState, Bool), SaveToCameraRollError> {
     var resource: TelegramMediaResource?
     var isImage = true
     var fileExtension: String?
@@ -55,12 +68,12 @@ public func fetchMediaData(context: AccountContext, userLocation: MediaResourceU
 
     if let resource = resource {
         let engineResource = EngineMediaResource(resource)
-        let fetchedData: Signal<FetchMediaDataState, NoError> = Signal { subscriber in
+        let fetchedData: Signal<FetchMediaDataState, SaveToCameraRollError> = Signal { subscriber in
             let fetched = context.engine.resources.fetch(
                 reference: mediaReference.resourceReference(resource),
                 userLocation: userLocation,
                 userContentType: userContentType
-            ).start()
+            ).start(error: { _ in subscriber.putError(.unavailable) })
             let status = context.engine.resources.status(resource: engineResource).start(next: { status in
                 switch status {
                     case .Local:
@@ -79,8 +92,12 @@ public func fetchMediaData(context: AccountContext, userLocation: MediaResourceU
                 waitUntilFetchStatus: true
             ).start(next: { next in
                 subscriber.putNext(.data(next))
+                if next.isComplete {
+                    subscriber.putCompletion()
+                }
             }, completed: {
-                subscriber.putCompletion()
+                // A normal completion before a complete resource cannot create a Photos asset.
+                subscriber.putError(.unavailable)
             })
             return ActionDisposable {
                 fetched.dispose()
@@ -93,116 +110,121 @@ public func fetchMediaData(context: AccountContext, userLocation: MediaResourceU
             return (data, isImage)
         }
     } else {
-        return .complete()
+        return .fail(.unavailable)
     }
 }
 
 public func saveToCameraRoll(context: AccountContext, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType? = nil, mediaReference: AnyMediaReference, video: AnyMediaReference? = nil) -> Signal<Float, NoError> {
-    let mediaData: Signal<(FetchMediaDataState, Bool), NoError> = fetchMediaData(context: context, userLocation: userLocation, customUserContentType: customUserContentType, mediaReference: mediaReference)
-    let videoData: Signal<FetchMediaDataState?, NoError>
-    if let video {
-        videoData = fetchMediaData(context: context, userLocation: userLocation, customUserContentType: customUserContentType, mediaReference: video)
-        |> map { state, _ in
-            return state
-        }
-        |> map(Optional.init)
-    } else {
-        videoData = .single(nil)
+    return saveToCameraRollChecked(context: context, userLocation: userLocation, customUserContentType: customUserContentType, mediaReference: mediaReference, video: video)
+    |> `catch` { _ in .complete() }
+}
+
+private extension FetchMediaDataState {
+    var completedResource: EngineMediaResource.ResourceData? {
+        if case let .data(data) = self, data.isComplete { return data }
+        return nil
     }
 
-    return combineLatest(
-        queue: Queue.mainQueue(),
-        mediaData,
-        videoData
-    )
-    |> mapToSignal { stateAndIsImage, videoStateAndIsImage -> Signal<Float, NoError> in
-        let isImage = stateAndIsImage.1
-        var mainData: EngineMediaResource.ResourceData?
-        var videoData: EngineMediaResource.ResourceData?
-        var waitForVideo = false
-        if let videoState = videoStateAndIsImage {
-            switch videoState {
-            case let .progress(value):
-                return .single(value * 0.95)
-            case let .data(data):
-                videoData = data
-            }
-            switch stateAndIsImage.0 {
-            case let .progress(value):
-                return .single(0.95 + 0.05 * value)
-            case let .data(data):
-                mainData = data
-            }
-            waitForVideo = true
-        } else {
-            switch stateAndIsImage.0 {
-            case let .progress(value):
-                return .single(value)
-            case let .data(data):
-                mainData = data
-            }
+    var downloadProgress: Float {
+        switch self {
+        case let .progress(progress): return progress
+        case let .data(data): return data.isComplete ? 1.0 : 0.0
         }
-        if let mainData, mainData.isComplete, videoData != nil || !waitForVideo {
-            return Signal<Float, NoError> { subscriber in
-                DeviceAccess.authorizeAccess(to: .mediaLibrary(.save), presentationData: context.sharedContext.currentPresentationData.with { $0 }, present: { c, a in
-                    context.sharedContext.presentGlobalController(c, a)
-                }, openSettings: context.sharedContext.applicationBindings.openSettings, { authorized in
-                    if !authorized {
-                        subscriber.putCompletion()
+    }
+}
+
+/// Completes after Photos commits the asset. A paired video and its still are one asset.
+public func saveToCameraRollChecked(context: AccountContext, userLocation: MediaResourceUserLocation, customUserContentType: MediaResourceUserContentType? = nil, mediaReference: AnyMediaReference, video: AnyMediaReference? = nil) -> Signal<Float, SaveToCameraRollError> {
+    func fetch(_ reference: AnyMediaReference) -> Signal<(FetchMediaDataState, Bool), SaveToCameraRollError> {
+        return fetchMediaDataChecked(context: context, userLocation: userLocation, customUserContentType: customUserContentType, mediaReference: reference)
+        |> deliverOnMainQueue
+        |> take(until: { state, _ in SignalTakeAction(passthrough: true, complete: state.completedResource != nil) })
+    }
+    let paired: Signal<FetchMediaDataState?, SaveToCameraRollError>
+    if let video {
+        paired = fetch(video) |> map { state, _ in Optional(state) }
+    } else {
+        paired = .single(nil)
+    }
+
+    return combineLatest(queue: Queue.mainQueue(), fetch(mediaReference), paired)
+    |> take(until: { primary, secondary in
+        let ready = primary.0.completedResource != nil && (secondary == nil || secondary?.completedResource != nil)
+        return SignalTakeAction(passthrough: true, complete: ready)
+    })
+    |> mapToSignal { primary, secondary -> Signal<Float, SaveToCameraRollError> in
+        guard let resource = primary.0.completedResource, secondary == nil || secondary?.completedResource != nil else {
+            let progress = secondary.map { $0.downloadProgress * 0.95 + primary.0.downloadProgress * 0.05 } ?? primary.0.downloadProgress
+            return .single(max(0, min(0.99, progress)))
+        }
+        let mimeType = (mediaReference.media as? TelegramMediaFile)?.mimeType
+        let videoExtension = mimeType.flatMap { UTType(mimeType: $0)?.preferredFilenameExtension } ?? "mp4"
+        return saveDownloadedMedia(context: context, resource: resource, isImage: primary.1, videoExtension: videoExtension, pairedVideo: secondary?.completedResource)
+    }
+}
+
+private func saveDownloadedMedia(context: AccountContext, resource: EngineMediaResource.ResourceData, isImage: Bool, videoExtension: String, pairedVideo: EngineMediaResource.ResourceData?) -> Signal<Float, SaveToCameraRollError> {
+    return Signal { subscriber in
+        let cancelled = Atomic<Bool>(value: false)
+        func commit(cleanup: @escaping () -> Void = {}, changes: @escaping (PHAssetCreationRequest) -> Void) {
+            guard !cancelled.with({ $0 }) else { cleanup(); return }
+            PHPhotoLibrary.shared().performChanges({
+                changes(PHAssetCreationRequest.forAsset())
+            }, completionHandler: { success, _ in
+                cleanup()
+                if success {
+                    subscriber.putNext(1.0)
+                    subscriber.putCompletion()
+                } else {
+                    subscriber.putError(.saveFailed)
+                }
+            })
+        }
+
+        DeviceAccess.authorizeAccess(to: .mediaLibrary(.save), presentationData: context.sharedContext.currentPresentationData.with { $0 }, present: { controller, arguments in
+            context.sharedContext.presentGlobalController(controller, arguments)
+        }, openSettings: context.sharedContext.applicationBindings.openSettings, { authorized in
+            guard authorized else { subscriber.putError(.permissionDenied); return }
+            Queue.concurrentDefaultQueue().async {
+                guard !cancelled.with({ $0 }) else { return }
+                if isImage {
+                    guard let bytes = resource.read(), !bytes.isEmpty else { subscriber.putError(.unavailable); return }
+                    guard let pairedVideo else {
+                        commit { $0.addResource(with: .photo, data: bytes, options: nil) }
                         return
                     }
-
-                    let tempVideoPath = NSTemporaryDirectory() + "\(Int64.random(in: Int64.min ... Int64.max)).mp4"
-                    if isImage, let videoData, let imageData = try? Data(contentsOf: URL(fileURLWithPath: mainData.path)) {
-                        let id = UUID().uuidString
-
-                        let jpegWithID = addAssetIdentifierToJPEG(imageData, assetIdentifier: id)!
-                        let outputVideoURL = URL(fileURLWithPath: NSTemporaryDirectory() + "\(id).mov")
-
-                        try? FileManager.default.copyItem(atPath: videoData.path, toPath: tempVideoPath)
-
-                        addAssetIdentifierToVideo(inputURL: URL(fileURLWithPath: tempVideoPath), outputURL: outputVideoURL, assetIdentifier: id) { success in
-                            guard success else { return }
-
-                            PHPhotoLibrary.shared().performChanges({
-                                let request = PHAssetCreationRequest.forAsset()
-
-                                request.addResource(with: .photo, data: jpegWithID, options: nil)
-                                request.addResource(with: .pairedVideo, fileURL: outputVideoURL, options: nil)
-                            }, completionHandler: { _, error in
-                                let _ = try? FileManager.default.removeItem(atPath: tempVideoPath)
-                                subscriber.putNext(1.0)
-                                subscriber.putCompletion()
-                            })
-                        }
-                    } else {
-                        PHPhotoLibrary.shared().performChanges({
-                            if isImage {
-                                if let imageData = try? Data(contentsOf: URL(fileURLWithPath: mainData.path)) {
-                                    PHAssetCreationRequest.forAsset().addResource(with: .photo, data: imageData, options: nil)
-                                }
-                            } else {
-                                if let _ = try? FileManager.default.copyItem(atPath: mainData.path, toPath: tempVideoPath) {
-                                    PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: URL(fileURLWithPath: tempVideoPath))
-                                }
-                            }
-                        }, completionHandler: { _, error in
-                            if let error {
-                                print("\(error)")
-                            }
-                            let _ = try? FileManager.default.removeItem(atPath: tempVideoPath)
-                            subscriber.putNext(1.0)
-                            subscriber.putCompletion()
-                        })
+                    let id = UUID().uuidString
+                    guard let still = addAssetIdentifierToJPEG(bytes, assetIdentifier: id),
+                          let lease = pairedVideo.lease(fileName: "original.mp4") else {
+                        subscriber.putError(.unavailable)
+                        return
                     }
-                })
-
-                return ActionDisposable {
+                    let output = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(id + ".mov")
+                    let cleanup: () -> Void = { try? FileManager.default.removeItem(at: output) }
+                    addAssetIdentifierToVideo(inputURL: lease.url, outputURL: output, assetIdentifier: id) { success in
+                        lease.release()
+                        guard success else {
+                            cleanup()
+                            subscriber.putError(.saveFailed)
+                            return
+                        }
+                        commit(cleanup: cleanup) { request in
+                            request.addResource(with: .photo, data: still, options: nil)
+                            request.addResource(with: .pairedVideo, fileURL: output, options: nil)
+                        }
+                    }
+                } else {
+                    guard pairedVideo == nil, let lease = resource.lease(fileName: "video." + videoExtension) else {
+                        subscriber.putError(.unavailable)
+                        return
+                    }
+                    commit(cleanup: { lease.release() }) { request in
+                        request.addResource(with: .video, fileURL: lease.url, options: nil)
+                    }
                 }
             }
-        } else {
-            return .complete()
-        }
+        })
+        return ActionDisposable { _ = cancelled.swap(true) }
     }
 }
 
@@ -214,7 +236,7 @@ public func copyToPasteboard(context: AccountContext, userLocation: MediaResourc
                 let pasteboard = UIPasteboard.general
 
                 if mediaReference.media is TelegramMediaImage {
-                    if let fileData = try? Data(contentsOf: URL(fileURLWithPath: data.path), options: .mappedIfSafe) {
+                    if let fileData = data.read() {
                         pasteboard.setData(fileData, forPasteboardType: UTType.jpeg.identifier)
                     }
                 }
@@ -231,12 +253,12 @@ public func copyToPasteboard(context: AccountContext, userLocation: MediaResourc
 }
 
 private func addAssetIdentifierToJPEG(_ imageData: Data, assetIdentifier: String) -> Data? {
-    guard let source = CGImageSourceCreateWithData(imageData as CFData, nil), let uti = CGImageSourceGetType(source), let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+    guard let source = CGImageSourceCreateWithData(imageData as CFData, nil), CGImageSourceGetCount(source) > 0 else {
         return nil
     }
 
     let mutableData = NSMutableData()
-    guard let destination = CGImageDestinationCreateWithData(mutableData, uti, 1, nil) else {
+    guard let destination = CGImageDestinationCreateWithData(mutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
         return nil
     }
 
@@ -246,8 +268,8 @@ private func addAssetIdentifierToJPEG(_ imageData: Data, assetIdentifier: String
     maker["17"] = assetIdentifier
     metadata[kCGImagePropertyMakerAppleDictionary as String] = maker
 
-    CGImageDestinationAddImage(destination, cgImage, metadata as CFDictionary)
-    CGImageDestinationFinalize(destination)
+    CGImageDestinationAddImageFromSource(destination, source, 0, metadata as CFDictionary)
+    guard CGImageDestinationFinalize(destination) else { return nil }
 
     return mutableData as Data
 }

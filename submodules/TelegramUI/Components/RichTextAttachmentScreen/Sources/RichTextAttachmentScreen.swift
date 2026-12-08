@@ -56,13 +56,15 @@ private final class RichTextSendButtonComponent: Component {
     let theme: PresentationTheme
     let isEnabled: Bool
     let isLocked: Bool
+    let isLocalSave: Bool
     let action: () -> Void
     let longPressAction: (() -> Void)?
 
-    init(theme: PresentationTheme, isEnabled: Bool, isLocked: Bool, action: @escaping () -> Void, longPressAction: (() -> Void)?) {
+    init(theme: PresentationTheme, isEnabled: Bool, isLocked: Bool, isLocalSave: Bool, action: @escaping () -> Void, longPressAction: (() -> Void)?) {
         self.theme = theme
         self.isEnabled = isEnabled
         self.isLocked = isLocked
+        self.isLocalSave = isLocalSave
         self.action = action
         self.longPressAction = longPressAction
     }
@@ -74,7 +76,7 @@ private final class RichTextSendButtonComponent: Component {
         if lhs.isEnabled != rhs.isEnabled {
             return false
         }
-        if lhs.isLocked != rhs.isLocked {
+        if lhs.isLocked != rhs.isLocked || lhs.isLocalSave != rhs.isLocalSave {
             return false
         }
         if (lhs.longPressAction == nil) != (rhs.longPressAction == nil) {
@@ -133,7 +135,7 @@ private final class RichTextSendButtonComponent: Component {
                     preferClearGlass: false,
                     background: component.isEnabled ? .activeTint(inset: false) : .color(component.theme.chat.inputPanel.panelControlDisabledColor),
                     items: [
-                        GlassControlGroupComponent.Item(id: 0, content: .icon("Chat/Input/Text/SendIcon"), action: component.isEnabled ? component.action : nil)
+                        GlassControlGroupComponent.Item(id: 0, content: .icon(component.isLocalSave ? "Chat/Context Menu/Check" : "Chat/Input/Text/SendIcon"), action: component.isEnabled ? component.action : nil)
                     ],
                     minWidth: 44.0
                 )),
@@ -262,6 +264,17 @@ public class RichTextAttachmentScreen: ViewControllerComponentContainer, Attachm
     public enum Mode {
         case standalone(savedDraft: Document?, media: [String: EngineMedia], emojiFiles: [Int64: TelegramMediaFile])
         case edit(initialDocument: Document?, media: [String: EngineMedia], emojiFiles: [Int64: TelegramMediaFile])
+        case localRevision(initialDocument: Document, media: [String: EngineMedia], emojiFiles: [Int64: TelegramMediaFile], isCaption: Bool)
+
+        fileprivate var isLocalRevision: Bool {
+            if case .localRevision = self { return true }
+            return false
+        }
+
+        fileprivate var isLocalCaption: Bool {
+            if case .localRevision(_, _, _, true) = self { return true }
+            return false
+        }
     }
     
     public enum RichTextAttachment {
@@ -355,9 +368,12 @@ public class RichTextAttachmentScreen: ViewControllerComponentContainer, Attachm
         presentFormulaEditor: ((_ initialValue: String?, _ completion: @escaping (String) -> Void) -> Void)?,
         pastedMarkdownParser: ((AccountContext, String) -> ChatInputContent?)? = nil
     ) {
+        // Local revisions have no chat destination, live upload, synchronized draft or send menu.
+        let sendContextActions = mode.isLocalRevision ? nil : sendContextActions
+        let preuploadPeerId = mode.isLocalRevision ? nil : preuploadPeerId
         self.context = context
         self.sendMessage = sendMessage
-        self.syncContent = syncContent
+        self.syncContent = mode.isLocalRevision ? nil : syncContent
         self.sendContextActions = sendContextActions
 
         let overNavigationContainer = SparseContainerView()
@@ -405,6 +421,14 @@ public class RichTextAttachmentScreen: ViewControllerComponentContainer, Attachm
     
     fileprivate func donePressed() {
         guard let componentView = self.node.hostView.componentView as? RichTextAttachmentScreenComponent.View else {
+            return
+        }
+        if componentView.localCaptionNeedsPlainText {
+            let strings = self.context.sharedContext.currentPresentationData.with { $0 }.strings
+            self.present(textAlertController(context: self.context, title: strings.RichText_RemoveFormattingTitle, text: strings.RichText_CaptionRemoveFormattingText, actions: [
+                TextAlertAction(type: .defaultAction, title: strings.RichText_SaveWithoutFormatting, action: { [weak self] in self?.complete(withoutFormatting: true) }),
+                TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {})
+            ], actionLayout: .vertical), in: .window(.root))
             return
         }
         if !componentView.requiresTextFallback && !componentView.isSendRichFormattingLocked {
@@ -793,8 +817,14 @@ final class RichTextAttachmentScreenComponent: Component {
             return !content.isEmpty && !content.isEntityExpressible()
         }
 
+        var localCaptionNeedsPlainText: Bool {
+            guard self.component?.mode.isLocalCaption == true else { return false }
+            let content = chatInputContent(fromDocument: self.currentDocument, media: self.currentMedia, emojiFiles: self.currentEmojiFiles)
+            return chatComposerEditRoute(content: content, isMediaCaption: true) == .captionNeedsFormattingRemoved
+        }
+
         var isSendRichFormattingLocked: Bool {
-            guard let component = self.component, !self.isSecretChat, !component.context.isPremium else {
+            guard let component = self.component, !component.mode.isLocalRevision, !self.isSecretChat, !component.context.isPremium else {
                 return false
             }
             let content = chatInputContent(fromDocument: self.currentDocument, media: self.currentMedia, emojiFiles: self.currentEmojiFiles)
@@ -1680,6 +1710,10 @@ final class RichTextAttachmentScreenComponent: Component {
                 var initialMedia: [String: EngineMedia] = [:]
                 var initialEmojiFiles: [Int64: TelegramMediaFile] = [:]
                 switch component.mode {
+                case let .localRevision(documentValue, mediaValue, emojiFilesValue, _):
+                    initialContents = documentValue
+                    initialMedia = mediaValue
+                    initialEmojiFiles = emojiFilesValue
                 case let .edit(documentValue, mediaValue, emojiFilesValue):
                     initialContents = documentValue
                     initialMedia = mediaValue
@@ -2225,7 +2259,7 @@ final class RichTextAttachmentScreenComponent: Component {
             let actionBarSpacing: CGFloat = 6.0
             
             let aiButtonSize: CGSize
-            if self.isSecretChat {
+            if self.isSecretChat || component.mode.isLocalRevision {
                 self.aiButton.view?.removeFromSuperview()
                 aiButtonSize = .zero
             } else {
@@ -2346,7 +2380,7 @@ final class RichTextAttachmentScreenComponent: Component {
 
             var isSendEnabled = true
             let content = chatInputContent(fromDocument: self.currentDocument, media: self.currentMedia, emojiFiles: self.currentEmojiFiles)
-            if content.isEmptyWhitespaceTrimmed {
+            if content.isEmptyWhitespaceTrimmed && !component.mode.isLocalCaption {
                 isSendEnabled = false
             }
             
@@ -2357,6 +2391,7 @@ final class RichTextAttachmentScreenComponent: Component {
                     theme: environment.theme,
                     isEnabled: isSendEnabled,
                     isLocked: isSendRichFormattingLocked,
+                    isLocalSave: component.mode.isLocalRevision,
                     action: { [weak self] in
                         guard let self, let controller = self.environment?.controller() as? RichTextAttachmentScreen else {
                             return

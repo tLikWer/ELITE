@@ -1823,6 +1823,13 @@ final class MessageHistoryTable: Table {
             }
 
             var updatedAttributes = message.attributes
+            let incomingMessage = message
+            func incompatibleOverride(_ attribute: MessageAttribute) -> Bool {
+                guard let revision = attribute as? MessageContentOverrideAttribute else { return false }
+                return !revision.permitsContentOverride(flags: incomingMessage.flags, attributes: incomingMessage.attributes, media: incomingMessage.media)
+            }
+            previousAttributes.removeAll(where: incompatibleOverride)
+            updatedAttributes.removeAll(where: incompatibleOverride)
             self.seedConfiguration.mergeMessageAttributes(previousAttributes, &updatedAttributes)
 
             // Apply the content before computing media references, tags and timer indexes.

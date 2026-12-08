@@ -130,8 +130,12 @@ extension ReplayContext {
         }
 
         for message in messages {
-            if case let .Id(id) = message.id, let previous = transaction.getMessage(id), eliteMessageContentWasEdited(previous, message) {
-                eliteCaptureMessage(previous, kind: .edited, transaction: transaction, archive: &eliteArchive)
+            if case let .Id(id) = message.id, let previous = transaction.getMessage(id) {
+                if eliteMessageContentWasEdited(previous, message) {
+                    eliteCaptureMessage(previous, kind: .edited, transaction: transaction, archive: &eliteArchive)
+                } else {
+                    eliteCaptureShadowedServerEdit(previous, updated: message, transaction: transaction, archive: &eliteArchive)
+                }
             }
         }
         let _ = transaction.addMessages(messages, location: location)
@@ -390,8 +394,12 @@ extension ReplayContext {
     }
     
     func applyEditMessage(_ id: MessageId, _ message: StoreMessage) {
-        if let previous = transaction.getMessage(id), eliteMessageContentWasEdited(previous, message) {
-            eliteCaptureMessage(previous, kind: .edited, transaction: transaction, archive: &eliteArchive)
+        if let previous = transaction.getMessage(id) {
+            if eliteMessageContentWasEdited(previous, message) {
+                eliteCaptureMessage(previous, kind: .edited, transaction: transaction, archive: &eliteArchive)
+            } else {
+                eliteCaptureShadowedServerEdit(previous, updated: message, transaction: transaction, archive: &eliteArchive)
+            }
         }
         var generatedEvent: (reactionAuthor: Peer, reaction: MessageReaction.Reaction, message: Message, timestamp: Int32)?
         transaction.updateMessage(id, update: { previousMessage in

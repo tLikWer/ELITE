@@ -109,8 +109,8 @@ public struct EliteMessageArchive: Codable, Equatable {
     }
 
     @discardableResult
-    public mutating func append(_ record: EliteArchivedMessage) -> Bool {
-        guard (!record.text.isEmpty || record.snapshot != nil), (record.kind == .edited ? self.saveEdits : self.saveDeleted) else { return false }
+    public mutating func append(_ record: EliteArchivedMessage, explicitLocalEdit: Bool = false) -> Bool {
+        guard (!record.text.isEmpty || record.snapshot != nil), (record.kind == .edited ? (explicitLocalEdit || self.saveEdits) : self.saveDeleted) else { return false }
         // Duplicate delivery of the same server update must not duplicate a revision.
         if let last = self.records.last(where: { $0.peerId == record.peerId && $0.namespace == record.namespace && $0.messageId == record.messageId }),
             last.text == record.text && last.snapshot == record.snapshot && last.kind == record.kind { return false }

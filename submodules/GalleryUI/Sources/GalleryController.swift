@@ -142,13 +142,25 @@ func paidMediaIndexForSubject(_ mediaSubject: GalleryMediaSubject?) -> Int? {
     return index
 }
 
+func unlockedGalleryMedia(_ paidContent: TelegramMediaPaidContent, subject: GalleryMediaSubject?) -> Media? {
+    let index = paidMediaIndexForSubject(subject) ?? 0
+    guard paidContent.extendedMedia.indices.contains(index), case let .full(media) = paidContent.extendedMedia[index] else { return nil }
+    return galleryMediaForMedia(media: media)
+}
+
+func canSaveGalleryMedia(_ media: Media, message: Message, subject: GalleryMediaSubject?, peerIsCopyProtected: Bool) -> Bool {
+    guard !peerIsCopyProtected, !message.isCopyProtectedLocally(), !message.containsSecretMedia else { return false }
+    guard let paid = message.paidContent else { return true }
+    guard message.id.namespace == Namespaces.Message.Cloud, message.minAutoremoveOrClearTimeout == nil else { return false }
+    return unlockedGalleryMedia(paid, subject: subject)?.isEqual(to: media) == true
+}
+
 func selectedMediaAndMediaImageForMessage(message: Message, mediaSubject: GalleryMediaSubject?) -> (Media, TelegramMediaImage?)? {
+    if let paidContent = message.paidContent {
+        return unlockedGalleryMedia(paidContent, subject: mediaSubject).map { ($0, nil) }
+    }
     let messageMedia = mediaForMessage(message: message, mediaSubject: mediaSubject)
     switch mediaSubject {
-    case let .paidMediaIndex(mediaIndex):
-        if mediaIndex < messageMedia.count {
-            return messageMedia[mediaIndex]
-        }
     case let .pollOption(opaqueIdentifier):
         if let poll = message.media.first(where: { $0 is TelegramMediaPoll }) as? TelegramMediaPoll, let optionMedia = poll.options.first(where: { $0.opaqueIdentifier == opaqueIdentifier })?.media {
             return messageMedia.first(where: { $0.0.id == optionMedia.id })
@@ -682,14 +694,19 @@ public struct GalleryEntry {
 private func galleryEntriesForMessageHistoryEntries(_ entries: [MessageHistoryEntry], mediaSubject: GalleryMediaSubject?) -> [GalleryEntry] {
     var results: [GalleryEntry] = []
     for entry in entries {
+        if let paid = entry.message.paidContent {
+            let indices = paid.extendedMedia.indices.filter { unlockedGalleryMedia(paid, subject: .paidMediaIndex($0)) != nil }
+            for (position, index) in indices.enumerated() {
+                let subject: GalleryMediaSubject? = indices.count == 1 && index == 0 && mediaSubject == nil ? nil : .paidMediaIndex(index)
+                let location = indices.count > 1 ? MessageHistoryEntryLocation(index: position, count: indices.count) : nil
+                results.append(GalleryEntry(entry: entry, mediaSubject: subject, location: location))
+            }
+            continue
+        }
         let messageMedia = mediaForMessage(message: entry.message, mediaSubject: mediaSubject)
         if !messageMedia.isEmpty {
             if messageMedia.count > 1 {
                 switch mediaSubject {
-                case .paidMediaIndex:
-                    for i in 0 ..< messageMedia.count {
-                        results.append(GalleryEntry(entry: entry, mediaSubject: .paidMediaIndex(i), location: MessageHistoryEntryLocation(index: i, count: messageMedia.count)))
-                    }
                 case .pollOption:
                     if let poll = entry.message.media.first(where: { $0 is TelegramMediaPoll }) as? TelegramMediaPoll {
                         for option in poll.options {
@@ -996,7 +1013,7 @@ public class GalleryController: ViewController, StandalonePresentableController,
                                         break loop
                                     }
                                 case let .standaloneMessage(m, mediaSubject):
-                                    if message.id == m.id && entry.mediaSubject == mediaSubject {
+                                    if message.id == m.id && (entry.mediaSubject == mediaSubject || (mediaSubject == nil && message.paidContent != nil)) {
                                         centralEntryStableId = entry.stableId
                                         break loop
                                     }

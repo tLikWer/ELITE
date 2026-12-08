@@ -450,7 +450,16 @@ public final class DeviceAccess {
                             }
                         }
                     }
-                    if let value = cachedMediaLibraryAccessStatus.with({ $0 }) {
+                    if case .save = mediaLibrarySubject, #available(iOS 14.0, *) {
+                        let status = PHPhotoLibrary.authorizationStatus(for: .addOnly)
+                        if status == .notDetermined && !onlyCheck {
+                            PHPhotoLibrary.requestAuthorization(for: .addOnly) { result in
+                                continueWithValue(result == .authorized || result == .limited)
+                            }
+                        } else {
+                            continueWithValue(status == .authorized || status == .limited)
+                        }
+                    } else if let value = cachedMediaLibraryAccessStatus.with({ $0 }) {
                         continueWithValue(value)
                     } else {
                         PHPhotoLibrary.requestAuthorization({ status in

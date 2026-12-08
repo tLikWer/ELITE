@@ -5,6 +5,7 @@ import Display
 import AccountContext
 import TelegramCore
 import TelegramPresentationData
+import PresentationDataUtils
 import ItemListUI
 import SwiftSignalKit
 import WallpaperBackgroundNode
@@ -15,7 +16,9 @@ public func eliteMessageHistoryController(context: AccountContext, peerId: Engin
 
 private final class EliteHistoryController: ViewController {
     private let context: AccountContext
+    private let peerId: EnginePeer.Id
     private let request = MetaDisposable()
+    private let applyRequest = MetaDisposable()
     private let presentationRequest = MetaDisposable()
     private let listNode = ListViewImpl()
     private let wallpaperNode: WallpaperBackgroundNode
@@ -28,6 +31,7 @@ private final class EliteHistoryController: ViewController {
 
     init(context: AccountContext, peerId: EnginePeer.Id, messageId: EngineMessage.Id?, threadId: Int64?) {
         self.context = context
+        self.peerId = peerId
         self.revisions = messageId != nil
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
         self.wallpaperNode = createWallpaperBackgroundNode(context: context, forChatDisplay: true)
@@ -38,7 +42,11 @@ private final class EliteHistoryController: ViewController {
         }))
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    deinit { self.request.dispose(); self.presentationRequest.dispose() }
+    deinit {
+        self.request.dispose()
+        self.applyRequest.dispose()
+        self.presentationRequest.dispose()
+    }
 
     override func loadDisplayNode() {
         self.displayNode = ASDisplayNode()
@@ -49,12 +57,13 @@ private final class EliteHistoryController: ViewController {
         self.emptyNode.maximumNumberOfLines = 0
         self.emptyNode.textAlignment = .center
         self.displayNodeDidLoad()
-        self.presentationRequest.set((self.context.sharedContext.presentationData |> deliverOnMainQueue).start(next: { [weak self] data in
+        self.presentationRequest.set((chatPresentationForPeer(context: self.context, peerId: self.peerId) |> deliverOnMainQueue).start(next: { [weak self] appearance in
             guard let self else { return }
+            let data = appearance.data
             self.presentationData = data
             self.title = self.revisions ? self.l("История изменений", "Edit History") : self.l("Удалённые сообщения", "Deleted Messages")
             self.setNavigationBarPresentationData(NavigationBarPresentationData(presentationData: data), animated: false)
-            self.wallpaperNode.update(wallpaper: data.chatWallpaper, animated: false)
+            self.wallpaperNode.update(wallpaper: data.chatWallpaper, starGift: data.theme.starGift, animated: false)
             self.wallpaperNode.updateBubbleTheme(bubbleTheme: data.theme, bubbleCorners: data.chatBubbleCorners)
             self.emptyNode.attributedText = NSAttributedString(string: self.l("Сохранённых сообщений пока нет", "No saved messages yet"), font: Font.regular(16.0), textColor: serviceMessageColorComponents(theme: data.theme, wallpaper: data.chatWallpaper).primaryText)
             self.reloadEntries()
@@ -88,8 +97,8 @@ private final class EliteHistoryController: ViewController {
             let date = DateFormatter.localizedString(from: Date(timeIntervalSince1970: TimeInterval(item.date)), dateStyle: .medium, timeStyle: .medium)
             let state = item.isDeleted ? self.l("Удалено", "Deleted") : (item.isCurrent ? self.l("Текущая версия", "Current version") : self.l("Версия", "Version") + " \(index + 1)")
             let label = state + " · " + date
-            let native = context.sharedContext.makeChatMessagePreviewItem(context: context, messages: [item.message], theme: data.theme, strings: data.strings, wallpaper: data.chatWallpaper, fontSize: data.chatFontSize, chatBubbleCorners: data.chatBubbleCorners, dateTimeFormat: data.dateTimeFormat, nameOrder: data.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: nil, availableReactions: nil, accountPeer: nil, isCentered: false, isPreview: true, isStandalone: true, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
-            return EliteHistoryBubbleItem(native: native, label: label, presentationData: data, open: { [weak self] in self?.open(item.message) })
+            let native = context.sharedContext.makeChatMessagePreviewItem(context: context, messages: [item.message], theme: data.theme, strings: data.strings, wallpaper: data.chatWallpaper, fontSize: data.chatFontSize, chatBubbleCorners: data.chatBubbleCorners, dateTimeFormat: data.dateTimeFormat, nameOrder: data.nameDisplayOrder, forcedResourceStatus: nil, tapMessage: nil, clickThroughMessage: nil, backgroundNode: self.wallpaperNode, availableReactions: nil, accountPeer: nil, isCentered: false, isPreview: true, isStandalone: false, rank: nil, rankRole: nil, isGiftMessageComposerPreview: false, activateGiftMessageInput: nil)
+            return EliteHistoryBubbleItem(native: native, label: label, presentationData: data, open: { [weak self] in self?.select(item) })
         }
         let commonCount = min(self.displayedCount, rows.count)
         let deletions = (rows.count ..< max(rows.count, self.displayedCount)).map { ListViewDeleteItem(index: $0, directionHint: nil) }
@@ -99,6 +108,33 @@ private final class EliteHistoryController: ViewController {
         self.displayedCount = rows.count
         self.emptyNode.isHidden = !rows.isEmpty
         self.listNode.transaction(deleteIndices: deletions, insertIndicesAndItems: insertions, updateIndicesAndItems: updates, options: [.Synchronous, .LowLatency], scrollToItem: scroll, updateSizeAndInsets: nil, updateOpaqueState: nil, completion: { _ in })
+    }
+
+    private func select(_ item: EliteMessageHistoryItem) {
+        guard self.revisions, item.canApplyLocally else {
+            self.open(item.message)
+            return
+        }
+        var actions: [(String, Bool, () -> Void)] = [
+            (self.l("Применить эту версию у меня", "Apply this version locally"), false, { [weak self] in
+                guard let self else { return }
+                self.applyRequest.set((self.context.engine.messages.eliteApplyLocalRevision(item) |> deliverOnMainQueue).start(next: { [weak self] applied in
+                    guard let self else { return }
+                    if applied {
+                        HapticFeedback().success()
+                    } else {
+                        eliteAlert(self, context: self.context, title: self.l("Версия недоступна", "Version unavailable"), text: self.l("Сообщение или эта версия больше недоступны на устройстве.", "The message or this version is no longer available on this device."))
+                    }
+                }))
+            })
+        ]
+        if !item.message.media.isEmpty {
+            actions.append((self.l("Открыть вложение", "Open attachment"), false, { [weak self] in self?.open(item.message) }))
+        }
+        if !item.message.text.isEmpty {
+            actions.append((self.presentationData.strings.Conversation_ContextMenuCopy, false, { UIPasteboard.general.string = item.message.text }))
+        }
+        eliteActions(self, context: self.context, title: "", actions: actions)
     }
 
     private func open(_ message: EngineMessage) {
@@ -129,6 +165,8 @@ private final class EliteHistoryBubbleNode: ListViewItemNode {
     let labelNode = ImmediateTextNode()
     let labelBackground = ASDisplayNode()
     var messageNode: ListViewItemNode?
+    private var viewport: (rect: CGRect, size: CGSize)?
+    private var activate: (() -> Void)?
     override var visibility: ListViewItemNodeVisibility {
         didSet { self.messageNode?.visibility = self.visibility }
     }
@@ -140,11 +178,29 @@ private final class EliteHistoryBubbleNode: ListViewItemNode {
         self.labelNode.textAlignment = .center
         self.addSubnode(self.labelBackground)
         self.addSubnode(self.labelNode)
-        self.isUserInteractionEnabled = false
+        self.container.isUserInteractionEnabled = false
+        self.isAccessibilityElement = true
+        self.accessibilityTraits = .button
     }
-    func install(_ node: ListViewItemNode, size: CGSize, label: String, presentationData: PresentationData) {
+    override func accessibilityActivate() -> Bool {
+        guard let activate else { return false }
+        activate()
+        return true
+    }
+    override func updateAbsoluteRect(_ rect: CGRect, within containerSize: CGSize) {
+        self.viewport = (rect, containerSize)
+        guard let messageNode else { return }
+        // Native chat cells live in a bottom-up list and invert y when sampling the wallpaper.
+        let childRect = self.container.frame.offsetBy(dx: rect.minX, dy: rect.minY)
+        let nativeRect = CGRect(x: childRect.minX, y: containerSize.height - childRect.maxY, width: childRect.width, height: childRect.height)
+        messageNode.updateAbsoluteRect(nativeRect, within: containerSize)
+    }
+    func install(_ node: ListViewItemNode, size: CGSize, label: String, presentationData: PresentationData, open: @escaping () -> Void) {
+        self.messageNode?.extractedBackgroundNode?.removeFromSupernode()
         self.messageNode?.removeFromSupernode()
         self.messageNode = node
+        self.activate = open
+        self.accessibilityLabel = [label, node.accessibilityLabel].compactMap { $0 }.joined(separator: ". ")
         let colors = serviceMessageColorComponents(theme: presentationData.theme, wallpaper: presentationData.chatWallpaper)
         self.labelNode.attributedText = NSAttributedString(string: label, font: Font.regular(12.0), textColor: colors.primaryText)
         let labelSize = self.labelNode.updateLayout(CGSize(width: max(0, size.width - 56.0), height: 40.0))
@@ -154,9 +210,14 @@ private final class EliteHistoryBubbleNode: ListViewItemNode {
         self.labelBackground.frame = self.labelNode.frame.insetBy(dx: -10.0, dy: -4.0)
         let messageSize = CGSize(width: size.width, height: size.height - 60.0)
         self.container.frame = CGRect(origin: CGPoint(x: 0.0, y: 52.0), size: messageSize)
+        if let shadow = node.extractedBackgroundNode {
+            self.container.addSubnode(shadow)
+        }
         self.container.addSubnode(node)
-        node.frame = CGRect(origin: .zero, size: messageSize)
-        node.updateFrame(node.frame, within: messageSize)
+        node.updateFrame(CGRect(origin: .zero, size: messageSize), within: messageSize)
+        if let viewport {
+            self.updateAbsoluteRect(viewport.rect, within: viewport.size)
+        }
         node.visibility = self.visibility
     }
 }
@@ -179,7 +240,7 @@ private final class EliteHistoryBubbleItem: ListViewItem {
             node.contentSize = size; node.insets = .zero
             completion(node, {
                 let (ready, applyMessage) = apply()
-                return (ready, { value in applyMessage(value); node.install(message, size: size, label: self.label, presentationData: self.presentationData) })
+                return (ready, { value in applyMessage(value); node.install(message, size: size, label: self.label, presentationData: self.presentationData, open: self.open) })
             })
         })
     }
@@ -188,7 +249,7 @@ private final class EliteHistoryBubbleItem: ListViewItem {
             let size = CGSize(width: params.width, height: message.contentSize.height + message.insets.top + message.insets.bottom + 60.0)
             completion(ListViewItemNodeLayout(contentSize: size, insets: .zero), { value in
                 apply().1(value)
-                (node() as? EliteHistoryBubbleNode)?.install(message, size: size, label: self.label, presentationData: self.presentationData)
+                (node() as? EliteHistoryBubbleNode)?.install(message, size: size, label: self.label, presentationData: self.presentationData, open: self.open)
             })
         })
     }

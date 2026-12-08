@@ -1,5 +1,7 @@
 import Foundation
+#if canImport(Darwin)
 import CoreFoundation
+#endif
 
 /// Account record identity is stable across the app and its extensions. Never use
 /// the currently selected UI account to decide another account's network policy.
@@ -8,9 +10,11 @@ public final class EliteReadReceiptSettings {
     private static let changed = Notification.Name("EliteReadReceiptSettingsChanged")
     private static let broadcast = "org.elite.read-receipts-changed"
     private static let installObserver: Void = {
+        #if canImport(Darwin)
         CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
             NotificationCenter.default.post(name: EliteReadReceiptSettings.changed, object: nil)
         }, broadcast as CFString, nil, .deliverImmediately)
+        #endif
     }()
 
     public static func observeChanges(_ action: @escaping () -> Void) -> NSObjectProtocol {
@@ -45,6 +49,8 @@ public final class EliteReadReceiptSettings {
     private let defaults: UserDefaults?
     private let prefix: String
     private let localAvatarDirectory: URL?
+    private static let clipboardLock = NSLock()
+    private static let profileClipboardKey = "elite.profileClipboard.v1"
     private let chatHeaderGradientLock = NSLock()
     private var chatHeaderGradients: [Int64: EliteAvatarGradientAnimation] = [:]
 
@@ -161,7 +167,7 @@ public final class EliteReadReceiptSettings {
 
     public func setLocalPresentationOverride(peerId: Int64, value: EliteLocalPresentationOverride?) {
         let key = "presentation.v1.\(peerId)"
-        let oldImageId = self.localPresentationOverride(peerId: peerId)?.avatarImageId
+        let removedImages = (self.localPresentationOverride(peerId: peerId)?.imageIds ?? []).subtracting(value?.imageIds ?? [])
         if let value, value != EliteLocalPresentationOverride() {
             guard value.version == 1, let data = try? JSONEncoder().encode(value) else { return }
             self.set(data, key: key)
@@ -169,28 +175,91 @@ public final class EliteReadReceiptSettings {
             self.defaults?.removeObject(forKey: self.prefix + key)
             self.notifyChanges()
         }
-        if oldImageId != value?.avatarImageId, let oldImageId,
-           !self.localPresentationPeerIds.contains(where: { self.localPresentationOverride(peerId: $0)?.avatarImageId == oldImageId }),
-           let oldURL = self.localAvatarURL(imageId: oldImageId) {
-            try? FileManager.default.removeItem(at: oldURL)
+        if !removedImages.isEmpty {
+            let used = Set(self.localPresentationPeerIds.flatMap { self.localPresentationOverride(peerId: $0)?.imageIds ?? [] })
+            for id in removedImages.subtracting(used) {
+                if let url = self.localAvatarURL(imageId: id) { try? FileManager.default.removeItem(at: url) }
+            }
         }
     }
 
     /// Data is picked/resized locally. The only accepted payloads are bounded PNG/JPEG files.
     /// Write the durable asset before publishing its reference so observers never see a missing file.
     public func setLocalAvatarImage(peerId: Int64, data: Data) throws {
+        let imageId = try self.writeAvatarImage(data, directory: self.localAvatarDirectory)
+        var value = self.localPresentationOverride(peerId: peerId) ?? EliteLocalPresentationOverride()
+        value.avatarImageId = imageId
+        self.setLocalPresentationOverride(peerId: peerId, value: value)
+    }
+
+    private func writeAvatarImage(_ data: Data, directory: URL?) throws -> String {
         guard data.count <= 5 * 1024 * 1024,
               data.starts(with: [0xff, 0xd8, 0xff]) || data.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) else { throw EliteLocalAvatarError.invalidImage }
-        guard self.defaults != nil, let directory = self.localAvatarDirectory else { throw EliteLocalAvatarError.storageUnavailable }
+        guard self.defaults != nil, let directory else { throw EliteLocalAvatarError.storageUnavailable }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let imageId = UUID().uuidString.lowercased()
-        guard let url = self.localAvatarURL(imageId: imageId) else { throw EliteLocalAvatarError.storageUnavailable }
+        let url = directory.appendingPathComponent(imageId + ".image")
         try data.write(to: url, options: .atomic)
         #if os(iOS)
         try FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: url.path)
         #endif
-        var value = self.localPresentationOverride(peerId: peerId) ?? EliteLocalPresentationOverride()
-        value.avatarImageId = imageId
+        return imageId
+    }
+
+    private var clipboardDirectory: URL? {
+        return self.localAvatarDirectory?.deletingLastPathComponent().appendingPathComponent("profile-clipboard", isDirectory: true)
+    }
+
+    public var copiedProfile: EliteProfileSnapshot? {
+        guard let data = self.defaults?.data(forKey: Self.profileClipboardKey) else { return nil }
+        return try? JSONDecoder().decode(EliteProfileSnapshot.self, from: data)
+    }
+
+    private func clipboardImage(_ id: String) -> URL? {
+        guard let uuid = UUID(uuidString: id) else { return nil }
+        return self.clipboardDirectory?.appendingPathComponent(uuid.uuidString.lowercased() + ".image")
+    }
+
+    public func copyProfile(_ profile: EliteProfileSnapshot, avatarData: Data?) throws {
+        guard let defaults = self.defaults else { throw EliteLocalAvatarError.storageUnavailable }
+        Self.clipboardLock.lock()
+        defer { Self.clipboardLock.unlock() }
+        let previous = self.copiedProfile?.imageId
+        var snapshot = profile
+        snapshot.imageId = try avatarData.map { try self.writeAvatarImage($0, directory: self.clipboardDirectory) }
+        defaults.set(try JSONEncoder().encode(snapshot), forKey: Self.profileClipboardKey)
+        if let previous, let url = self.clipboardImage(previous) { try? FileManager.default.removeItem(at: url) }
+    }
+
+    public func pasteProfile(peerId: Int64) throws {
+        let snapshot: EliteProfileSnapshot = try {
+            Self.clipboardLock.lock()
+            defer { Self.clipboardLock.unlock() }
+            guard var profile = self.copiedProfile else { throw EliteLocalAvatarError.storageUnavailable }
+            if let id = profile.imageId {
+                guard let url = self.clipboardImage(id) else { throw EliteLocalAvatarError.invalidImage }
+                profile.imageId = try self.writeAvatarImage(Data(contentsOf: url), directory: self.localAvatarDirectory)
+            }
+            return profile
+        }()
+        var value = self.localPresentationOverride(peerId: peerId) ?? .init()
+        value.pastedProfile = snapshot
+        self.setLocalPresentationOverride(peerId: peerId, value: value)
+    }
+
+    public func pastedProfile(peerId: Int64) -> EliteProfileSnapshot? {
+        return self.localPresentationOverride(peerId: peerId)?.pastedProfile
+    }
+
+    public func localAvatarImageId(peerId: Int64) -> String? {
+        guard let value = self.localPresentationOverride(peerId: peerId) else { return nil }
+        if let pasted = value.pastedProfile { return pasted.imageId }
+        return value.avatarImageId
+    }
+
+    public func removePastedProfile(peerId: Int64) {
+        guard var value = self.localPresentationOverride(peerId: peerId), value.pastedProfile != nil else { return }
+        value.pastedProfile = nil
         self.setLocalPresentationOverride(peerId: peerId, value: value)
     }
 
@@ -207,7 +276,7 @@ public final class EliteReadReceiptSettings {
     }
 
     public func resetLocalPresentation() {
-        let imageIds = Set(self.localPresentationPeerIds.compactMap { self.localPresentationOverride(peerId: $0)?.avatarImageId })
+        let imageIds = Set(self.localPresentationPeerIds.flatMap { self.localPresentationOverride(peerId: $0)?.imageIds ?? [] })
         let prefix = self.prefix + "presentation.v1."
         for key in self.defaults?.dictionaryRepresentation().keys ?? Dictionary<String, Any>().keys where key.hasPrefix(prefix) {
             self.defaults?.removeObject(forKey: key)
@@ -242,7 +311,7 @@ public final class EliteReadReceiptSettings {
     }
 
     public func avatarPresentationOverride(peerId: Int64, hasPhoto: Bool, surface: EliteAvatarPresentationSurface = .standard) -> EliteLocalPresentationOverride? {
-        var value = self.localPresentationOverride(peerId: peerId)
+        var value = self.localPresentationOverride(peerId: peerId)?.visibleAppearance
         if value?.gradientAnimation == nil, value?.avatarStyle == nil, value?.avatarImageId == nil,
            let gradient = self.defaultPresentationMask.gradientAnimation, self.avatarStyle.applies(to: peerId, hasPhoto: hasPhoto) {
             var inherited = value ?? EliteLocalPresentationOverride()
@@ -273,7 +342,7 @@ public final class EliteReadReceiptSettings {
     }
 
     public func presentationMask(peerId: Int64) -> EliteLocalPresentationOverride {
-        return (self.localPresentationOverride(peerId: peerId) ?? .init()).inheritingMask(self.defaultPresentationMask)
+        return (self.localPresentationOverride(peerId: peerId)?.visibleAppearance ?? .init()).inheritingMask(self.defaultPresentationMask)
     }
 
     public func localDisplayTitle(peerId: Int64, original: String, first: String = "", last: String = "", lastNameFirst: Bool = false) -> String {
@@ -298,7 +367,9 @@ public final class EliteReadReceiptSettings {
         NotificationCenter.default.post(name: Self.changed, object: nil)
         // Extensions are separate processes. Wake their pending request guards
         // after the shared defaults have been flushed, without sending any data.
+        #if canImport(Darwin)
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(rawValue: Self.broadcast as CFString), nil, nil, true)
+        #endif
     }
 
     // Only message receipts, not transport acknowledgements, typing, presence,

@@ -19,6 +19,8 @@ swift_library(
         "//submodules/ConfettiEffect",
         "//submodules/ContextUI",
         "//submodules/Display",
+        "//submodules/LocalizedPeerData",
+        "//submodules/OverlayStatusController",
         "//submodules/InviteLinksUI",
         "//submodules/PresentationDataUtils",
         "//submodules/TelegramUI/Components/SendInviteLinkScreen",

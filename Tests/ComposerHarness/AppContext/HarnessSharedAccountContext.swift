@@ -11,6 +11,10 @@ import Display
 /// `HarnessSharedAccountContext+Generated.swift` and traps. See the design doc §4.1 for the table
 /// of read sites.
 public final class HarnessSharedAccountContext: SharedAccountContext {
+    public func openProfileFromSnapshot(accountRecordId: Int64, accountPeerId: Int64, peerId: EnginePeer.Id, unavailable: @escaping () -> Void) {
+        unavailable()
+    }
+
     private let settings: HarnessSettings
     private let accountManagerValue: AccountManager<TelegramAccountManagerTypes>
     private let presentationDataValue: Atomic<PresentationData>

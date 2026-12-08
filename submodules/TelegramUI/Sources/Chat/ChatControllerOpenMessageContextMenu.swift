@@ -21,10 +21,96 @@ import TopMessageReactions
 import TelegramNotices
 import PresentationDataUtils
 import ChatPresentationInterfaceState
+import ChatRichTextEditorComposer
+import RichTextAttachmentScreen
+import BrowserUI
+import TextFormat
 
 extension ChatControllerImpl {
+    private func showLocalEditUnavailable() {
+        self.present(textAlertController(context: self.context, title: nil, text: eliteText(self.context, "Сообщение больше недоступно для изменения.", "This message can no longer be edited."), actions: [
+            TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})
+        ]), in: .window(.root))
+    }
+
+    private func replaceEliteLocalAttachment(_ message: EngineMessage) {
+        self.presentRichTextAttachmentMenu(request: .init(imageOrVideo: .init(limit: 1), music: true, file: true, location: false), completion: { [weak self] attachments in
+            guard let self, let attachment = attachments.first else { return }
+            let replacement: EngineMedia
+            switch attachment {
+            case let .image(image): replacement = EngineMedia(image.media)
+            case let .file(file): replacement = EngineMedia(file.media)
+            case .location: return
+            }
+            let _ = (self.context.engine.messages.eliteReplaceLocalAttachment(id: message.id, with: replacement)
+            |> deliverOnMainQueue).startStandalone(next: { [weak self] applied in
+                if !applied { self?.showLocalEditUnavailable() }
+            })
+        })
+    }
+
+    private func openEliteLocalMessageEditor(_ message: EngineMessage) {
+        let rich = message.attributes.compactMap { $0 as? RichTextMessageAttribute }.first
+        let entities = message.attributes.compactMap { $0 as? TextEntitiesMessageAttribute }.first?.entities ?? []
+        let input = rich.map { chatInputContent(fromInstantPage: $0.fullInstantPage ?? $0.instantPage) }
+            ?? chatInputContent(from: chatInputStateStringWithAppliedEntities(message.text, entities: entities))
+        let seed = documentMediaAndEmoji(fromChatInputContent: input)
+        let isCaption = message.media.contains { !($0 is TelegramMediaWebpage) }
+        let editor = RichTextAttachmentScreen(context: self.context,
+            mode: .localRevision(initialDocument: seed.document, media: seed.media, emojiFiles: seed.emojiFiles, isCaption: isCaption),
+            sendMessage: { [weak self] document, media, emojiFiles, withoutFormatting in
+                guard let self else { return }
+                let content = chatInputContent(fromDocument: document, media: media, emojiFiles: emojiFiles)
+                let richText: RichTextMessageAttribute?
+                let text: NSAttributedString
+                if !withoutFormatting && chatComposerEditRoute(content: content, isMediaCaption: isCaption) == .rich {
+                    richText = RichTextMessageAttribute(instantPage: instantPage(from: content), fullInstantPage: nil)
+                    text = NSAttributedString(string: "")
+                } else {
+                    richText = nil
+                    text = attributedString(from: withoutFormatting ? chatInputContentForMediaCaption(content) : content)
+                }
+                let entities = generateTextEntities(text.string, enabledTypes: .all, currentEntities: generateChatInputTextEntities(text))
+                let _ = (self.context.engine.messages.eliteEditLocally(id: message.id, text: text.string, entities: entities, richText: richText, inlineStickers: emojiFiles)
+                |> deliverOnMainQueue).startStandalone(next: { [weak self] applied in
+                    guard !applied, let self else { return }
+                    self.showLocalEditUnavailable()
+                })
+            }, presentAttachmentMenu: isCaption ? nil : { [weak self] request, completion in
+                self?.presentRichTextAttachmentMenu(request: request, completion: completion)
+            }, presentFormulaEditor: { [weak self] initialValue, completion in
+                self?.presentFormulaEditor(initialValue: initialValue, completion: completion)
+            }, pastedMarkdownParser: { context, text in
+                chatInputContentFromPastedMarkdown(context: context, plainText: text, entityExpressibleOptions: [])
+            })
+        editor.navigationPresentation = .modal
+        self.push(editor)
+    }
+
     private func eliteMessageMetadataMenuItems(message: EngineMessage) -> [ContextMenuItem] {
         var items: [ContextMenuItem] = []
+        if message.flags.contains(.Incoming), message.eliteCanEditLocally, !self.presentationInterfaceState.copyProtectionEnabled, !self.presentationInterfaceState.myCopyProtectionEnabled {
+            items.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Изменить на устройстве", "Edit on This Device"), icon: { theme in
+                generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.contextMenu.primaryColor)
+            }, action: { [weak self] menu, finish in
+                let open = { [weak self] in
+                    guard let self else { return }
+                    self.openEliteLocalMessageEditor(message)
+                }
+                if let menu { menu.dismiss(completion: open) } else { finish(.default); open() }
+            })))
+            if message.media.count == 1, message.media[0] is TelegramMediaFile || message.media[0] is TelegramMediaImage {
+                items.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Заменить вложение на устройстве", "Replace Attachment on This Device"), icon: { theme in
+                    generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Text/Replace"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] menu, finish in
+                    let open = { [weak self] in
+                        guard let self else { return }
+                        self.replaceEliteLocalAttachment(message)
+                    }
+                    if let menu { menu.dismiss(completion: open) } else { finish(.default); open() }
+                })))
+            }
+        }
         if let signature = message.eliteAuthorSignature {
             items.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Скопировать имя автора", "Copy author name"), textLayout: .secondLineWithValue(signature), icon: { theme in
                 generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Copy"), color: theme.contextMenu.primaryColor)

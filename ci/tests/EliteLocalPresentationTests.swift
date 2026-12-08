@@ -131,6 +131,23 @@ func testEliteLocalPresentation() {
         presentationExpect(photos.localPresentationPeerIds.isEmpty, "Removing the only custom photo also removes the list entry")
         presentationExpect(!FileManager.default.fileExists(atPath: photoURL.path), "Photo reset cleans up its durable asset")
         presentationExpect(otherPhotos.localPresentationOverride(peerId: 1)?.avatarImageId != nil, "Reset never touches another account's photo")
+        let snapshot = EliteProfileSnapshot(title: "Morning", about: "Visible bio", initials: "M", gifts: ["Rose"])
+        let underlying = otherPhotos.localAvatarImageId(peerId: 1)
+        try photos.copyProfile(snapshot, avatarData: png)
+        try otherPhotos.pasteProfile(peerId: 1)
+        let appearanceId = otherPhotos.localAvatarImageId(peerId: 1)!
+        presentationExpect(appearanceId != underlying, "Paste keeps the target's previous avatar")
+        let appearanceURL = otherPhotos.localAvatarURL(imageId: appearanceId)!
+        presentationExpect((try? Data(contentsOf: appearanceURL)) == png, "The pasted avatar is in the target account")
+        try photos.copyProfile(EliteProfileSnapshot(title: "Another profile"), avatarData: nil)
+        let reopened = EliteReadReceiptSettings(accountId: 400, defaults: defaults, localAvatarDirectory: directory)
+        presentationExpect(reopened.pastedProfile(peerId: 1)?.gifts == ["Rose"], "Copies survive relaunch and clipboard replacement")
+        presentationExpect(reopened.localDisplayTitle(peerId: 1, original: original) == "Morning", "Only the destination changes appearance")
+        presentationExpect(photos.pastedProfile(peerId: 1) == nil, "Matching peer ids on other accounts are untouched")
+        reopened.removePastedProfile(peerId: 1)
+        presentationExpect(reopened.localAvatarImageId(peerId: 1) == underlying && !FileManager.default.fileExists(atPath: appearanceURL.path), "Restore removes only the copied image")
+        try reopened.pasteProfile(peerId: 1)
+        presentationExpect(reopened.localAvatarImageId(peerId: 1) == nil, "An empty source avatar hides the target photo")
         do { try photos.setLocalAvatarImage(peerId: 2, data: Data("not an image".utf8)); fatalError("Must reject arbitrary file data") } catch EliteLocalAvatarError.invalidImage {} catch { fatalError("Unexpected image validation error") }
     } catch { fatalError("Photo persistence failed: \(error)") }
     print("PASS local presentation inheritance, persistence, resets, account isolation and animation normalization")

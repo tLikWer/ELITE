@@ -92,6 +92,9 @@ swift_library(
     ]),
     deps = [
         ":GalleryUI",
+        "//submodules/AccountContext",
+        "//submodules/Postbox",
+        "//submodules/TelegramCore",
     ],
 )
 

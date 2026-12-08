@@ -32,6 +32,22 @@ class EliteChatActionsTests(unittest.TestCase):
         replay = (CORE / "State/Sync/StateReplay+Messages.swift").read_text(encoding="utf-8")
         self.assertIn("eliteMessageContentWasEdited(previous, message)", replay)
 
+    def test_history_uses_peer_chat_wallpaper_and_positions_the_native_bubble_on_scroll(self):
+        ui = (ROOT / "submodules/EliteTools/Sources/EliteHistoryController.swift").read_text(encoding="utf-8")
+        self.assertIn("chatPresentationForPeer(context: self.context, peerId: self.peerId)", ui)
+        self.assertIn("backgroundNode: self.wallpaperNode", ui)
+        self.assertIn("self.container.addSubnode(shadow)", ui)
+        self.assertIn("messageNode.updateAbsoluteRect(nativeRect, within: containerSize)", ui)
+
+    def test_past_version_is_applied_only_via_the_local_engine(self):
+        ui = (ROOT / "submodules/EliteTools/Sources/EliteHistoryController.swift").read_text(encoding="utf-8")
+        selection = ui.split("private func select(_ item: EliteMessageHistoryItem)", 1)[1].split("private func open(", 1)[0]
+        self.assertIn("guard self.revisions, item.canApplyLocally", selection)
+        self.assertIn("eliteApplyLocalRevision(item)", selection)
+        self.assertIn("eliteAlert(self, context: self.context", selection)
+        self.assertNotIn("requestEditMessage", selection)
+        self.assertNotIn("enqueueMessages", selection)
+
     def test_sequence_keeps_scope_and_only_animations_need_confirmed_id(self):
         source = (CORE / "TelegramEngine/Messages/EliteTextSequenceEngine.swift").read_text(encoding="utf-8")
         for required in ["account: self.account, peerId: self.peerId", "threadId: self.threadId", "replyToMessageId: self.replyToMessageId", "synchronouslyLookupCorrelationId(correlationId: correlationId)", "transaction.getMessage(id)", "self.sentId = id", "messageId: id, text: text, media: .keep", "sendPaidMessageStars == nil", "view.message?.flags.contains(.Failed)"]:
