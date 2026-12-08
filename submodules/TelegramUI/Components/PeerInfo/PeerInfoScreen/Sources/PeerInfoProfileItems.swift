@@ -99,8 +99,21 @@ func infoItems(
     }
     
     if let pastedProfile {
-        for detail in EliteProfileAppearanceMenu.details(pastedProfile, strings: presentationData.strings) {
+        let display = EliteProfileAppearanceMenu.resolvingDetails(pastedProfile, source: data.eliteProfileSource, cachedData: data.eliteProfileSourceCachedData)
+        for detail in EliteProfileAppearanceMenu.details(display, context: context, strings: presentationData.strings, showArchivedGifts: !data.availablePanes.contains(.gifts)) {
             items[.peerInfo]!.append(PeerInfoScreenLabeledValueItem(id: "eliteSnapshot." + detail.id, label: detail.label, text: detail.text, textColor: .primary, textBehavior: .multiLine(maxLines: 100, enabledEntities: []), action: nil, requestLayout: { animated in interaction.requestLayout(animated) }))
+        }
+        if let hours = EliteProfileAppearanceMenu.businessHours(display) {
+            items[.peerInfo]!.append(PeerInfoScreenBusinessHoursItem(id: "eliteSnapshot.businessHours", label: presentationData.strings.PeerInfo_BusinessHours_Label, businessHours: hours, requestLayout: { animated in interaction.requestLayout(animated) }))
+        }
+        if let address = display.businessAddress {
+            let preview: Signal<(TransformImageArguments) -> DrawingContext?, NoError>?
+            if let latitude = display.businessLatitude, let longitude = display.businessLongitude {
+                preview = chatMapSnapshotImage(engine: context.engine, resource: MapSnapshotMediaResource(latitude: latitude, longitude: longitude, width: 90, height: 90))
+            } else {
+                preview = nil
+            }
+            items[.peerInfo]!.append(PeerInfoScreenAddressItem(id: "eliteSnapshot.location", label: presentationData.strings.PeerInfo_Location_Label, text: address, imageSignal: preview, action: nil))
         }
     }
     let bioContextAction: (ASDisplayNode, ContextGesture?, CGPoint?) -> Void = { node, gesture, _ in
@@ -122,10 +135,30 @@ func infoItems(
         interaction.openBirthdayContextMenu(node, gesture)
     }
     
+    let showsPersonalChannel: Bool
+    if data.hasEliteProfileProjection {
+        showsPersonalChannel = true
+    } else if case .user = data.peer {
+        showsPersonalChannel = true
+    } else {
+        showsPersonalChannel = false
+    }
+    if showsPersonalChannel, let personalChannel = data.personalChannel {
+        let channelId = personalChannel.peer.peerId
+        let subscribers = personalChannel.subscriberCount.map { presentationData.strings.Conversation_StatusSubscribers(Int32(clamping: $0)) }
+        items[.personalChannel]?.append(PeerInfoScreenHeaderItem(id: 2000, text: presentationData.strings.Profile_PersonalChannelSectionTitle, label: subscribers))
+        items[.personalChannel]?.append(PeerInfoScreenPersonalChannelItem(id: 2001, context: context, data: personalChannel, controller: { [weak interaction] in
+            interaction?.getController()
+        }, action: { [weak interaction] in
+            interaction?.openChat(channelId)
+        }))
+    } else if let archived = pastedProfile?.personalChannel {
+        let subscribers = archived.subscribers.map { presentationData.strings.Conversation_StatusSubscribers(Int32(clamping: $0)) }
+        items[.personalChannel]?.append(PeerInfoScreenHeaderItem(id: 2000, text: presentationData.strings.Profile_PersonalChannelSectionTitle, label: subscribers))
+        items[.personalChannel]?.append(PeerInfoScreenArchivedChannelItem(channel: archived))
+    }
     if case let .user(user) = data.peer {
         let ItemCallList = 1000
-        let ItemPersonalChannelHeader = 2000
-        let ItemPersonalChannel = 2001
         let ItemPhoneNumber = 3000
         let ItemUsername = 3001
         let ItemBirthdate = 3002
@@ -169,26 +202,6 @@ func infoItems(
             items[.calls]!.append(PeerInfoScreenCallListItem(id: ItemCallList, messages: callMessages))
         }
         
-        if let personalChannel = data.personalChannel {
-            let peerId = personalChannel.peer.peerId
-            var label: String?
-            if let subscriberCount = personalChannel.subscriberCount {
-                label = presentationData.strings.Conversation_StatusSubscribers(Int32(subscriberCount))
-            }
-            items[.personalChannel]?.append(PeerInfoScreenHeaderItem(id: ItemPersonalChannelHeader, text: presentationData.strings.Profile_PersonalChannelSectionTitle, label: label))
-            items[.personalChannel]?.append(PeerInfoScreenPersonalChannelItem(id: ItemPersonalChannel, context: context, data: personalChannel, controller: { [weak interaction] in
-                guard let interaction else {
-                    return nil
-                }
-                return interaction.getController()
-            }, action: { [weak interaction] in
-                guard let interaction else {
-                    return
-                }
-                interaction.openChat(peerId)
-            }))
-        }
-        
         if let linkedCommunityData = data.linkedCommunityData {
             items[.community]!.append(PeerInfoScreenCommunityItem(
                 id: ItemCommunity,
@@ -205,7 +218,7 @@ func infoItems(
             ))
         }
         
-        if let phone = user.phone {
+        if pastedProfile == nil, let phone = user.phone {
             let formattedPhone = formatPhoneNumber(context: context, number: phone)
             let label: String
             if formattedPhone.hasPrefix("+888 ") {
@@ -256,7 +269,7 @@ func infoItems(
         }
         
         if let cachedData = data.cachedData as? CachedUserData {
-            if let birthday = cachedData.birthday {
+            if pastedProfile == nil, let birthday = cachedData.birthday {
                 let isBirthdayToday = hasBirthdayToday(birthday: birthday)
                 
                 var birthdayAction: ((ASDisplayNode, Promise<Bool>?) -> Void)?
@@ -437,13 +450,13 @@ func infoItems(
                 }
             }
             
-            if let businessHours = cachedData.businessHours {
+            if pastedProfile == nil, let businessHours = cachedData.businessHours {
                 items[currentPeerInfoSection]!.append(PeerInfoScreenBusinessHoursItem(id: ItemBusinessHours, label: presentationData.strings.PeerInfo_BusinessHours_Label, businessHours: businessHours, requestLayout: { animated in
                     interaction.requestLayout(animated)
                 }, longTapAction: nil, contextAction: workingHoursContextAction))
             }
             
-            if let businessLocation = cachedData.businessLocation {
+            if pastedProfile == nil, let businessLocation = cachedData.businessLocation {
                 if let coordinates = businessLocation.coordinates {
                     let imageSignal = chatMapSnapshotImage(engine: context.engine, resource: MapSnapshotMediaResource(latitude: coordinates.latitude, longitude: coordinates.longitude, width: 90, height: 90))
                     items[currentPeerInfoSection]!.append(PeerInfoScreenAddressItem(
@@ -906,7 +919,7 @@ func infoItems(
                     }))
                 }
                 
-                if channel.hasPermission(.manageDirect), let personalChannel = data.personalChannel {
+                if !data.hasEliteProfileProjection, channel.hasPermission(.manageDirect), let personalChannel = data.personalChannel {
                     let peerId = personalChannel.peer.peerId
                     items[.channelMonoforum]?.append(PeerInfoScreenPersonalChannelItem(id: ItemPeerPersonalChannel, context: context, data: personalChannel, controller: { [weak interaction] in
                         guard let interaction else {
@@ -1384,7 +1397,7 @@ func editingItems(data: PeerInfoScreenData?, boostStatus: ChannelBoostStatus?, s
                         interaction.editingOpenPostSuggestionsSetup()
                     }))
                     
-                    if let personalChannel = data.personalChannel {
+                    if !data.hasEliteProfileProjection, let personalChannel = data.personalChannel {
                         let peerId = personalChannel.peer.peerId
                         items[.linkedMonoforum]?.append(PeerInfoScreenPersonalChannelItem(id: 1, context: context, data: personalChannel, controller: { [weak interaction] in
                             guard let interaction else {

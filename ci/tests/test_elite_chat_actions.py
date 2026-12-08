@@ -11,6 +11,17 @@ CORE = ROOT / "submodules/TelegramCore/Sources"
 
 
 class EliteChatActionsTests(unittest.TestCase):
+    def test_revision_buttons_follow_the_active_telegram_language(self):
+        menu = (ROOT / "submodules/TelegramUI/Sources/Chat/ChatControllerOpenMessageContextMenu.swift").read_text(encoding="utf-8")
+        history = (ROOT / "submodules/EliteTools/Sources/EliteHistoryController.swift").read_text(encoding="utf-8")
+        catalog = (ROOT / "Telegram/Telegram-iOS/en.lproj/Localizable.strings").read_text(encoding="utf-8")
+        for source, key in [(menu, "Conversation.MessageDialogEdit"), (menu, "Story.ContextPrivacy.LabelOnlyMe"),
+                            (history, "TextProcessing.ActionApply")]:
+            self.assertIn(".strings." + key.replace(".", "_"), source)
+            self.assertIn('"' + key + '"', catalog)
+        self.assertNotIn("Edit on This Device", menu)
+        self.assertNotIn("Apply this version locally", history)
+
     def test_context_history_is_scoped_and_conditional(self):
         source = (ROOT / "submodules/TelegramUI/Sources/Chat/ChatControllerOpenMessageContextMenu.swift").read_text(encoding="utf-8")
         self.assertNotIn('"Elite tools"', source)

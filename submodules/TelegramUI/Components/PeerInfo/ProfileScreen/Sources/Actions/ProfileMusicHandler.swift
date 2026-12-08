@@ -60,7 +60,8 @@ final class ProfileMusicHandler {
     func update(data: PeerInfoScreenData?) {
         let context = data?.savedMusicContext
         let listState = data?.savedMusicState
-        let fullUserMusic = (data?.cachedData as? CachedUserData)?.savedMusic
+        let musicData = data?.hasEliteProfileProjection == true ? data?.eliteProfileSourceCachedData : data?.cachedData
+        let fullUserMusic = (musicData as? CachedUserData)?.savedMusic
         let contextChanged = context !== self.savedMusicContext
         self.savedMusicContext = context
         self.listState = listState

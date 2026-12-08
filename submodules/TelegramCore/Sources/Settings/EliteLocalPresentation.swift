@@ -6,13 +6,76 @@ public enum EliteAvatarPresentationSurface: Equatable {
 }
 
 public struct EliteProfileSnapshot: Codable, Equatable {
+    public struct PersonalChannel: Codable, Equatable {
+        public let peerId: Int64
+        public let title: String
+        public let username: String?
+        public let subscribers: Int?
+        public let postPreview: String?
+        public var avatarThumbnail: Data?
+        public var avatarInitials: String?
+        public var postTimestamp: Int32?
+
+        public init(peerId: Int64, title: String, username: String?, subscribers: Int?, postPreview: String?) {
+            self.peerId = peerId
+            self.title = title
+            self.username = username
+            self.subscribers = subscribers
+            self.postPreview = postPreview
+        }
+    }
+
+    public struct Birthday: Codable, Equatable {
+        public let day: Int32
+        public let month: Int32
+        public let year: Int32?
+
+        public init(day: Int32, month: Int32, year: Int32?) {
+            self.day = day
+            self.month = month
+            self.year = year
+        }
+    }
+
+    public struct BusinessHours: Codable, Equatable {
+        public let timezone: String
+        public let intervals: [Range<Int>]
+
+        public init(timezone: String, intervals: [Range<Int>]) {
+            self.timezone = timezone
+            self.intervals = intervals
+        }
+    }
+
+    public struct HeaderAppearance: Codable, Equatable {
+        public let profileColor: Int32?
+        public let backgroundEmojiId: Int64?
+        public let encodedStatus: Data?
+
+        public init(profileColor: Int32?, backgroundEmojiId: Int64?, encodedStatus: Data?) {
+            self.profileColor = profileColor
+            self.backgroundEmojiId = backgroundEmojiId
+            self.encodedStatus = encodedStatus
+        }
+    }
+
+    public var headerAppearance: HeaderAppearance?
     public let title: String
-    public let username: String?
-    public let about: String?
+    public var username: String?
+    public var about: String?
+    public var phone: String?
     public let initials: String?
     public let avatarStyle: EliteAvatarStyle?
     public let gradientAnimation: EliteAvatarGradientAnimation?
     public let gifts: [String]
+    public var personalChannel: PersonalChannel?
+    public var birthday: Birthday?
+    public var businessAddress: String?
+    public var businessLatitude: Double?
+    public var businessLongitude: Double?
+    public var businessHours: BusinessHours?
+    public var additionalUsernames: [String]?
+    public var sourceTestingEnvironment: Bool?
     public let sourceAccountId: Int64?
     public let sourceAccountPeerId: Int64?
     public let sourcePeerId: Int64?

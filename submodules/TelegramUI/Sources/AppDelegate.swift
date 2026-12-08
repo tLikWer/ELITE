@@ -3111,28 +3111,6 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         })
     }
     
-    func openProfileFromSnapshot(source: AccountContext, peerId: EnginePeer.Id, unavailable: @escaping () -> Void) {
-        let accountId = source.account.id
-        let ready = self.authorizedContext()
-        |> filter { $0.context.account.id == accountId }
-        |> take(1)
-        |> map(Optional.init)
-        |> timeout(10.0, queue: .mainQueue(), alternate: .single(nil))
-        source.sharedContext.switchToAccount(id: accountId, fromSettingsController: nil, withChatListController: nil)
-        self.openChatWhenReadyDisposable.set((ready |> deliverOnMainQueue).start(next: { [weak self] session in
-            guard let session else { unavailable(); return }
-            Task { @MainActor [weak self, weak session] in
-                guard let self, let session, self.contextValue === session else { return }
-                let context = session.context
-                guard let peer = await context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)).get() else { unavailable(); return }
-                let profile = await context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil)
-                guard self.contextValue === session else { return }
-                guard let profile else { unavailable(); return }
-                session.rootController.pushViewController(profile)
-            }
-        }))
-    }
-
     private func startCallWhenReady(accountId: AccountRecordId?, peerId: PeerId, isVideo: Bool) {
         let signal = self.sharedContextPromise.get()
         |> take(1)

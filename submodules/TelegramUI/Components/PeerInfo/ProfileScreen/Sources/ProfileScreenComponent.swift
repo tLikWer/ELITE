@@ -1156,7 +1156,13 @@ final class ProfileScreenComponent: Component {
             self.controller?.isPageLayingOut = { [weak self] in
                 return !(self?.layoutGate.shouldRelayOutNow() ?? true)
             }
-            self.core.subscribeToStoriesIfNeeded(storyListContext: component.storyListContext, storyState: component.storyState, isSelf: component.peerId == component.context.account.peerId)
+            self.core.hasPastedProfile = component.data?.hasEliteProfileProjection == true
+            self.core.projectedStoryPeer = component.data?.eliteProfileSource
+            if component.data?.hasEliteProfileProjection == true {
+                self.core.subscribeToStoriesIfNeeded(storyListContext: component.data?.eliteExpiringStories, storyState: nil, isSelf: self.core.projectedStoryPeer?.id == component.context.account.peerId)
+            } else {
+                self.core.subscribeToStoriesIfNeeded(storyListContext: component.storyListContext, storyState: component.storyState, isSelf: component.peerId == component.context.account.peerId)
+            }
             if self.avatarActions == nil {
                 self.avatarActions = ProfileAvatarActions(context: component.context)
             }
@@ -1184,7 +1190,7 @@ final class ProfileScreenComponent: Component {
                 self.snapshot?.editPhoto.isUploadingCustom = true
             }
             // The pattern behind the avatar: only on a coloured page (a profile colour or a collectible), as today's cover.
-            self.core.updateHeaderPattern(peer: component.data?.peer, isSuspiciousPeer: (component.data?.cachedData as? CachedUserData)?.isSuspiciousPeer ?? false)
+            self.core.updateHeaderPattern(peer: component.data?.eliteHeaderPeer ?? component.data?.peer, isSuspiciousPeer: (component.data?.cachedData as? CachedUserData)?.isSuspiciousPeer ?? false)
             // A forum root's topic exceptions (the controller subscribes; Mute's menu lists them, slice 5b).
             if let count = self.controller?.actionEnvironment.forumTopicNotificationExceptions.count, count > 0 {
                 self.snapshot?.notification.topicExceptionCount = count
@@ -1245,7 +1251,7 @@ final class ProfileScreenComponent: Component {
                 let bandInsets = profileContentBandInsets(width: availableSize.width, safeInsetLeft: environment.safeInsets.left, safeInsetRight: environment.safeInsets.right)
                 let bandMinX = bandInsets.left
                 let bandWidth = availableSize.width - bandInsets.left - bandInsets.right
-                let hasPhoto = component.data?.peer.map { $0.smallProfileImage != nil || component.context.account.network.eliteSettings.localAvatarImageId(peerId: $0.id.toInt64()) != nil } ?? false
+                let hasPhoto = self.core.hasPhoto
                 if !self.didDecideInitialExpansion, component.data?.peer != nil, let controller = self.controller {
                     // Opened from a chat's avatar: start on the expanded photo when there is one and it fits; an open
                     // that pins a tab starts at rest.
@@ -1317,7 +1323,13 @@ final class ProfileScreenComponent: Component {
                     viewerIsPremium: component.context.isPremium,
                     expandedRowIds: self.expandedRowIds
                 )
-                if content.infoRows.contains(.businessHours), let businessHours = (component.data?.cachedData as? CachedUserData)?.businessHours {
+                let display: EliteProfileSnapshot? = component.data.flatMap { data in
+                    guard !snapshot.isMediaOnly, let peer = data.peer, let pasted = component.context.account.network.eliteSettings.pastedProfile(peerId: peer.id.toInt64()) else { return nil }
+                    return EliteProfileAppearanceMenu.resolvingDetails(pasted, source: data.eliteProfileSource, cachedData: data.eliteProfileSourceCachedData)
+                }
+                let destinationBusiness = component.data?.cachedData as? CachedUserData
+                let businessHours = display.map(EliteProfileAppearanceMenu.businessHours) ?? destinationBusiness?.businessHours
+                if (display != nil || content.infoRows.contains(.businessHours)), let businessHours {
                     let rowContent = self.businessHoursContent ?? {
                         let rowContent = ProfileBusinessHoursRowContent()
                         rowContent.onToggleTimezone = { [weak self] in
@@ -1347,13 +1359,14 @@ final class ProfileScreenComponent: Component {
                     )
                     textContext.customRows["businessHours"] = rowContent
                 }
-                if let location = snapshot.location {
+                if let address = display.map({ $0.businessAddress }) ?? snapshot.location?.address {
                     let rowContent = self.locationContent ?? ProfileLocationRowContent()
                     self.locationContent = rowContent
-                    let coordinates = (component.data?.cachedData as? CachedUserData)?.businessLocation?.coordinates
+                    let latitude = display.map { $0.businessLatitude } ?? destinationBusiness?.businessLocation?.coordinates?.latitude
+                    let longitude = display.map { $0.businessLongitude } ?? destinationBusiness?.businessLocation?.coordinates?.longitude
                     rowContent.context = component.context
                     rowContent.labelText = environment.strings.PeerInfo_Location_Label
-                    rowContent.state = ProfileLocationRowContent.State(address: location.address, latitude: coordinates?.latitude, longitude: coordinates?.longitude, label: cardColors.label, value: cardColors.value)
+                    rowContent.state = ProfileLocationRowContent.State(address: address, latitude: latitude, longitude: longitude, label: cardColors.label, value: cardColors.value)
                     textContext.customRows["location"] = rowContent
                 }
                 // The rows' text is built in the sentinel colours, the same in both looks; the cards draw it in `cardColors`
@@ -1365,10 +1378,19 @@ final class ProfileScreenComponent: Component {
                     let action = ProfileRowInteraction(tap: .perform(.copyPeerId), menu: [.item(ProfileMenuItem(kind: .copyPeerId, action: .copyPeerId))])
                     infoRows.insert((row: row, interaction: action), at: 0)
                 }
-                if !snapshot.isMediaOnly, let peer = component.data?.peer, let pasted = component.context.account.network.eliteSettings.pastedProfile(peerId: peer.id.toInt64()) {
-                    infoRows.removeAll { ["username", "groupLink", "bio", "description"].contains($0.row.id) }
-                    for detail in EliteProfileAppearanceMenu.details(pasted, strings: environment.strings) {
+                if let display {
+                    infoRows.removeAll { ["username", "groupLink", "bio", "description", "birthday", "location", "businessHours", "phone"].contains($0.row.id) }
+                    let details = EliteProfileAppearanceMenu.details(display, context: component.context, strings: environment.strings, showArchivedGifts: component.data?.availablePanes.contains(.gifts) != true)
+                    for detail in details {
                         let row = ProfileInfoCardView.Row(id: "eliteSnapshot." + detail.id, label: detail.label, value: NSAttributedString(string: detail.text, attributes: ProfileInfoCardView.valueAttributes(color: ProfileInfoCardView.textSentinels.value)), hasTap: false, hasMenu: false, accessibilityLabel: detail.label + ", " + detail.text)
+                        infoRows.append((row: row, interaction: ProfileRowInteraction(tap: .none, menu: [])))
+                    }
+                    if let custom = textContext.customRows["businessHours"] {
+                        let row = ProfileInfoCardView.Row(id: "businessHours", label: "", value: NSAttributedString(), hasTap: true, accessibilityLabel: environment.strings.PeerInfo_BusinessHours_Label, custom: custom)
+                        infoRows.append((row: row, interaction: ProfileRowInteraction(tap: .expand, menu: [])))
+                    }
+                    if let custom = textContext.customRows["location"] {
+                        let row = ProfileInfoCardView.Row(id: "location", label: "", value: NSAttributedString(), accessibilityLabel: [environment.strings.PeerInfo_Location_Label, display.businessAddress].compactMap { $0 }.joined(separator: ", "), custom: custom)
                         infoRows.append((row: row, interaction: ProfileRowInteraction(tap: .none, menu: [])))
                     }
                 }
@@ -1519,7 +1541,7 @@ final class ProfileScreenComponent: Component {
                     leadingCardHeights.append(view.measure(content: card.content, width: cardWidth, colors: leadingColors, transition: transition))
                 }
                 // The personal channel: a hosted chat-list row, after the other leading cards (today's order).
-                if content.leadingCards.contains(.personalChannel), let personalChannel = component.data?.personalChannel {
+                if content.leadingCards.contains(.personalChannel) || (display != nil && (component.data?.personalChannel != nil || display?.personalChannel != nil)) {
                     let view = self.personalChannelCardView ?? {
                         let view = ProfilePersonalChannelCardView()
                         view.onTap = { [weak self] in
@@ -1539,12 +1561,16 @@ final class ProfileScreenComponent: Component {
                         rowTheme = profileCardTheme(base: theme, colors: cardColors, isColored: pageGradient != nil)
                         self.personalChannelRowTheme = (theme, cardColors, rowTheme)
                     }
-                    let subscribers = personalChannel.subscriberCount.flatMap { environment.strings.Conversation_StatusSubscribers(Int32($0)) }
                     // Its section title sits over the header's colours while it is the first card (no leading card above
                     // it) under a coloured header over a standard page: white, as the header's ink, until the header's
                     // look turns standard (the latch, the photo), its colour animating with that switch.
                     let titleColor: UIColor? = gradient != nil && pageGradient == nil && leadingCards.isEmpty ? .white : nil
-                    leadingCardHeights.append(view.measure(content: ProfilePersonalChannelCardView.Content(context: component.context, data: personalChannel, title: environment.strings.Profile_PersonalChannelSectionTitle, subscribers: subscribers, presentationData: component.presentationData, rowTheme: rowTheme, colors: cardColors, titleColor: titleColor), width: cardWidth, transition: transition))
+                    if let personalChannel = component.data?.personalChannel {
+                        let subscribers = personalChannel.subscriberCount.map { environment.strings.Conversation_StatusSubscribers(Int32(clamping: $0)) }
+                        leadingCardHeights.append(view.measure(content: ProfilePersonalChannelCardView.Content(context: component.context, data: personalChannel, title: environment.strings.Profile_PersonalChannelSectionTitle, subscribers: subscribers, presentationData: component.presentationData, rowTheme: rowTheme, colors: cardColors, titleColor: titleColor), width: cardWidth, transition: transition))
+                    } else if let archived = display?.personalChannel {
+                        leadingCardHeights.append(view.measure(archived: archived, presentation: component.presentationData, colors: cardColors, titleColor: titleColor, width: cardWidth, transition: transition))
+                    }
                 } else if let view = self.personalChannelCardView {
                     self.personalChannelCardView = nil
                     view.removeFromSuperview()
@@ -1574,7 +1600,7 @@ final class ProfileScreenComponent: Component {
                     deviceMetrics: environment.deviceMetrics,
                     statusBarHeight: environment.statusBarHeight,
                     reachesScreenTop: !(environment.controller()?._presentedInModal ?? false),
-                    headerPeer: component.data?.savedMessagesPeer ?? component.data?.peer
+                    headerPeer: component.data?.savedMessagesPeer ?? component.data?.galleryPeer
                 ), transition: transition) else {
                     return availableSize
                 }

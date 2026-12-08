@@ -521,6 +521,7 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
     private let peer: EnginePeer
     private let sourceCorners: SourceCorners
     private let isSuggested: Bool
+    private let isDisplayOnly: Bool
     
     private var presentationData: PresentationData
     
@@ -562,11 +563,12 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
     private let rebuiltEntriesDisposable = MetaDisposable()
     private var localEntriesChangeCount = 0
 
-    public init(context: AccountContext, peer: EnginePeer, sourceCorners: SourceCorners = .round, remoteEntries: Promise<[AvatarGalleryEntry]>? = nil, isSuggested: Bool = false, skipInitial: Bool = false, centralEntryIndex: Int? = nil, replaceRootController: @escaping (ViewController, Promise<Bool>?) -> Void, synchronousLoad: Bool = false) {
+    public init(context: AccountContext, peer: EnginePeer, isDisplayOnly: Bool = false, sourceCorners: SourceCorners = .round, remoteEntries: Promise<[AvatarGalleryEntry]>? = nil, isSuggested: Bool = false, skipInitial: Bool = false, centralEntryIndex: Int? = nil, replaceRootController: @escaping (ViewController, Promise<Bool>?) -> Void, synchronousLoad: Bool = false) {
         self.context = context
         self.peer = peer
         self.sourceCorners = sourceCorners
         self.isSuggested = isSuggested
+        self.isDisplayOnly = isDisplayOnly
         self.presentationData = context.sharedContext.currentPresentationData.with { $0 }
         self.replaceRootController = replaceRootController
         
@@ -596,8 +598,6 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
         }
         
         let entriesSignal: Signal<[AvatarGalleryEntry], NoError> = skipInitial ? remoteEntriesSignal : (initialSignal |> then(remoteEntriesSignal))
-        
-        let presentationData = self.presentationData
         
         let semaphore: DispatchSemaphore?
         if synchronousLoad {
@@ -630,14 +630,7 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
                     }
                     
                     if strongSelf.isViewLoaded {
-                        strongSelf.galleryNode.pager.replaceItems(strongSelf.entries.map({ entry in PeerAvatarImageGalleryItem(context: context, peer: peer, presentationData: presentationData, entry: entry, sourceCorners: sourceCorners, delete: strongSelf.canDelete ? { [weak self] sourceView in
-                            self?.presentDeleteEntryConfirmation(entry, sourceView: sourceView, gesture: nil)
-                            } : nil, setMain: { [weak self] in
-                                self?.setMainEntry(entry)
-                            }, edit: { [weak self] sourceView, gesture in
-                                self?.editEntry(entry, sourceView: sourceView, gesture: gesture)
-                        })
-                        }), centralItemIndex: strongSelf.centralEntryIndex, synchronous: !isFirstTime)
+                        strongSelf.galleryNode.pager.replaceItems(strongSelf.entries.map(strongSelf.galleryItem), centralItemIndex: strongSelf.centralEntryIndex, synchronous: !isFirstTime)
                         
                         let ready = strongSelf.galleryNode.pager.ready() |> timeout(2.0, queue: Queue.mainQueue(), alternate: .single(Void())) |> afterNext { [weak strongSelf] _ in
                             strongSelf?.didSetReady = true
@@ -799,14 +792,7 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
             self?.presentingViewController?.dismiss(animated: false, completion: nil)
         }
         
-        let presentationData = self.presentationData
-        self.galleryNode.pager.replaceItems(self.entries.map({ entry in PeerAvatarImageGalleryItem(context: self.context, peer: peer, presentationData: presentationData, entry: entry, sourceCorners: self.sourceCorners, delete: self.canDelete ? { [weak self] sourceView in
-            self?.presentDeleteEntryConfirmation(entry, sourceView: sourceView, gesture: nil)
-        } : nil, setMain: { [weak self] in
-            self?.setMainEntry(entry)
-        }, edit: { [weak self] sourceView, gesture in
-            self?.editEntry(entry, sourceView: sourceView, gesture: gesture)
-        }) }), centralItemIndex: self.centralEntryIndex)
+        self.galleryNode.pager.replaceItems(self.entries.map(self.galleryItem), centralItemIndex: self.centralEntryIndex)
         
         self.galleryNode.pager.centralItemIndexUpdated = { [weak self] index in
             if let strongSelf = self {
@@ -898,6 +884,16 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
         }
     }
     
+    private func galleryItem(_ entry: AvatarGalleryEntry) -> PeerAvatarImageGalleryItem {
+        return PeerAvatarImageGalleryItem(context: self.context, peer: self.peer, presentationData: self.presentationData, entry: entry, sourceCorners: self.sourceCorners, delete: !self.isDisplayOnly && self.canDelete ? { [weak self] sourceView in
+            self?.presentDeleteEntryConfirmation(entry, sourceView: sourceView, gesture: nil)
+        } : nil, setMain: self.isDisplayOnly ? nil : { [weak self] in
+            self?.setMainEntry(entry)
+        }, edit: self.isDisplayOnly ? nil : { [weak self] sourceView, gesture in
+            self?.editEntry(entry, sourceView: sourceView, gesture: gesture)
+        })
+    }
+
     private var canDelete: Bool {
         let canDelete: Bool
         if self.peer.id == self.context.account.peerId {
@@ -919,13 +915,7 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
     
     private func replaceEntries(_ entries: [AvatarGalleryEntry], centralItemIndex: Int = 0) {
         self.galleryNode.currentThumbnailContainerNode?.updateSynchronously = true
-        self.galleryNode.pager.replaceItems(entries.map({ entry in PeerAvatarImageGalleryItem(context: self.context, peer: self.peer, presentationData: presentationData, entry: entry, sourceCorners: self.sourceCorners, delete: self.canDelete ? { [weak self] sourceView in
-            self?.presentDeleteEntryConfirmation(entry, sourceView: sourceView, gesture: nil)
-        } : nil, setMain: { [weak self] in
-            self?.setMainEntry(entry)
-        }, edit: { [weak self] sourceView, gesture in
-            self?.editEntry(entry, sourceView: sourceView, gesture: gesture)
-        }) }), centralItemIndex: centralItemIndex, synchronous: true)
+        self.galleryNode.pager.replaceItems(entries.map(self.galleryItem), centralItemIndex: centralItemIndex, synchronous: true)
         self.entries = entries
         self.galleryNode.currentThumbnailContainerNode?.updateSynchronously = false
     }
@@ -1149,7 +1139,6 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
 
     private func performDeleteEntry(_ rawEntry: AvatarGalleryEntry) {
         let _ = self.beginLocalEntriesChange()
-        let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
         var entry = rawEntry
         if case .topImage = entry, !self.entries.isEmpty {
             entry = self.entries[0]
@@ -1219,13 +1208,7 @@ public class AvatarGalleryController: ViewController, StandalonePresentableContr
         
         if replaceItems {
             updatedEntries = normalizeEntries(updatedEntries)
-            self.galleryNode.pager.replaceItems(updatedEntries.map({ entry in PeerAvatarImageGalleryItem(context: self.context, peer: self.peer, presentationData: presentationData, entry: entry, sourceCorners: self.sourceCorners, delete: self.canDelete ? { [weak self] sourceView in
-                self?.presentDeleteEntryConfirmation(entry, sourceView: sourceView, gesture: nil)
-            } : nil, setMain: { [weak self] in
-                self?.setMainEntry(entry)
-            }, edit: { [weak self] sourceView, gesture in
-                self?.editEntry(entry, sourceView: sourceView, gesture: gesture)
-            }) }), centralItemIndex: focusOnItem, synchronous: true)
+            self.galleryNode.pager.replaceItems(updatedEntries.map(self.galleryItem), centralItemIndex: focusOnItem, synchronous: true)
             self.entries = updatedEntries
         }
         if dismiss {

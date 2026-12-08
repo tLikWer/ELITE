@@ -20,6 +20,7 @@ enum ProfileMyProfileEditPage {
         guard let form = session.myProfile else {
             return ProfileMyProfileEditFacts()
         }
+        let data = data?.originalForEditing ?? data
         let privacy = data?.globalSettings?.privacySettings
         func audience(_ settings: SelectivePrivacySettings?) -> ProfilePrivacyAudience? {
             switch settings {

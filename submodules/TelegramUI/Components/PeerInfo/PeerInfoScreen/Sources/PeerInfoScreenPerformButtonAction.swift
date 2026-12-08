@@ -1281,7 +1281,7 @@ extension PeerInfoScreenNode {
                 }
                 
                 if !items.isEmpty { items.append(.separator) }
-                items.append(contentsOf: EliteProfileAppearanceMenu.items(context: strongSelf.context, peer: peer, cachedData: data.cachedData, gifts: data.profileGiftsContext, controller: controller))
+                items.append(contentsOf: EliteProfileAppearanceMenu.items(context: strongSelf.context, peer: peer, cachedData: data.cachedData, personalChannel: elitePersonalChannelForCopy(context: strongSelf.context, peer: peer, displayed: data.personalChannel), gifts: data.profileGiftsContext, controller: controller))
                 return .single(items)
             }
             

@@ -69,10 +69,10 @@ class PeerAvatarImageGalleryItem: GalleryItem {
     func node(synchronous: Bool) -> GalleryItemNode {
         let node = PeerAvatarImageGalleryItemNode(context: self.context, presentationData: self.presentationData, peer: self.peer, sourceCorners: self.sourceCorners)
         
+        node.edit = self.edit
         node.setEntry(self.entry, synchronous: synchronous)
         node.footerContentNode.delete = self.delete
         node.footerContentNode.setMain = self.setMain
-        node.edit = self.edit
         
         return node
     }
@@ -83,13 +83,13 @@ class PeerAvatarImageGalleryItem: GalleryItem {
             if synchronous {
                 node.imageNode.contentAnimations = []
             }
+            node.edit = self.edit
             node.setEntry(self.entry, synchronous: synchronous)
             if synchronous {
                  node.imageNode.contentAnimations = previousContentAnimations
             }
             node.footerContentNode.delete = self.delete
             node.footerContentNode.setMain = self.setMain
-            node.edit = self.edit
         }
     }
     
@@ -319,7 +319,7 @@ final class PeerAvatarImageGalleryItemNode: ZoomableContentGalleryItemNode {
             
             var barButtonItems: [UIBarButtonItem] = []
             let footerContent: AvatarGalleryItemFooterContent = .info
-            if self.peer.id == self.context.account.peerId {
+            if self.edit != nil, self.peer.id == self.context.account.peerId {
                 let editTitle = entry.videoRepresentations.isEmpty ? self.presentationData.strings.Settings_EditPhoto : self.presentationData.strings.Settings_EditVideo
                 let editButtonNode = AvatarGalleryEditButtonNode(title: editTitle)
                 editButtonNode.contextAction = { [weak self] sourceView, gesture in

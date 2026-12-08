@@ -116,7 +116,7 @@ private final class EliteHistoryController: ViewController {
             return
         }
         var actions: [(String, Bool, () -> Void)] = [
-            (self.l("Применить эту версию у меня", "Apply this version locally"), false, { [weak self] in
+            (self.presentationData.strings.TextProcessing_ActionApply, false, { [weak self] in
                 guard let self else { return }
                 self.applyRequest.set((self.context.engine.messages.eliteApplyLocalRevision(item) |> deliverOnMainQueue).start(next: { [weak self] applied in
                     guard let self else { return }

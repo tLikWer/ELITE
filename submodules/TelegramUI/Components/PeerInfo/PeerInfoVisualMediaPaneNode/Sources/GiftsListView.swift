@@ -134,14 +134,16 @@ final class GiftsListView: UIView {
     
     let maxPinnedCount: Int
     
+    private let isDisplayOnly: Bool
     var contextAction: ((ProfileGiftsContext.State.StarGift, UIView, ContextGesture) -> Void)?
     var addToCollection: (() -> Void)?
     
-    init(context: AccountContext, peerId: EnginePeer.Id, profileGifts: ProfileGiftsContext, giftsCollections: ProfileGiftsCollectionsContext?, canSelect: Bool, ignoreCollection: Int32? = nil, remainingSelectionCount: Int32 = 0) {
+    init(context: AccountContext, peerId: EnginePeer.Id, profileGifts: ProfileGiftsContext, giftsCollections: ProfileGiftsCollectionsContext?, canSelect: Bool, isDisplayOnly: Bool = false, ignoreCollection: Int32? = nil, remainingSelectionCount: Int32 = 0) {
         self.context = context
         self.peerId = peerId
         self.profileGifts = profileGifts
         self.giftsCollections = giftsCollections
+        self.isDisplayOnly = isDisplayOnly
         self.canSelect = canSelect
         self.ignoreCollection = ignoreCollection
         self.remainingSelectionCount = remainingSelectionCount
@@ -197,7 +199,7 @@ final class GiftsListView: UIView {
                 self.starsProducts = stateItems
                 self.pinnedReferences = Array(stateItems.filter { $0.pinnedToTop }.compactMap { $0.reference })
             } else {
-                self.starsProducts = state.filteredGifts
+                self.starsProducts = self.isDisplayOnly ? state.filteredGifts.filter(\.savedToProfile) : state.filteredGifts
                 self.pinnedReferences = Array(state.gifts.filter { $0.pinnedToTop }.compactMap { $0.reference })
             }
             
@@ -633,6 +635,17 @@ final class GiftsListView: UIView {
                             glassBackground: self.tintsColors,
                             action: { [weak self] in
                                 guard let self, !isAdded, let presentationData = self.currentParams?.presentationData else {
+                                    return
+                                }
+                                if self.isDisplayOnly {
+                                    let subject: GiftViewScreen.Subject
+                                    switch product.gift {
+                                    case let .unique(gift):
+                                        subject = .uniqueGift(gift, self.peerId)
+                                    case .generic:
+                                        subject = .profileGift(self.peerId, product)
+                                    }
+                                    self.parentController?.push(GiftViewScreen(context: self.context, subject: subject))
                                     return
                                 }
                                 if self.canSelect {

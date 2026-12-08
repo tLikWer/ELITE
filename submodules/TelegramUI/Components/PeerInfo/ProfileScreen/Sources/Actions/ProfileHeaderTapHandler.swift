@@ -65,7 +65,13 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
         guard let peer = environment.userPeer else {
             return
         }
-        let card = (environment.data?.cachedData as? CachedUserData)?.walletCard
+        let card = (environment.data?.profileContentCachedData as? CachedUserData)?.walletCard
+        if let data = environment.data, data.hasEliteProfileProjection {
+            guard let owner = data.profileContentPeer else { return }
+            let screen = PeerWalletScreen(context: context, updatedPresentationData: environment.updatedPresentationData, peer: owner, card: card, sourceView: sourceView)
+            environment.present(screen)
+            return
+        }
         let screen = PeerWalletScreen(context: context, updatedPresentationData: environment.updatedPresentationData, peer: peer, card: card, sourceView: sourceView, sendMoney: { [weak environment] peerWalletScreen in
             guard let environment, let walletContext = context.walletContext else {
                 return
@@ -86,7 +92,7 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
 
     private func openLevelInfo() {
         let environment = self.environment
-        guard let peer = environment.userPeer, let cachedUserData = environment.data?.cachedData as? CachedUserData, let starRating = cachedUserData.starRating else {
+        guard let peer = environment.data?.profileContentPeer, let cachedUserData = environment.data?.profileContentCachedData as? CachedUserData, let starRating = cachedUserData.starRating else {
             return
         }
         environment.push(ProfileLevelInfoScreen(context: environment.context, peer: peer, starRating: starRating, pendingStarRating: cachedUserData.pendingStarRating, customTheme: environment.presentationData.theme))
@@ -150,7 +156,7 @@ final class ProfileHeaderTapHandler: ProfileActionHandler {
         guard let peerId = environment.peerId(for: .user) else {
             return
         }
-        if let profileGifts = environment.data?.profileGiftsContext, let state = profileGifts.currentState {
+        if environment.data?.hasEliteProfileProjection != true, let profileGifts = environment.data?.profileGiftsContext, let state = profileGifts.currentState {
             for gift in state.gifts {
                 guard case let .unique(uniqueGift) = gift.gift, uniqueGift.slug == slug else {
                     continue

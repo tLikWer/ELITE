@@ -675,12 +675,17 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
     }
 
     private func subscribeToOrbitGiftsIfNeeded(data: PeerInfoScreenData) {
-        guard let giftsContext = data.profileGiftsContext, let peer = data.peer, giftsContext !== self.orbitGiftsContext, profileShowsGiftOrbits(kind: self.orbitGiftsKind(data: data)) else {
+        guard let giftsContext = data.profileGiftsContext, let peer = data.eliteProfileSource ?? data.peer, profileShowsGiftOrbits(kind: self.orbitGiftsKind(data: data)) else {
+            self.orbitGiftsDisposable?.dispose()
+            self.orbitGiftsContext = nil
+            if !self.orbitGifts.isEmpty { self.deliverOrbitGifts([]) }
             return
         }
+        guard giftsContext !== self.orbitGiftsContext else { return }
+        if !self.orbitGifts.isEmpty { self.deliverOrbitGifts([]) }
         self.orbitGiftsContext = giftsContext
         self.orbitGiftsDisposable?.dispose()
-        self.orbitGiftsDisposable = (profileOrbitGiftsSignal(context: self.context, giftsContext: giftsContext, peerId: peer.id)
+        self.orbitGiftsDisposable = (profileOrbitGiftsSignal(context: self.context, giftsContext: giftsContext, peerId: peer.id, onlyDisplayed: data.hasEliteProfileProjection)
         |> deliverOnMainQueue).startStrict(next: { [weak self] gifts in
             guard let self else {
                 return
@@ -1350,7 +1355,7 @@ public final class ProfileScreen: ViewControllerComponentContainer, PeerInfoScre
     /// hidden page's snapshot holds.
     func eliteProfileMenuItems() -> [ContextMenuItem] {
         guard let data = self.currentData, let peer = data.peer, data.threadData == nil else { return [] }
-        return EliteProfileAppearanceMenu.items(context: self.context, peer: peer, cachedData: data.cachedData, gifts: data.profileGiftsContext, controller: self)
+        return EliteProfileAppearanceMenu.items(context: self.context, peer: peer, cachedData: data.cachedData, personalChannel: elitePersonalChannelForCopy(context: self.context, peer: peer, displayed: data.personalChannel), gifts: data.profileGiftsContext, controller: self)
     }
 
     private func presentWidgetPageMenu(sourceView: UIView, gesture: ContextGesture?) {

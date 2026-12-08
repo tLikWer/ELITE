@@ -131,7 +131,22 @@ func testEliteLocalPresentation() {
         presentationExpect(photos.localPresentationPeerIds.isEmpty, "Removing the only custom photo also removes the list entry")
         presentationExpect(!FileManager.default.fileExists(atPath: photoURL.path), "Photo reset cleans up its durable asset")
         presentationExpect(otherPhotos.localPresentationOverride(peerId: 1)?.avatarImageId != nil, "Reset never touches another account's photo")
-        let snapshot = EliteProfileSnapshot(title: "Morning", about: "Visible bio", initials: "M", gifts: ["Rose"])
+        var snapshot = EliteProfileSnapshot(title: "Morning", about: "Visible bio", initials: "M", gifts: ["Rose"])
+        snapshot.personalChannel = .init(peerId: 456, title: "Morning news", username: "morning", subscribers: 42, postPreview: "Breakfast")
+        snapshot.personalChannel?.avatarThumbnail = png
+        snapshot.personalChannel?.avatarInitials = "MN"
+        snapshot.personalChannel?.postTimestamp = 1700000000
+        snapshot.birthday = .init(day: 29, month: 2, year: nil)
+        snapshot.businessAddress = "Tashkent"
+        snapshot.businessLatitude = 41.311
+        snapshot.businessLongitude = 69.279
+        snapshot.phone = "998900000000"
+        snapshot.businessHours = .init(timezone: "Asia/Tashkent", intervals: [480 ..< 1080, 1920 ..< 2520])
+        snapshot.additionalUsernames = ["another_name"]
+        snapshot.sourceTestingEnvironment = false
+        snapshot.headerAppearance = .init(profileColor: 7, backgroundEmojiId: 123, encodedStatus: nil)
+        let oldSnapshot = try JSONDecoder().decode(EliteProfileSnapshot.self, from: Data(#"{"title":"Old","username":"early","gifts":["Rose"]}"#.utf8))
+        presentationExpect(oldSnapshot.personalChannel == nil && oldSnapshot.birthday == nil && oldSnapshot.headerAppearance == nil && oldSnapshot.gifts == ["Rose"], "Older saved copies decode without new detail fields")
         let underlying = otherPhotos.localAvatarImageId(peerId: 1)
         try photos.copyProfile(snapshot, avatarData: png)
         try otherPhotos.pasteProfile(peerId: 1)
@@ -142,6 +157,11 @@ func testEliteLocalPresentation() {
         try photos.copyProfile(EliteProfileSnapshot(title: "Another profile"), avatarData: nil)
         let reopened = EliteReadReceiptSettings(accountId: 400, defaults: defaults, localAvatarDirectory: directory)
         presentationExpect(reopened.pastedProfile(peerId: 1)?.gifts == ["Rose"], "Copies survive relaunch and clipboard replacement")
+        let archived = reopened.pastedProfile(peerId: 1)
+        presentationExpect(archived?.personalChannel == snapshot.personalChannel && archived?.birthday == snapshot.birthday, "The pinned channel, its preview, and a yearless birthday survive an account switch and relaunch")
+        presentationExpect(archived?.businessAddress == snapshot.businessAddress && archived?.businessHours == snapshot.businessHours, "Business hours keep their timezone and weekly intervals")
+        presentationExpect(archived?.businessLatitude == snapshot.businessLatitude && archived?.businessLongitude == snapshot.businessLongitude && archived?.phone == snapshot.phone, "Map and contact information survive relaunch")
+        presentationExpect(archived?.additionalUsernames == snapshot.additionalUsernames && archived?.headerAppearance == snapshot.headerAppearance && archived?.sourceTestingEnvironment == false, "Additional handles, cover decoration, and environment survive clipboard replacement")
         presentationExpect(reopened.localDisplayTitle(peerId: 1, original: original) == "Morning", "Only the destination changes appearance")
         presentationExpect(photos.pastedProfile(peerId: 1) == nil, "Matching peer ids on other accounts are untouched")
         reopened.removePastedProfile(peerId: 1)

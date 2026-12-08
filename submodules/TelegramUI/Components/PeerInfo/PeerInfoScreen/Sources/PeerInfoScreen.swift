@@ -440,6 +440,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     var boostStatusDisposable: Disposable?
     
     var expiringStoryList: PeerExpiringStoryListContext?
+    private(set) var avatarStoryPeerId: EnginePeer.Id?
     var expiringStoryListState: PeerExpiringStoryListContext.State?
     var expiringStoryListDisposable: Disposable?
     var storyUploadProgressDisposable: Disposable?
@@ -1599,7 +1600,12 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         }
 
         self.headerNode.openWallet = { [weak self] in
-            guard let self, let controller = self.controller, let peer = self.data?.peer else { return }
+            guard let self, let controller = self.controller, let data = self.data, let peer = data.profileContentPeer else { return }
+            if data.hasEliteProfileProjection {
+                let screen = PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: (data.profileContentCachedData as? CachedUserData)?.walletCard, sourceView: self.headerNode.walletBalance?.view)
+                controller.present(screen, in: .window(.root))
+                return
+            }
             let screen = PeerWalletScreen(context: self.context, updatedPresentationData: controller.updatedPresentationData, peer: peer, card: (self.data?.cachedData as? CachedUserData)?.walletCard, sourceView: self.headerNode.walletBalance?.view, sendMoney: { [weak self] peerWalletScreen in
                 guard let self, let controller = self.controller else { return }
                 if peer.id == self.context.account.peerId {
@@ -1637,7 +1643,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
         }
         
         self.headerNode.requestAvatarExpansion = { [weak self] gallery, entries, centralEntry, _ in
-            guard let strongSelf = self, let peer = strongSelf.data?.peer else {
+            guard let strongSelf = self, let data = strongSelf.data, let peer = data.galleryPeer else {
                 return
             }
 
@@ -1656,10 +1662,9 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 return
             }
             
-            guard peer.smallProfileImage != nil else {
-                return
-            }
-            
+            let hasPhoto = data.usesStoredAvatarOnly ? strongSelf.context.account.network.eliteSettings.localAvatarImageId(peerId: peer.id.toInt64()) != nil : peer.smallProfileImage != nil
+            guard hasPhoto else { return }
+
             if !gallery {
                 // A portrait container too short for the expanded photo (the unfolded Duo's detail pane) would collapse
                 // it at once: the tap opens the photo instead. Landscape keeps what it did.
@@ -2429,7 +2434,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
             
             self.headerNode.displayAvatarContextMenu = { [weak self] node, gesture in
-                guard let strongSelf = self, let peer = strongSelf.data?.peer else {
+                guard let strongSelf = self, strongSelf.data?.hasEliteProfileProjection != true, let peer = strongSelf.data?.peer else {
                     return
                 }
                 
@@ -2521,7 +2526,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 return
             }
             var found = false
-            if let state = profileGifts.currentState {
+            if self.data?.hasEliteProfileProjection != true, let state = profileGifts.currentState {
                 for gift in state.gifts {
                     if case let .unique(uniqueGift) = gift.gift, uniqueGift.slug == slug {
                         found = true
@@ -2675,9 +2680,28 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             let _ = context.engine.peers.requestRecommendedBots(peerId: peerId, forceUpdate: true).startStandalone()
         }
         
-        if peerId.namespace == Namespaces.Peer.CloudChannel || peerId.namespace == Namespaces.Peer.CloudUser {
+    }
+
+    private func updateAvatarStories(data: PeerInfoScreenData) {
+        let context = self.context
+        let requestedPeerId = data.hasEliteProfileProjection ? data.eliteProfileSource?.id : self.peerId
+        let storyPeerId = requestedPeerId.flatMap { id in
+            [Namespaces.Peer.CloudChannel, Namespaces.Peer.CloudUser].contains(id.namespace) ? id : nil
+        }
+        if self.avatarStoryPeerId == storyPeerId, !data.hasEliteProfileProjection || self.expiringStoryList === data.eliteExpiringStories {
+            return
+        }
+        self.avatarStoryPeerId = storyPeerId
+        self.expiringStoryListDisposable?.dispose()
+        self.storyUploadProgressDisposable?.dispose()
+        self.expiringStoryList = nil
+        self.expiringStoryListState = nil
+        self.headerNode.avatarListNode.avatarContainerNode.storyData = nil
+        self.headerNode.avatarListNode.avatarContainerNode.storyProgress = nil
+        self.headerNode.avatarListNode.listContainerNode.storyParams = nil
+        if let peerId = storyPeerId {
             self.storiesReady.set(false)
-            let expiringStoryList = PeerExpiringStoryListContext(account: context.account, peerId: peerId)
+            let expiringStoryList = data.eliteExpiringStories ?? PeerExpiringStoryListContext(account: context.account, peerId: peerId)
             self.expiringStoryList = expiringStoryList
             self.storyUploadProgressDisposable = (
                 combineLatest(
@@ -2690,7 +2714,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     }
                     |> distinctUntilChanged
             )).startStrict(next: { [weak self] peer, value in
-                guard let self else {
+                guard let self, self.avatarStoryPeerId == peerId else {
                     return
                 }
                 var mappedValue = value
@@ -2708,7 +2732,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                 expiringStoryList.state
             )
             |> deliverOnMainQueue).startStrict(next: { [weak self] peer, state in
-                guard let self, let peer else {
+                guard let self, let peer, self.expiringStoryList === expiringStoryList else {
                     return
                 }
                 self.expiringStoryListState = state
@@ -2748,6 +2772,8 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
                     }
                 }
             })
+        } else {
+            self.storiesReady.set(true)
         }
     }
     
@@ -2889,6 +2915,7 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
             }
         }
         self.data = data
+        self.updateAvatarStories(data: data)
         if previousData?.members?.membersContext !== data.members?.membersContext {
             if let peer = data.peer, let _ = data.members {
                 self.groupMembersSearchContext = GroupMembersSearchContext(context: self.context, peerId: peer.id)
@@ -6583,8 +6610,11 @@ final class PeerInfoScreenNode: ViewControllerTracingNode, PeerInfoScreenNodePro
     }
     
     func openAvatarGallery(peer: EnginePeer, entries: [AvatarGalleryEntry], centralEntry: AvatarGalleryEntry?, animateTransition: Bool) {
+        let isDisplayOnly = self.data?.hasEliteProfileProjection == true
+        let owner = isDisplayOnly ? (self.data?.galleryPeer ?? peer) : peer
+        guard !isDisplayOnly || (!entries.isEmpty && entries.allSatisfy({ $0.peer?.id == owner.id })) else { return }
         let entriesPromise = Promise<[AvatarGalleryEntry]>(entries)
-        let galleryController = AvatarGalleryController(context: self.context, peer: peer, sourceCorners: .round, remoteEntries: entriesPromise, skipInitial: true, centralEntryIndex: centralEntry.flatMap { entries.firstIndex(of: $0) }, replaceRootController: { controller, ready in
+        let galleryController = AvatarGalleryController(context: self.context, peer: owner, isDisplayOnly: isDisplayOnly, sourceCorners: .round, remoteEntries: entriesPromise, skipInitial: true, centralEntryIndex: centralEntry.flatMap { entries.firstIndex(of: $0) }, replaceRootController: { controller, ready in
         })
         galleryController.openAvatarSetup = { [weak self] completion in
             self?.controller?.openAvatarForEditing(fromGallery: true, completion: { _ in

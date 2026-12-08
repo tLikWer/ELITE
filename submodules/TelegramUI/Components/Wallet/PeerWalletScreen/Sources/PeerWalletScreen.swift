@@ -35,9 +35,9 @@ private final class PeerWalletOverlayComponent: Component {
     let context: AccountContext
     let peer: EnginePeer
     let card: WalletCard?
-    let sendMoney: (PeerWalletScreen) -> Void
+    let sendMoney: ((PeerWalletScreen) -> Void)?
 
-    init(context: AccountContext, peer: EnginePeer, card: WalletCard?, sendMoney: @escaping (PeerWalletScreen) -> Void) {
+    init(context: AccountContext, peer: EnginePeer, card: WalletCard?, sendMoney: ((PeerWalletScreen) -> Void)?) {
         self.context = context
         self.peer = peer
         self.card = card
@@ -45,7 +45,7 @@ private final class PeerWalletOverlayComponent: Component {
     }
 
     static func ==(lhs: PeerWalletOverlayComponent, rhs: PeerWalletOverlayComponent) -> Bool {
-        return lhs.context === rhs.context && lhs.peer == rhs.peer && lhs.card == rhs.card
+        return lhs.context === rhs.context && lhs.peer == rhs.peer && lhs.card == rhs.card && (lhs.sendMoney == nil) == (rhs.sendMoney == nil)
     }
 
     final class State: ComponentState {
@@ -661,6 +661,11 @@ private final class PeerWalletOverlayComponent: Component {
 
             let isOwnWallet = component.peer.id == component.context.account.peerId
             let showsWalletInfo = !isOwnWallet && !state.hasOwnWallet
+            guard let sendMoney = component.sendMoney else {
+                self.sendButton.view?.removeFromSuperview()
+                self.beginPendingAnimation()
+                return availableSize
+            }
             let buttonSize = self.sendButton.update(
                 transition: transition,
                 component: AnyComponent(ButtonComponent(
@@ -682,7 +687,7 @@ private final class PeerWalletOverlayComponent: Component {
                         if showsWalletInfo {
                             controller.push(component.context.sharedContext.makeWalletInfoScreen(context: component.context, mode: .wallet, completion: nil))
                         } else {
-                            component.sendMoney(controller)
+                            sendMoney(controller)
                         }
                     }
                 )),
@@ -718,7 +723,7 @@ public final class PeerWalletScreen: ViewControllerComponentContainer {
     private var didAnimateIn = false
     private var transitionSource: PeerWalletTransitionSource?
 
-    public init(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, peer: EnginePeer, card: WalletCard?, sourceView: UIView? = nil, sendMoney: @escaping (PeerWalletScreen) -> Void) {
+    public init(context: AccountContext, updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)? = nil, peer: EnginePeer, card: WalletCard?, sourceView: UIView? = nil, sendMoney: ((PeerWalletScreen) -> Void)? = nil) {
         self.transitionSource = PeerWalletTransitionSource(view: sourceView)
         super.init(
             context: context,

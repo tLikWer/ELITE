@@ -36,15 +36,16 @@ final class ProfileAvatarActions {
     /// it opens on the shown page and closes onto it while the photo still shows that entry, else it fades; from the
     /// round avatar (where the photo does not fit) it fades. The photo stays as it is under it.
     /// `allPhotosRemoved`: the gallery's Delete removed the last photo (the list is empty), so the page closes the photo.
-    func openGallery(peer: EnginePeer, list: PeerInfoAvatarListContainerNode?, fromExpandedPhoto: Bool, isPhotoExpanded: @escaping () -> Bool, allPhotosRemoved: @escaping () -> Void) {
+    func openGallery(peer: EnginePeer, isDisplayOnly: Bool = false, list: PeerInfoAvatarListContainerNode?, fromExpandedPhoto: Bool, isPhotoExpanded: @escaping () -> Bool, allPhotosRemoved: @escaping () -> Void) {
         guard let controller = self.controller, let list, !list.galleryEntries.isEmpty else {
             return
         }
         let entries = list.galleryEntries
+        guard !isDisplayOnly || entries.allSatisfy({ $0.peer?.id == peer.id }) else { return }
         let centralEntry = fromExpandedPhoto ? list.currentEntry : entries.first
-        let gallery = AvatarGalleryController(context: self.context, peer: peer, sourceCorners: fromExpandedPhoto ? .none : .round, remoteEntries: Promise<[AvatarGalleryEntry]>(entries), skipInitial: true, centralEntryIndex: centralEntry.flatMap { entries.firstIndex(of: $0) }, replaceRootController: { _, _ in
+        let gallery = AvatarGalleryController(context: self.context, peer: peer, isDisplayOnly: isDisplayOnly, sourceCorners: fromExpandedPhoto ? .none : .round, remoteEntries: Promise<[AvatarGalleryEntry]>(entries), skipInitial: true, centralEntryIndex: centralEntry.flatMap { entries.firstIndex(of: $0) }, replaceRootController: { _, _ in
         })
-        if peer.id == self.context.account.peerId {
+        if !isDisplayOnly, peer.id == self.context.account.peerId {
             // My Profile's gallery (slice 7b): a photo added from it, a removed one leaves the list.
             gallery.openAvatarSetup = { [weak controller] completion in
                 if let profile = controller as? ProfileScreen {

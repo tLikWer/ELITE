@@ -117,7 +117,7 @@ final class ProfilePhotoView: UIView {
     /// Lays the list out at `width` × `width` (the band's square). `isExpanded`: today's flag, which starts its video
     /// avatar and its strips.
     /// `cutoutBottom`: the screen cutout's bottom, kept clear by the page strip (`profilePhotoStripY`).
-    func update(context: AccountContext, peer: EnginePeer?, width: CGFloat, statusBarHeight: CGFloat, cutoutBottom: CGFloat?, isExpanded: Bool) {
+    func update(context: AccountContext, peer: EnginePeer?, usesStoredAvatarOnly: Bool = false, width: CGFloat, statusBarHeight: CGFloat, cutoutBottom: CGFloat?, isExpanded: Bool) {
         let listContainer: PeerInfoAvatarListContainerNode
         if let current = self.listContainer {
             listContainer = current
@@ -163,8 +163,14 @@ final class ProfilePhotoView: UIView {
         }
         self.width = width
 
-        if let peer {
+        if let peer, !usesStoredAvatarOnly || context.account.network.eliteSettings.localAvatarImageId(peerId: peer.id.toInt64()) != nil {
             self.updateUnderlay(context: context, peer: peer)
+        } else if self.underlayPeerId != nil {
+            self.underlayDisposable?.dispose()
+            self.underlayDisposable = nil
+            self.underlayPeerId = nil
+            self.underlayView.image = nil
+            self.collapseOverlayView.image = nil
         }
 
         let size = CGSize(width: width, height: width)
@@ -198,7 +204,7 @@ final class ProfilePhotoView: UIView {
         listContainer.stripSideInsets = UIEdgeInsets(top: 0.0, left: 8.0, bottom: 0.0, right: 8.0)
         // The container builds its pages for `peer`, which its host sets (today's header does, `PeerInfoHeaderNode`).
         listContainer.peer = peer
-        listContainer.update(size: size, peer: peer, isExpanded: isExpanded, transition: .immediate)
+        listContainer.update(size: size, peer: peer, usesStoredAvatarOnly: usesStoredAvatarOnly, isExpanded: isExpanded, transition: .immediate)
         // The update lays out the list's pages, making the first one once its photos are known.
         self.updateStandIn()
     }
@@ -249,6 +255,10 @@ final class ProfilePhotoView: UIView {
         let localPhotoId = context.account.network.eliteSettings.localAvatarImageId(peerId: peer.id.toInt64())
         if self.underlayPeerId == peer.id && self.underlayRepresentation == representation && self.underlayLocalPhotoId == localPhotoId {
             return
+        }
+        if self.underlayPeerId != peer.id || self.underlayLocalPhotoId != localPhotoId {
+            self.underlayView.image = nil
+            self.collapseOverlayView.image = nil
         }
         self.underlayLocalPhotoId = localPhotoId
         self.underlayPeerId = peer.id

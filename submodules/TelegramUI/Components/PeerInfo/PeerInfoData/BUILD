@@ -13,6 +13,7 @@ swift_library(
         "//submodules/SSignalKit/SwiftSignalKit",
         "//submodules/TelegramCore",
         "//submodules/AccountContext",
+        "//submodules/AvatarNode",
         "//submodules/PeerPresenceStatusManager",
         "//submodules/TelegramStringFormatting",
         "//submodules/TelegramPresentationData",

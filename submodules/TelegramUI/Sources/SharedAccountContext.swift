@@ -2136,14 +2136,6 @@ public final class SharedAccountContextImpl: SharedAccountContext {
         }
     }
     
-    public func openProfileFromSnapshot(accountRecordId: Int64, accountPeerId: Int64, peerId: EnginePeer.Id, unavailable: @escaping () -> Void) {
-        guard let (_, source, _) = self.activeAccountsValue?.accounts.first(where: { $0.0.int64 == accountRecordId && $0.1.account.peerId.toInt64() == accountPeerId }), let appDelegate = self.appDelegate else {
-            unavailable()
-            return
-        }
-        appDelegate.openProfileFromSnapshot(source: source, peerId: peerId, unavailable: unavailable)
-    }
-
     public func navigateToChat(accountId: AccountRecordId, peerId: EnginePeer.Id, messageId: EngineMessage.Id?) {
         self.navigateToChatImpl(accountId, peerId, messageId, true)
     }

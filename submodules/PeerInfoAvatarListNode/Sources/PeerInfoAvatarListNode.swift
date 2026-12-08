@@ -908,6 +908,10 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
     private let disposable = MetaDisposable()
     private let positionDisposable = MetaDisposable()
     private var initializedList = false
+    private var albumPeerId: EnginePeer.Id?
+    private var usesStoredAvatarOnly = false
+    private var albumImageId: String?
+
     private var ignoreNextProfilePhotoUpdate = false
     public var itemsUpdated: (([PeerInfoAvatarListItem]) -> Void)?
     public var currentIndexUpdated: (() -> Void)?
@@ -1496,8 +1500,28 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
         photo.updateSize(size: size)
     }
 
+    private func storedAvatarEntries(peer: EnginePeer, imageId: String?) -> Signal<(Bool, [AvatarGalleryEntry]), NoError> {
+        guard let imageId, let url = self.context.account.network.eliteSettings.localAvatarURL(imageId: imageId),
+              let resourceId = UInt64(imageId.replacingOccurrences(of: "-", with: "").prefix(16), radix: 16) else {
+            return .single((true, []))
+        }
+        return Signal { subscriber in
+            var entries: [AvatarGalleryEntry] = []
+            if let image = UIImage(contentsOfFile: url.path)?.cgImage {
+                let resource = LocalFileReferenceMediaResource(localFilePath: url.path, randomId: Int64(bitPattern: resourceId))
+                let dimensions = PixelDimensions(width: Int32(clamping: image.width), height: Int32(clamping: image.height))
+                let representation = TelegramMediaImageRepresentation(dimensions: dimensions, resource: resource, progressiveSizes: [], immediateThumbnailData: nil)
+                entries.append(AvatarGalleryEntry(representation: representation, peer: peer))
+            }
+            subscriber.putNext((true, entries))
+            subscriber.putCompletion()
+            return EmptyDisposable
+        }
+        |> runOn(Queue.concurrentDefaultQueue())
+    }
+
     private var additionalEntryProgress: Signal<Float?, NoError>? = nil
-    public func update(size: CGSize, peer: EnginePeer?, customNode: ASDisplayNode? = nil, additionalEntry: Signal<(TelegramMediaImageRepresentation, Float)?, NoError> = .single(nil), isExpanded: Bool, transition: ContainedViewLayoutTransition) {
+    public func update(size: CGSize, peer: EnginePeer?, usesStoredAvatarOnly: Bool = false, customNode: ASDisplayNode? = nil, additionalEntry: Signal<(TelegramMediaImageRepresentation, Float)?, NoError> = .single(nil), isExpanded: Bool, transition: ContainedViewLayoutTransition) {
         self.updateLocalPhoto(peer: peer, size: size)
         self.validLayout = size
         let previousExpanded = self.isExpanded
@@ -1508,6 +1532,21 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
         self.leftHighlightNode.frame = CGRect(origin: CGPoint(), size: CGSize(width: fadeWidth, height: size.height))
         self.rightHighlightNode.frame = CGRect(origin: CGPoint(x: size.width - fadeWidth, y: 0.0), size: CGSize(width: fadeWidth, height: size.height))
         
+        let storedId = usesStoredAvatarOnly ? peer.flatMap { self.context.account.network.eliteSettings.localAvatarImageId(peerId: $0.id.toInt64()) } : nil
+        if self.albumPeerId != peer?.id || self.usesStoredAvatarOnly != usesStoredAvatarOnly || self.albumImageId != storedId {
+            self.albumPeerId = peer?.id
+            self.usesStoredAvatarOnly = usesStoredAvatarOnly
+            self.albumImageId = storedId
+            self.disposable.set(nil)
+            self.initializedList = false
+            self.ignoreNextProfilePhotoUpdate = false
+            self.additionalEntryProgress = nil
+            self.galleryEntries = []
+            self.items = []
+            self.currentIndex = 0
+            self.transitionFraction = 0.0
+            self.updateItems(size: size, update: true, transition: .immediate, stripTransition: .immediate, synchronous: true)
+        }
         if let peer = peer, !self.initializedList {
             self.initializedList = true
                     
@@ -1516,7 +1555,8 @@ public final class PeerInfoAvatarListContainerNode: ASDisplayNode {
                 return representation.flatMap { AvatarGalleryEntry(representation: $0.0, peer: peer) }
             }
             
-            self.disposable.set(combineLatest(queue: Queue.mainQueue(), peerInfoProfilePhotosWithCache(context: self.context, peerId: peer.id), entry).startStrict(next: { [weak self] completeAndEntries, entry in
+            let photos = usesStoredAvatarOnly ? self.storedAvatarEntries(peer: peer, imageId: storedId) : peerInfoProfilePhotosWithCache(context: self.context, peerId: peer.id)
+            self.disposable.set(combineLatest(queue: Queue.mainQueue(), photos, entry).startStrict(next: { [weak self] completeAndEntries, entry in
                 guard let strongSelf = self else {
                     return
                 }

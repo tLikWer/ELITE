@@ -113,9 +113,10 @@ extension ProfileSnapshot {
         }
 
         // The colour and the collectible look, as a user's (a legacy group has neither).
+        let decorationPeer = data.eliteHeaderPeer ?? peer
         var emojiStatusFileId: Int64?
         var look: ProfileLook = .standard
-        if let emojiStatus = peer.emojiStatus {
+        if let emojiStatus = decorationPeer.emojiStatus {
             switch emojiStatus.content {
             case let .emoji(fileId):
                 emojiStatusFileId = fileId
@@ -124,7 +125,7 @@ extension ProfileSnapshot {
                 look = .colorful(ProfileBackdropColors(center: ProfileRGB(rgb24: innerColor), edge: ProfileRGB(rgb24: outerColor), text: ProfileRGB(rgb24: textColor)))
             }
         }
-        if case .standard = look, let profileColor = peer.profileColor {
+        if case .standard = look, let profileColor = decorationPeer.profileColor {
             let colors = context.peerNameColors.getProfile(profileColor, dark: presentationData.theme.overallDarkAppearance)
             look = profileColorLook(main: ProfileRGB(colors.main), secondary: colors.secondary.flatMap { ProfileRGB($0) })
         }

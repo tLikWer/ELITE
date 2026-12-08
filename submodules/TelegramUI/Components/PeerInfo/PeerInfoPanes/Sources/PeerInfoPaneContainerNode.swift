@@ -451,8 +451,8 @@ private final class PeerInfoPendingPane {
         switch key {
         case .gifts:
             var canManage = false
-            var canGift = true
-            if let peer = data.peer {
+            var canGift = !data.hasEliteProfileProjection
+            if let peer = data.peer, !data.hasEliteProfileProjection {
                 if let cachedUserData = data.cachedData as? CachedUserData, cachedUserData.disallowedGifts == .All {
                     canGift = false
                 }
@@ -464,12 +464,12 @@ private final class PeerInfoPendingPane {
             }
             // The gifts' owner, the peer `profileGiftsContext` is keyed by: on a secret chat's
             // profile that is the user, not the secret chat `peerId` names.
-            let giftPaneNode = PeerInfoGiftsPaneNode(context: context, peerId: data.peer?.id ?? peerId, chatControllerInteraction: chatControllerInteraction, profileGiftsCollections: data.profileGiftsCollectionsContext!, profileGifts: data.profileGiftsContext!, canManage: canManage, canGift: canGift, initialGiftCollectionId: initialGiftCollectionId)
+            let giftPaneNode = PeerInfoGiftsPaneNode(context: context, peerId: data.eliteProfileSource?.id ?? data.peer?.id ?? peerId, chatControllerInteraction: chatControllerInteraction, profileGiftsCollections: data.profileGiftsCollectionsContext!, profileGifts: data.profileGiftsContext!, canManage: canManage, canGift: canGift, initialGiftCollectionId: initialGiftCollectionId, isDisplayOnly: data.hasEliteProfileProjection)
             giftPaneNode.openShareLink = openShareLink
             paneNode = giftPaneNode
         case .stories, .storyArchive, .botPreview:
             var canManage = false
-            if let peer = data.peer {
+            if let peer = data.peer, !data.hasEliteProfileProjection {
                 if peer.id == context.account.peerId {
                     canManage = true
                 } else if case let .channel(channel) = peer {
@@ -480,7 +480,7 @@ private final class PeerInfoPendingPane {
             }
             
             var listContext: StoryListContext?
-            var scope: PeerInfoStoryPaneNode.Scope = .peer(id: peerId, isSaved: false, isArchived: key == .storyArchive)
+            var scope: PeerInfoStoryPaneNode.Scope = .peer(id: data.eliteProfileSource?.id ?? peerId, isSaved: false, isArchived: key == .storyArchive)
             switch key {
             case .storyArchive:
                 listContext = data.storyArchiveListContext
@@ -1051,6 +1051,19 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
     }
 
     public func update(size: CGSize, sideInset: CGFloat, topInset: CGFloat, bottomInset: CGFloat, deviceMetrics: DeviceMetrics, visibleHeight: CGFloat, expansionFraction: CGFloat, presentationData: PresentationData, data: PeerInfoScreenData?, areTabsHidden: Bool, disableTabSwitching: Bool, navigationHeight: CGFloat, transition: ContainedViewLayoutTransition) {
+        let previousData = self.currentParams?.data
+        let changedContentOwner = previousData?.eliteProfileSource?.id != data?.eliteProfileSource?.id
+            || (previousData?.hasEliteProfileProjection ?? false) != (data?.hasEliteProfileProjection ?? false)
+        if changedContentOwner {
+            for key in [PeerInfoPaneKey.stories, .storyArchive, .botPreview, .gifts] {
+                if self.currentPaneKey == key {
+                    self.pendingSwitchToPaneKey = key
+                    self.currentPaneStatusPromise.set(.single(nil))
+                }
+                self.pendingPanes.removeValue(forKey: key)?.pane.removeFromContainer()
+                self.currentPanes.removeValue(forKey: key)?.removeFromContainer()
+            }
+        }
         let previousAvailablePanes = self.currentAvailablePanes
         let availablePanes = data?.availablePanes ?? []
         self.currentAvailablePanes = data?.availablePanes
@@ -1084,7 +1097,11 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                 self.pendingSwitchToPaneKey = nil
             }
         } else if self.currentPaneKey == nil {
-            self.pendingSwitchToPaneKey = self.initialPaneKey ?? availablePanes.first
+            if data?.hasEliteProfileProjection == true, let requested = self.initialPaneKey, !availablePanes.contains(requested) {
+                self.pendingSwitchToPaneKey = availablePanes.first
+            } else {
+                self.pendingSwitchToPaneKey = self.initialPaneKey ?? availablePanes.first
+            }
         }
         
         let currentIndex: Int?
@@ -1477,7 +1494,7 @@ public final class PeerInfoPaneContainerNode: ASDisplayNode, ASGestureRecognizer
                         content = .title(HorizontalTabsComponent.Tab.Title(text: presentationData.strings.PeerInfo_SavedMessagesTabTitle, entities: [], enableAnimations: false))
                     case .gifts:
                         var icons: [ProfileGiftsContext.State.StarGift] = []
-                        if let gifts = data?.profileGiftsContext?.currentState?.gifts.prefix(3) {
+                        if let gifts = data?.profileGiftsContext?.currentState?.gifts.filter({ data?.hasEliteProfileProjection != true || $0.savedToProfile }).prefix(3) {
                             icons = Array(gifts)
                         }
                         content = .custom(AnyComponent(

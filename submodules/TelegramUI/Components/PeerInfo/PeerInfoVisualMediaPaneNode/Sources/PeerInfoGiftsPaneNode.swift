@@ -72,6 +72,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     private let profileGiftsCollections: ProfileGiftsCollectionsContext
     private let profileGifts: ProfileGiftsContext
     private let canManage: Bool
+    public let isDisplayOnly: Bool
     private let canGift: Bool
     private var peer: EnginePeer?
     private let initialGiftCollectionId: Int64?
@@ -141,13 +142,14 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     
     private let collectionsMaxCount: Int
     
-    public init(context: AccountContext, peerId: EnginePeer.Id, chatControllerInteraction: ChatControllerInteraction, profileGiftsCollections: ProfileGiftsCollectionsContext, profileGifts: ProfileGiftsContext, canManage: Bool, canGift: Bool, initialGiftCollectionId: Int64?) {
+    public init(context: AccountContext, peerId: EnginePeer.Id, chatControllerInteraction: ChatControllerInteraction, profileGiftsCollections: ProfileGiftsCollectionsContext, profileGifts: ProfileGiftsContext, canManage: Bool, canGift: Bool, initialGiftCollectionId: Int64?, isDisplayOnly: Bool = false) {
         self.context = context
         self.peerId = peerId
         self.chatControllerInteraction = chatControllerInteraction
         self.profileGiftsCollections = profileGiftsCollections
         self.profileGifts = profileGifts
         self.canManage = canManage
+        self.isDisplayOnly = isDisplayOnly
         self.canGift = canGift
         self.initialGiftCollectionId = initialGiftCollectionId
         
@@ -159,7 +161,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         
         self.backgroundNode = ASDisplayNode()
         self.scrollNode = ASScrollNode()
-        self.giftsListView = GiftsListView(context: context, peerId: peerId, profileGifts: profileGifts, giftsCollections: profileGiftsCollections, canSelect: false)
+        self.giftsListView = GiftsListView(context: context, peerId: peerId, profileGifts: profileGifts, giftsCollections: profileGiftsCollections, canSelect: false, isDisplayOnly: isDisplayOnly)
                 
         super.init()
                 
@@ -252,6 +254,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     }
     
     public func createCollection(gifts: [ProfileGiftsContext.State.StarGift] = []) {
+        guard !self.isDisplayOnly else { return }
         guard let params = self.currentParams else {
             return
         }
@@ -282,6 +285,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     }
     
     public func deleteCollection(id: Int32) {
+        guard !self.isDisplayOnly else { return }
         guard let params = self.currentParams else {
             return
         }
@@ -305,6 +309,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     }
     
     public func addGiftsToCollection(id: Int32) {
+        guard !self.isDisplayOnly else { return }
         var collectionGiftsMaxCount: Int32 = 1000
         if let value = self.context.currentAppConfiguration.with({ $0 }).data?["stargifts_collection_gifts_limit"] as? Double {
             collectionGiftsMaxCount = Int32(value)
@@ -323,6 +328,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     }
     
     public func renameCollection(id: Int32) {
+        guard !self.isDisplayOnly else { return }
         guard let params = self.currentParams, let collection = self.collections?.first(where: { $0.id == id }) else {
             return
         }
@@ -337,6 +343,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     }
     
     public func beginReordering() {
+        guard !self.isDisplayOnly else { return }
         self.giftsListView.beginReordering()
     }
     
@@ -345,6 +352,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     }
     
     public func updateIsReordering(isReordering: Bool, animated: Bool) {
+        guard !self.isDisplayOnly else { return }
         if self.isReordering != isReordering {
             self.isReordering = isReordering
             
@@ -455,7 +463,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             profileGifts.reload()
         }
 
-        self.giftsListView = GiftsListView(context: self.context, peerId: self.peerId, profileGifts: profileGifts, giftsCollections: self.profileGiftsCollections, canSelect: false)
+        self.giftsListView = GiftsListView(context: self.context, peerId: self.peerId, profileGifts: profileGifts, giftsCollections: self.profileGiftsCollections, canSelect: false, isDisplayOnly: self.isDisplayOnly)
         self.giftsListView.pageColor = self.pageColor
         self.giftsListView.tintsColors = self.followsLookSwitch
         self.giftsListView.baseTheme = self.baseTheme
@@ -519,7 +527,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
         }
         
         var canEditCollections = false
-        if self.peerId == self.context.account.peerId || self.canManage {
+        if !self.isDisplayOnly && (self.peerId == self.context.account.peerId || self.canManage) {
             canEditCollections = true
         }
         
@@ -608,7 +616,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
             var topInset: CGFloat = params.topInset
             
             var canEditCollections = false
-            if self.peerId == self.context.account.peerId || self.canManage {
+            if !self.isDisplayOnly && (self.peerId == self.context.account.peerId || self.canManage) {
                 canEditCollections = true
             }
             var canShare = false
@@ -968,7 +976,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     }
         
     @objc private func buttonPressed() {
-        if self.peerId == self.context.account.peerId || self.canManage {
+        if !self.isDisplayOnly && (self.peerId == self.context.account.peerId || self.canManage) {
             if case let .collection(id) = self.currentCollection {
                 self.addGiftsToCollection(id: id)
             } else {
@@ -989,6 +997,7 @@ public final class PeerInfoGiftsPaneNode: ASDisplayNode, PeerInfoPaneNode, PeerI
     }
     
     private func contextAction(gift: ProfileGiftsContext.State.StarGift, view: UIView, gesture: ContextGesture) {
+        guard !self.isDisplayOnly else { return }
         guard let currentParams = self.currentParams else {
             return
         }

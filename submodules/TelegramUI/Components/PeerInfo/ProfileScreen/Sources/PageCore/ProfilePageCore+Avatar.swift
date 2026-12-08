@@ -41,11 +41,12 @@ extension ProfilePageCore {
     }
 
     func avatarTapped() {
-        guard let peerId = self.peerId else {
+        guard self.peerId != nil else {
             return
         }
         switch self.avatarTap(scroll: self.pageScroller.offset) {
         case .openStories:
+            guard let peerId = self.storyPeerId else { return }
             self.avatarActions?.openStories(peerId: peerId, avatarView: self.headerView.avatarContainer, setAvatarHidden: { [weak self] hidden in
                 guard let self else {
                     return
@@ -87,7 +88,7 @@ extension ProfilePageCore {
     /// profile photo or video, from the list's current item; none for a personal photo.
     func avatarMenuEntries() -> [ProfileMenuEntry] {
         // A topic's icon has no photo menu (slice 5d review I1).
-        if self.snapshot?.group?.topic != nil {
+        if self.hasPastedProfile || self.snapshot?.group?.topic != nil {
             return []
         }
         var isPersonal = false
@@ -169,10 +170,10 @@ extension ProfilePageCore {
     }
 
     func openGallery(fromExpandedPhoto: Bool) {
-        guard let peer = self.peer else {
+        guard let peer = self.galleryPeer else {
             return
         }
-        self.avatarActions?.openGallery(peer: peer, list: self.photoView.listContainer, fromExpandedPhoto: fromExpandedPhoto, isPhotoExpanded: { [weak self] in
+        self.avatarActions?.openGallery(peer: peer, isDisplayOnly: self.hasPastedProfile, list: self.photoView.listContainer, fromExpandedPhoto: fromExpandedPhoto, isPhotoExpanded: { [weak self] in
             return self?.isPhotoExpanded ?? false
         }, allPhotosRemoved: { [weak self] in
             self?.allPhotosRemoved()
@@ -209,16 +210,21 @@ extension ProfilePageCore {
     /// subscribes for): its first state sets the ring for the first layout, and each later state sets the ring and
     /// relays out the page.
     func subscribeToStoriesIfNeeded(storyListContext listContext: PeerExpiringStoryListContext?, storyState: PeerExpiringStoryListContext.State?, isSelf: Bool) {
-        guard self.storyListContext == nil, let storyListContext = listContext else {
+        guard self.storyListContext !== listContext else {
             return
         }
-        self.storyListContext = storyListContext
+        self.storyListDisposable?.dispose()
+        self.storyListDisposable = nil
+        self.storyListState = nil
+        self.storyRing = nil
+        self.storyListContext = listContext
+        guard let storyListContext = listContext else { return }
         if let storyState = storyState {
             self.applyStoryState(storyState, isSelf: isSelf)
         }
         self.storyListDisposable = (storyListContext.state
         |> deliverOnMainQueue).startStrict(next: { [weak self] state in
-            guard let self, state !== self.storyListState else {
+            guard let self, self.storyListContext === storyListContext, state !== self.storyListState else {
                 return
             }
             self.applyStoryState(state, isSelf: isSelf)

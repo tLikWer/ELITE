@@ -8,7 +8,7 @@ import ProfileModel
 /// The gifts on orbits around a peer's avatar (slice 8a, P §0, §1.1): its pinned collectibles, without the one it wears
 /// as its emoji status, up to `stargifts_pinned_to_top_limit` (6), as its gifts context and its status change. Shared by
 /// the profile (`ProfileScreen`) and Settings v2 (`SettingsScreen`); a move out of the profile's subscription.
-func profileOrbitGiftsSignal(context: AccountContext, giftsContext: ProfileGiftsContext, peerId: EnginePeer.Id) -> Signal<[ProfileGiftOrbitsView.Gift], NoError> {
+func profileOrbitGiftsSignal(context: AccountContext, giftsContext: ProfileGiftsContext, peerId: EnginePeer.Id, onlyDisplayed: Bool = false) -> Signal<[ProfileGiftOrbitsView.Gift], NoError> {
     let limit = (context.currentAppConfiguration.with({ $0 }).data?["stargifts_pinned_to_top_limit"] as? Double).map { Int($0) } ?? 6
     // The gift the peer wears as its emoji status leaves the orbits (a user's or a channel's, P §5 #6).
     let worn = context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId))
@@ -23,7 +23,7 @@ func profileOrbitGiftsSignal(context: AccountContext, giftsContext: ProfileGifts
     |> map { state, wornId -> [ProfileGiftOrbitsView.Gift] in
         var details: [String: ProfileGiftOrbitsView.Gift] = [:]
         var candidates: [ProfileOrbitGiftCandidate] = []
-        for item in state.gifts {
+        for item in state.gifts where !onlyDisplayed || item.savedToProfile {
             guard case let .unique(gift) = item.gift else {
                 candidates.append(ProfileOrbitGiftCandidate(id: "", isPinned: item.pinnedToTop, uniqueId: nil))
                 continue

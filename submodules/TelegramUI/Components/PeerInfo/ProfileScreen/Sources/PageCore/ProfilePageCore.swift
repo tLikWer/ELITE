@@ -102,6 +102,13 @@ final class ProfilePageCore {
     /// The peer's active stories (slice 2c, today's `PeerInfoScreen.swift:2657-2730`): the ring, the avatar's tap and
     /// the expanded photo's story-set indicator read them.
     var storyListContext: PeerExpiringStoryListContext?
+    var hasPastedProfile = false
+    var galleryPeer: EnginePeer? { return self.projectedStoryPeer ?? self.peer }
+    var usesStoredAvatarOnly: Bool { return self.hasPastedProfile && self.projectedStoryPeer == nil }
+    var projectedStoryPeer: EnginePeer?
+    var storyPeerId: EnginePeer.Id? {
+        return self.projectedStoryPeer?.id ?? self.peerId
+    }
     var storyListDisposable: Disposable?
     var storyListState: PeerExpiringStoryListContext.State?
     var storyRing: ProfileStoryRing?
@@ -271,7 +278,7 @@ final class ProfilePageCore {
             self.openAvatarMenu(sourceView: sourceView, gesture: gesture)
         }
         self.photoView.onOpenStories = { [weak self] in
-            guard let self, let peerId = self.peerId, let list = self.photoView.listContainer else {
+            guard let self, let peerId = self.storyPeerId, self.storyRing != nil, let list = self.photoView.listContainer else {
                 return
             }
             self.avatarActions?.openStories(peerId: peerId, fromIndicatorOf: list)

@@ -146,6 +146,7 @@ final class ProfilePaneMenus: ProfileActionHandler {
         // The account's own stories (today's PMG:136-210, 7b review I3): Add Stories, an album's Share and Delete Album,
         // Reorder.
         if let pane = self.currentPaneNode as? PeerInfoStoryPaneNode, case .peer = pane.scope {
+            guard self.environment.data?.hasEliteProfileProjection != true else { return }
             guard let controller = self.environment.controller, case let .user(user) = self.environment.data?.peer, user.id == self.context.account.peerId else {
                 return
             }
@@ -327,7 +328,7 @@ final class ProfilePaneMenus: ProfileActionHandler {
     // MARK: - Gifts Sort (K §3.3)
 
     private func openGiftsSortMenu(sourceView: UIView, gesture: ContextGesture?) {
-        guard let pane = self.currentPaneNode as? PeerInfoGiftsPaneNode, let data = self.environment.data else {
+        guard let pane = self.currentPaneNode as? PeerInfoGiftsPaneNode, !pane.isDisplayOnly, let data = self.environment.data else {
             return
         }
         let giftsContext = pane.giftsContext

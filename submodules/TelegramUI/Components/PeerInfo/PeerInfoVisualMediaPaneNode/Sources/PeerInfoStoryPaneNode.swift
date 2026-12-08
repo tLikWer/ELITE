@@ -5176,6 +5176,7 @@ public final class PeerInfoStoryPaneNode: ASDisplayNode, PeerInfoPaneNode, ASScr
     }
     
     public func presentDeleteCurrentStoryFolder() {
+        guard self.canManageStories else { return }
         if let folder = self.currentStoryFolder {
             self.presentDeleteStoryFolder(id: folder.id)
         }

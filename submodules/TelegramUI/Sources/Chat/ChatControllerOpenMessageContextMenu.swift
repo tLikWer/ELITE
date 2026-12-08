@@ -87,10 +87,16 @@ extension ChatControllerImpl {
         self.push(editor)
     }
 
-    private func eliteMessageMetadataMenuItems(message: EngineMessage) -> [ContextMenuItem] {
+    private func eliteMessageMetadataMenuItems(message: EngineMessage, existingItems: [ContextMenuItem]) -> [ContextMenuItem] {
         var items: [ContextMenuItem] = []
         if message.flags.contains(.Incoming), message.eliteCanEditLocally, !self.presentationInterfaceState.copyProtectionEnabled, !self.presentationInterfaceState.myCopyProtectionEnabled {
-            items.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Изменить на устройстве", "Edit on This Device"), icon: { theme in
+            let title = self.presentationData.strings.Conversation_MessageDialogEdit
+            let alsoHasServerEdit = existingItems.contains { item in
+                guard case let .action(action) = item else { return false }
+                return action.text == title
+            }
+            let layout: ContextMenuActionItemTextLayout = alsoHasServerEdit ? .secondLineWithValue(self.presentationData.strings.Story_ContextPrivacy_LabelOnlyMe) : .singleLine
+            items.append(.action(ContextMenuActionItem(text: title, textLayout: layout, icon: { theme in
                 generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.contextMenu.primaryColor)
             }, action: { [weak self] menu, finish in
                 let open = { [weak self] in
@@ -100,7 +106,7 @@ extension ChatControllerImpl {
                 if let menu { menu.dismiss(completion: open) } else { finish(.default); open() }
             })))
             if message.media.count == 1, message.media[0] is TelegramMediaFile || message.media[0] is TelegramMediaImage {
-                items.append(.action(ContextMenuActionItem(text: eliteText(self.context, "Заменить вложение на устройстве", "Replace Attachment on This Device"), icon: { theme in
+                items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.CreatePoll_Media_Replace, icon: { theme in
                     generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Text/Replace"), color: theme.contextMenu.primaryColor)
                 }, action: { [weak self] menu, finish in
                     let open = { [weak self] in
@@ -214,7 +220,7 @@ extension ChatControllerImpl {
                 switch actions.content {
                 case let .list(itemList):
                     var eliteItems = itemList
-                    eliteItems.append(contentsOf: self.eliteMessageMetadataMenuItems(message: EngineMessage(topMessage)))
+                    eliteItems.append(contentsOf: self.eliteMessageMetadataMenuItems(message: EngineMessage(topMessage), existingItems: itemList))
                     if self.context.account.network.eliteSettings.isEnabled,
                        topMessage.flags.contains(.Incoming), topMessage.id.peerId != self.context.account.peerId,
                        topMessage.id.namespace == Namespaces.Message.Cloud || topMessage.id.namespace == Namespaces.Message.SecretIncoming {
@@ -249,7 +255,7 @@ extension ChatControllerImpl {
                     }
                     actions.content = .list(eliteItems)
                 case let .twoLists(first, second):
-                    actions.content = .twoLists(first, second + self.eliteMessageMetadataMenuItems(message: EngineMessage(topMessage)))
+                    actions.content = .twoLists(first, second + self.eliteMessageMetadataMenuItems(message: EngineMessage(topMessage), existingItems: first + second))
                 case .custom:
                     break
                 }

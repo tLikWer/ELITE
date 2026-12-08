@@ -406,7 +406,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
 }
 
 func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, context: AccountContext, presentationData: PresentationData, interaction: PeerInfoInteraction, isMyProfile: Bool) -> [(AnyHashable, [PeerInfoScreenItem])] {
-    guard let data = data else {
+    guard let data = data?.originalForEditing ?? data else {
         return []
     }
     

@@ -9,6 +9,7 @@ import AccountContext
 import ChatListUI
 import StoryContainerScreen
 import PeerInfoData
+import PeerInfoCommon
 import ProfileModel
 
 /// The user's personal channel (today's `PeerInfoScreenPersonalChannelItem`): a section title with the subscriber count,
@@ -39,6 +40,7 @@ final class ProfilePersonalChannelCardView: UIView, UIGestureRecognizerDelegate 
     private let fill = ProfileCardFill()
     private let highlightView = UIView()
     private var itemNode: ListViewItemNode?
+    private var archivedRow: EliteArchivedChannelRow?
     private var content: Content?
     private var titleHeight: CGFloat = 0.0
     private var interaction: ChatListNodeInteraction?
@@ -123,13 +125,10 @@ final class ProfilePersonalChannelCardView: UIView, UIGestureRecognizerDelegate 
 
     /// Lays the title and the row out for `width` and returns the height (title, then the card). The title's colours and
     /// the highlight's animate through `transition` (the look switch).
-    func measure(content: Content, width: CGFloat, transition: ComponentTransition) -> CGFloat {
-        self.content = content
-        let colors = content.colors
-        let titleColor = content.titleColor ?? colors.label
+    private func measureHeader(title: String, subscribers: String?, titleColor: UIColor, width: CGFloat, transition: ComponentTransition) {
         let font = Font.regular(ProfilePersonalChannelCardView.titleFontSize)
-        let titleText = NSAttributedString(string: content.title, attributes: [.font: font, .foregroundColor: titleColor])
-        let subscribersText = NSAttributedString(string: content.subscribers ?? "", attributes: [.font: font, .foregroundColor: titleColor])
+        let titleText = NSAttributedString(string: title, attributes: [.font: font, .foregroundColor: titleColor])
+        let subscribersText = NSAttributedString(string: subscribers ?? "", attributes: [.font: font, .foregroundColor: titleColor])
         let inset = ProfileInfoCardView.horizontalInset
         let subscribersSize = ProfileTintText.labelSize(subscribersText, width: width / 2.0)
         let titleWidth = max(1.0, width - inset * 2.0 - subscribersSize.width - 8.0)
@@ -138,18 +137,53 @@ final class ProfilePersonalChannelCardView: UIView, UIGestureRecognizerDelegate 
         self.subscribersLabel.update(text: subscribersText, color: titleColor, transition: transition, maxWidth: width / 2.0)
         let textHeight = ceil(max(titleSize.height, subscribersSize.height))
         // No title (a channel's direct messages card, slice 6d): the card alone.
-        let hasTitle = !content.title.isEmpty || content.subscribers != nil
+        let hasTitle = !title.isEmpty || subscribers != nil
         self.titleLabel.isHidden = !hasTitle
         self.subscribersLabel.isHidden = !hasTitle
         self.titleHeight = hasTitle ? textHeight + ProfilePersonalChannelCardView.titleVerticalInset * 2.0 : 0.0
         self.titleLabel.frame = CGRect(x: inset, y: ProfilePersonalChannelCardView.titleVerticalInset, width: ceil(titleSize.width), height: textHeight)
         self.subscribersLabel.frame = CGRect(x: width - inset - ceil(subscribersSize.width), y: ProfilePersonalChannelCardView.titleVerticalInset, width: ceil(subscribersSize.width), height: textHeight)
-        (self.highlightView.backgroundColor == nil ? .immediate : transition).setBackgroundColor(view: self.highlightView, color: colors.highlight)
+    }
 
-        let rowHeight = self.updateItem(content: content, width: width, transition: transition)
+    private func layoutCard(width: CGFloat, rowHeight: CGFloat) -> CGFloat {
         let cardHeight = rowHeight + 8.0
         self.cardView.frame = CGRect(x: 0.0, y: self.titleHeight, width: width, height: cardHeight)
         self.highlightView.frame = CGRect(origin: CGPoint(), size: self.cardView.bounds.size)
+        return self.titleHeight + cardHeight
+    }
+
+    func measure(archived: EliteProfileSnapshot.PersonalChannel, presentation: PresentationData, colors: ProfileInfoCardView.Colors, titleColor: UIColor?, width: CGFloat, transition: ComponentTransition) -> CGFloat {
+        self.content = nil
+        self.itemNode?.view.removeFromSuperview()
+        self.itemNode = nil
+        self.cardView.isUserInteractionEnabled = false
+        self.accessibilityTraits = .staticText
+        self.accessibilityCustomActions = nil
+        let subscribers = archived.subscribers.map { presentation.strings.Conversation_StatusSubscribers(Int32(clamping: $0)) }
+        self.measureHeader(title: presentation.strings.Profile_PersonalChannelSectionTitle, subscribers: subscribers, titleColor: titleColor ?? colors.label, width: width, transition: transition)
+        let row = self.archivedRow ?? EliteArchivedChannelRow(frame: .zero)
+        if self.archivedRow == nil {
+            self.cardView.addSubview(row)
+            self.archivedRow = row
+        }
+        let rowWidth = max(0.0, width - 4.0)
+        let height = row.update(channel: archived, width: rowWidth, presentation: presentation, titleColor: colors.value, subtitleColor: colors.label)
+        row.frame = CGRect(x: 0.0, y: 4.0, width: rowWidth, height: height)
+        self.accessibilityLabel = row.accessibilityLabel
+        self.accessibilityValue = subscribers
+        return self.layoutCard(width: width, rowHeight: height)
+    }
+
+    func measure(content: Content, width: CGFloat, transition: ComponentTransition) -> CGFloat {
+        self.content = content
+        self.archivedRow?.removeFromSuperview()
+        self.archivedRow = nil
+        self.cardView.isUserInteractionEnabled = true
+        self.accessibilityTraits = .button
+        let colors = content.colors
+        self.measureHeader(title: content.title, subscribers: content.subscribers, titleColor: content.titleColor ?? colors.label, width: width, transition: transition)
+        (self.highlightView.backgroundColor == nil ? .immediate : transition).setBackgroundColor(view: self.highlightView, color: colors.highlight)
+        let rowHeight = self.updateItem(content: content, width: width, transition: transition)
 
         let message = content.data.topMessages.first?.text ?? ""
         self.accessibilityLabel = content.data.peer.peer?.compactDisplayTitle ?? content.title
@@ -171,7 +205,7 @@ final class ProfilePersonalChannelCardView: UIView, UIGestureRecognizerDelegate 
         case nil:
             self.accessibilityCustomActions = nil
         }
-        return self.titleHeight + cardHeight
+        return self.layoutCard(width: width, rowHeight: rowHeight)
     }
 
     /// `background(y)` is the card's colour at `y` in this view's coordinates; a change animates through `transition`.
@@ -200,7 +234,7 @@ final class ProfilePersonalChannelCardView: UIView, UIGestureRecognizerDelegate 
 
     /// VoiceOver's activation opens the channel, as a tap on the card does.
     override func accessibilityActivate() -> Bool {
-        guard let onTap = self.onTap else {
+        guard self.content != nil, let onTap = self.onTap else {
             return false
         }
         onTap()

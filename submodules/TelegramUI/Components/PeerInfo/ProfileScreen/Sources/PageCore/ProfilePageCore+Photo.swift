@@ -25,7 +25,9 @@ extension ProfilePageCore {
     /// The peer has a photo to expand into.
     var hasPhoto: Bool {
         // A topic shows its icon: no photo to expand (today's `chatLocation.threadId == nil` test, slice 5d).
-        return self.peer?.smallProfileImage != nil && self.controller?.pageThread == nil
+        guard self.controller?.pageThread == nil, let peer = self.galleryPeer else { return false }
+        if !self.usesStoredAvatarOnly, peer.smallProfileImage != nil { return true }
+        return self.context?.account.network.eliteSettings.localAvatarImageId(peerId: peer.id.toInt64()) != nil
     }
 
     /// Whether the expanded photo fits this layout (portrait, room below the buttons' labels).

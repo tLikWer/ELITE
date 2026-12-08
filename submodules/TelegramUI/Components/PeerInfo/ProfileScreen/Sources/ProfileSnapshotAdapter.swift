@@ -62,21 +62,23 @@ extension ProfileSnapshot {
         // A member hidden in their community: today computes the prefix and drops it (`PeerInfoData`, the user
         // branch passes `status`), a bug not ported (spec §6.2).
         var hasHiddenCommunityPrefix = false
-        if let linkedPeer = data.linkedCommunityData?.cachedData?.linkedPeers.first(where: { $0.peerId == user.id }), linkedPeer.visible == false, !statusText.isEmpty {
+        if !data.hasEliteProfileProjection, let linkedPeer = data.linkedCommunityData?.cachedData?.linkedPeers.first(where: { $0.peerId == user.id }), linkedPeer.visible == false, !statusText.isEmpty {
             statusText = strings.PeerInfo_HiddenCommunityStatus(profileHiddenCommunityStatusText(statusText)).string
             hasHiddenCommunityPrefix = true
         }
 
         var level: Int?
-        if let starRating = cachedUserData?.starRating {
+        let displayData = data.profileContentCachedData as? CachedUserData
+        if let starRating = displayData?.starRating {
             level = Int(starRating.level)
         }
 
+        let decorationPeer = data.eliteHeaderPeer ?? peer
         var emojiStatusFileId: Int64?
         var look: ProfileLook = .standard
         // Today strips a suspicious peer's emoji status before the header reads it: no status, no collectible look.
         let isSuspiciousPeer = cachedUserData?.isSuspiciousPeer ?? false
-        if let emojiStatus = peer.emojiStatus, !isSuspiciousPeer {
+        if let emojiStatus = decorationPeer.emojiStatus, !isSuspiciousPeer {
             switch emojiStatus.content {
             case let .emoji(fileId):
                 emojiStatusFileId = fileId
@@ -85,7 +87,7 @@ extension ProfileSnapshot {
                 look = .colorful(ProfileBackdropColors(center: ProfileRGB(rgb24: innerColor), edge: ProfileRGB(rgb24: outerColor), text: ProfileRGB(rgb24: textColor)))
             }
         }
-        if case .standard = look, let profileColor = peer.profileColor {
+        if case .standard = look, let profileColor = decorationPeer.profileColor {
             let colors = context.peerNameColors.getProfile(profileColor, dark: presentationData.theme.overallDarkAppearance)
             look = profileColorLook(main: ProfileRGB(colors.main), secondary: colors.secondary.flatMap { ProfileRGB($0) })
         }
@@ -235,7 +237,7 @@ extension ProfileSnapshot {
         }
         self.hasVerification = cachedUserData?.verification != nil
         self.isHiddenStatus = data.status?.isHiddenStatus ?? false
-        self.walletBalanceNano = cachedUserData?.walletCard?.balance
+        self.walletBalanceNano = displayData?.walletCard?.balance
         self.isSuspiciousPeer = cachedUserData?.isSuspiciousPeer ?? false
         self.hasHiddenCommunityPrefix = hasHiddenCommunityPrefix
         self.emojiStatusFileId = badges.emojiStatusFileId

@@ -26,6 +26,7 @@ extension PeerInfoScreenNode {
         }
         
         if isBotPreviewOrStories {
+            guard self.data?.hasEliteProfileProjection != true else { return }
             guard let controller = self.controller else {
                 return
             }

@@ -14,7 +14,7 @@ class MessageMetadataIntegrationTests(unittest.TestCase):
     def test_metadata_uses_selected_album_item_and_finishes_dismissal(self):
         source = (ROOT / "submodules/TelegramUI/Sources/Chat/ChatControllerOpenMessageContextMenu.swift").read_text(encoding="utf-8")
         self.assertLess(source.index("updatedMessages.insert(message, at: 0)"), source.index("let topMessage = updatedMessages.first"))
-        self.assertIn("eliteMessageMetadataMenuItems(message: EngineMessage(topMessage))", source)
+        self.assertIn("eliteMessageMetadataMenuItems(message: EngineMessage(topMessage), existingItems: itemList)", source)
         action = source.split('ContextMenuActionItem(text: "Metadata"', 1)[1].split("return items", 1)[0]
         self.assertIn("menu.dismiss(completion: open)", action)
         self.assertNotIn(".after(", action)

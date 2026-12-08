@@ -410,8 +410,37 @@ private func peerInfoStatusWithHiddenCommunityPrefix(_ status: PeerInfoStatusDat
     return status
 }
 
+// All references belong to the account displaying the page. Chat actions and
+// conversation history continue to use the destination peer.
+private struct EliteProfileContent {
+    var archivedHeader: EliteProfileSnapshot.HeaderAppearance?
+    var status: PeerInfoStatusData?
+    var source: EnginePeer?
+    var cachedData: EngineCachedPeerData?
+    var stories: StoryListContext?
+    var expiringStories: PeerExpiringStoryListContext?
+    var hasStories = false
+    var gifts: ProfileGiftsContext?
+    var collections: ProfileGiftsCollectionsContext?
+    var hasGifts = false
+    var music: ProfileSavedMusicContext?
+    var musicState: ProfileSavedMusicContext.State?
+    var channel: PeerInfoPersonalChannelData?
+}
+
 public final class PeerInfoScreenData {
+    public private(set) var hasEliteProfileProjection = false
+    public private(set) var originalForEditing: PeerInfoScreenData?
+    /// Only for the cover, palette and emoji decoration. Actions always use the original peer.
+    public private(set) var eliteHeaderPeer: EnginePeer?
+    public var galleryPeer: EnginePeer? { return self.eliteProfileSource ?? self.peer }
+    public var usesStoredAvatarOnly: Bool { return self.hasEliteProfileProjection && self.eliteProfileSource == nil }
+    public private(set) var eliteProfileSource: EnginePeer?
+    public private(set) var eliteExpiringStories: PeerExpiringStoryListContext?
+    public private(set) var eliteProfileSourceCachedData: EngineCachedPeerData?
     public let peer: EnginePeer?
+    public var profileContentPeer: EnginePeer? { self.hasEliteProfileProjection ? self.eliteProfileSource : self.peer }
+    public var profileContentCachedData: EngineCachedPeerData? { self.hasEliteProfileProjection ? self.eliteProfileSourceCachedData : self.cachedData }
     public let chatPeer: EnginePeer?
     public let savedMessagesPeer: EnginePeer?
     public let cachedData: EngineCachedPeerData?
@@ -578,6 +607,81 @@ public final class PeerInfoScreenData {
         self.agentSettingsContext = agentSettingsContext
         self.agentState = agentState
     }
+    fileprivate func displaying(_ content: EliteProfileContent) -> PeerInfoScreenData {
+        var panes = self.availablePanes.filter { ![.stories, .storyArchive, .botPreview, .gifts].contains($0) }
+        if content.hasGifts { panes.insert(.gifts, at: 0) }
+        if content.hasStories { panes.insert(.stories, at: 0) }
+        let result = PeerInfoScreenData(
+            peer: self.peer,
+            chatPeer: self.chatPeer,
+            savedMessagesPeer: self.savedMessagesPeer,
+            cachedData: self.cachedData,
+            firstWelcomeMessageText: self.firstWelcomeMessageText,
+            status: content.status,
+            peerNotificationSettings: self.peerNotificationSettings,
+            threadNotificationSettings: self.threadNotificationSettings,
+            globalNotificationSettings: self.globalNotificationSettings,
+            isContact: self.isContact,
+            availablePanes: panes,
+            groupsInCommon: self.groupsInCommon,
+            linkedDiscussionPeer: self.linkedDiscussionPeer,
+            linkedMonoforumPeer: self.linkedMonoforumPeer,
+            linkedCommunityData: self.linkedCommunityData,
+            members: self.members,
+            storyListContext: content.stories,
+            storyArchiveListContext: nil,
+            botPreviewStoryListContext: nil,
+            encryptionKeyFingerprint: self.encryptionKeyFingerprint,
+            globalSettings: self.globalSettings,
+            invitations: self.invitations,
+            requests: self.requests,
+            requestsContext: self.requestsContext,
+            threadData: self.threadData,
+            appConfiguration: self.appConfiguration,
+            isPowerSavingEnabled: self.isPowerSavingEnabled,
+            accountIsPremium: self.accountIsPremium,
+            hasSavedMessageTags: self.hasSavedMessageTags,
+            hasBotPreviewItems: false,
+            isPremiumRequiredForStoryPosting: self.isPremiumRequiredForStoryPosting,
+            personalChannel: content.channel,
+            starsState: self.starsState,
+            tonState: self.tonState,
+            starsRevenueStatsState: self.starsRevenueStatsState,
+            starsRevenueStatsContext: self.starsRevenueStatsContext,
+            revenueStatsState: self.revenueStatsState,
+            revenueStatsContext: self.revenueStatsContext,
+            profileGiftsContext: content.gifts,
+            profileGiftsCollectionsContext: content.collections,
+            premiumGiftOptions: self.premiumGiftOptions,
+            webAppPermissions: self.webAppPermissions,
+            savedMusicContext: content.music,
+            savedMusicState: content.musicState,
+            managedByBot: self.managedByBot,
+            businessConnectedBot: self.businessConnectedBot,
+            sharedMediaPeer: self.sharedMediaPeer,
+            walletBalance: self.walletBalance,
+            agentSettingsContext: self.agentSettingsContext,
+            agentState: self.agentState
+        )
+        result.originalForEditing = self
+        result.hasEliteProfileProjection = true
+        if let source = content.source {
+            if case let .user(user) = source, user.emojiStatus != nil,
+               (content.cachedData as? CachedUserData)?.isSuspiciousPeer == true || (self.cachedData as? CachedUserData)?.isSuspiciousPeer == true {
+                result.eliteHeaderPeer = .user(user.withUpdatedEmojiStatus(nil))
+            } else {
+                result.eliteHeaderPeer = source
+            }
+        } else if let peer = self.peer, let header = content.archivedHeader {
+            result.eliteHeaderPeer = header.applying(to: peer)
+        }
+        result.eliteProfileSource = content.source
+        result.eliteExpiringStories = content.expiringStories
+        result.eliteProfileSourceCachedData = content.cachedData
+        result.forceIsContact = self.forceIsContact
+        return result
+    }
+
 }
 
 private enum PeerInfoScreenInputUserKind {
@@ -773,6 +877,10 @@ private func peerInfoPersonalOrLinkedChannel(context: AccountContext, peerId: En
         return .single(.known(nil))
     }
     
+    return peerInfoPersonalChannelData(context: context, personalChannel: personalChannel)
+}
+
+func peerInfoPersonalChannelData(context: AccountContext, personalChannel: Signal<CachedTelegramPersonalChannel, NoError>) -> Signal<PeerInfoPersonalChannelData?, NoError> {
     return personalChannel
     |> distinctUntilChanged
     |> mapToSignal { personalChannel -> Signal<PeerInfoPersonalChannelData?, NoError> in
@@ -1133,6 +1241,236 @@ private func peerInfoFirstWelcomeMessageText(context: AccountContext, peerId: En
     |> distinctUntilChanged
 }
 
+private func elitePastedProfileSource(context: AccountContext, peerId: EnginePeer.Id) -> Signal<EliteProfileSnapshot?, NoError> {
+    return Signal { subscriber in
+        let update = {
+            subscriber.putNext(context.account.network.eliteSettings.pastedProfile(peerId: peerId.toInt64()))
+        }
+        let observer = EliteReadReceiptSettings.observeChanges(update)
+        update()
+        return ActionDisposable { NotificationCenter.default.removeObserver(observer) }
+    }
+    |> deliverOnMainQueue
+    |> distinctUntilChanged
+}
+
+// A source account may be unavailable while its public channel remains directly accessible.
+private func eliteArchivedChannel(context: AccountContext, snapshot: EliteProfileSnapshot) -> Signal<PeerInfoPersonalChannelData?, NoError> {
+    guard let archived = snapshot.personalChannel, snapshot.sourceTestingEnvironment == context.account.testingEnvironment else { return .single(nil) }
+    let channelId = EnginePeer.Id(archived.peerId)
+    guard channelId.namespace == Namespaces.Peer.CloudChannel else { return .single(nil) }
+    let resolved = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: channelId))
+    |> mapToSignal { peer -> Signal<EnginePeer?, NoError> in
+        if case let .channel(channel)? = peer, channel.participationStatus == .member { return .single(peer) }
+        guard let username = archived.username, !username.isEmpty else { return .single(nil) }
+        return context.engine.peers.resolvePeerByName(name: username, referrer: nil)
+        |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
+            guard case let .result(peer) = result else { return .complete() }
+            return .single(peer?.id == channelId ? peer : nil)
+        }
+    }
+    return resolved |> mapToSignal { peer in
+        guard case let .channel(channel)? = peer, channel.accessHash != nil, channel.participationStatus != .kicked else { return .single(nil) }
+        let channelInfo = TelegramPersonalChannel(peerId: channelId, subscriberCount: archived.subscribers.map { Int32(clamping: $0) }, topMessageId: nil)
+        return peerInfoPersonalChannelData(context: context, personalChannel: .single(.known(channelInfo)))
+    }
+}
+
+private func peerInfoUserStatus(context: AccountContext, userPeerId: EnginePeer.Id, strings: PresentationStrings, dateTimeFormat: PresentationDateTimeFormat) -> Signal<PeerInfoStatusData?, NoError> {
+    enum StatusInputData: Equatable {
+        case none
+        case presence(TelegramUserPresence)
+        case bot(subscriberCount: Int32?)
+        case support
+    }
+    return Signal<PeerInfoStatusData?, NoError> { subscriber in
+        final class State {
+            var presence: TelegramUserPresence?
+            var clock: PeerPresenceStatusManager?
+        }
+        let state = State()
+        let refresh = { [weak state] in
+            guard let state, let presence = state.presence else { return }
+            let now = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
+            let (text, active) = stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: EnginePeer.Presence(presence), relativeTo: now, expanded: true)
+            let hidden: Bool
+            switch presence.status {
+            case let .recently(value), let .lastWeek(value), let .lastMonth(value):
+                hidden = value
+            default:
+                hidden = false
+            }
+            subscriber.putNext(PeerInfoStatusData(text: text, isActivity: active, isHiddenStatus: hidden, key: nil))
+            state.clock?.reset(presence: EnginePeer.Presence(presence))
+        }
+        let disposable = (context.account.viewTracker.peerView(userPeerId, updateData: false)
+        |> map { view -> StatusInputData in
+            guard let user = view.peers[userPeerId] as? TelegramUser else {
+                return .none
+            }
+            if user.id == context.account.peerId {
+                return .none
+            }
+            if user.isDeleted {
+                return .none
+            }
+            if user.flags.contains(.isSupport) {
+                return .support
+            }
+            if user.botInfo != nil {
+                return .bot(subscriberCount: user.subscriberCount)
+            }
+            guard let presence = view.peerPresences[userPeerId] as? TelegramUserPresence else {
+                return .none
+            }
+            return .presence(presence)
+        }
+        |> distinctUntilChanged
+        |> deliverOnMainQueue).start(next: { inputData in
+            state.clock = nil
+            state.presence = nil
+            switch inputData {
+            case let .bot(subscriberCount):
+                if let subscriberCount, subscriberCount > 0 {
+                    subscriber.putNext(PeerInfoStatusData(text: strings.Conversation_StatusBotSubscribers(subscriberCount), isActivity: false, key: nil))
+                } else {
+                    subscriber.putNext(PeerInfoStatusData(text: strings.Bot_GenericBotStatus, isActivity: false, key: nil))
+                }
+            case .support:
+                subscriber.putNext(PeerInfoStatusData(text: strings.Bot_GenericSupportStatus, isActivity: false, key: nil))
+            case let .presence(presence):
+                state.presence = presence
+                state.clock = PeerPresenceStatusManager(update: refresh)
+                refresh()
+            case .none:
+                subscriber.putNext(nil)
+            }
+        })
+        return disposable
+    }
+    |> distinctUntilChanged
+}
+
+private func eliteLiveProfileContent(context: AccountContext, snapshot: EliteProfileSnapshot) -> Signal<EliteProfileContent, NoError> {
+    let canResolveIdentity = snapshot.sourceTestingEnvironment.map { $0 == context.account.testingEnvironment }
+        ?? (snapshot.sourceAccountId == context.account.id.int64 && snapshot.sourceAccountPeerId == context.account.peerId.toInt64())
+    guard canResolveIdentity, let rawId = snapshot.sourcePeerId else { return .single(EliteProfileContent()) }
+    let sourceId = EnginePeer.Id(rawId)
+    let resolved = context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: sourceId))
+    |> mapToSignal { peer -> Signal<EnginePeer?, NoError> in
+        switch peer {
+        case let .user(user)? where !user.isDeleted && (user.accessHash != nil || sourceId == context.account.peerId):
+            return .single(peer)
+        case let .channel(channel)? where channel.participationStatus == .member && channel.accessHash != nil:
+            return .single(peer)
+        case let .legacyGroup(group)? where group.membership == .Member:
+            return .single(peer)
+        default:
+            break
+        }
+        guard let name = snapshot.username, !name.isEmpty else { return .single(nil) }
+        return context.engine.peers.resolvePeerByName(name: name, referrer: nil)
+        |> mapToSignal { result -> Signal<EnginePeer?, NoError> in
+            guard case let .result(peer) = result else { return .complete() }
+            return .single(peer?.id == sourceId ? peer : nil)
+        }
+    }
+    return resolved
+    |> deliverOnMainQueue
+    |> mapToSignal { peer -> Signal<EliteProfileContent, NoError> in
+        guard let peer else { return .single(EliteProfileContent()) }
+        switch peer {
+        case let .user(user):
+            guard !user.isDeleted, user.accessHash != nil || sourceId == context.account.peerId else { return .single(EliteProfileContent()) }
+        case let .channel(channel):
+            guard channel.accessHash != nil, channel.participationStatus != .kicked else { return .single(EliteProfileContent()) }
+        case .legacyGroup:
+            return context.account.viewTracker.peerView(sourceId, updateData: true)
+            |> map { view in EliteProfileContent(source: peer, cachedData: view.cachedData) }
+        default:
+            return .single(EliteProfileContent())
+        }
+
+        let stories = PeerStoryListContext(account: context.account, peerId: sourceId, isArchived: false, folderId: nil)
+        let expiringStories = PeerExpiringStoryListContext(account: context.account, peerId: sourceId)
+        let gifts = ProfileGiftsContext(account: context.account, peerId: sourceId)
+        gifts.updateFilter(ProfileGiftsContext.Filters.All.subtracting(.hidden))
+        let collections = ProfileGiftsCollectionsContext(account: context.account, peerId: sourceId, allGiftsContext: gifts)
+        let music: ProfileSavedMusicContext?
+        if case .user = peer {
+            music = ProfileSavedMusicContext(account: context.account, peerId: sourceId)
+        } else {
+            music = nil
+        }
+        let musicState: Signal<ProfileSavedMusicContext.State?, NoError>
+        if let music {
+            musicState = music.state |> map { Optional($0) }
+        } else {
+            musicState = .single(nil)
+        }
+        let presentation = context.sharedContext.currentPresentationData.with { $0 }
+        let userStatus: Signal<PeerInfoStatusData?, NoError>
+        if case .user = peer {
+            userStatus = peerInfoUserStatus(context: context, userPeerId: sourceId, strings: presentation.strings, dateTimeFormat: presentation.dateTimeFormat)
+        } else {
+            userStatus = .single(nil)
+        }
+        return combineLatest(
+            context.account.viewTracker.peerView(sourceId, updateData: true),
+            userStatus,
+            stories.state |> map { !$0.items.isEmpty } |> distinctUntilChanged,
+            gifts.state |> map { $0.filteredGifts.contains(where: \.savedToProfile) } |> distinctUntilChanged,
+            musicState,
+            peerInfoPersonalOrLinkedChannel(context: context, peerId: sourceId, isSettings: false)
+        )
+        |> map { view, userStatus, hasStories, hasGifts, musicState, channel in
+            guard let currentPeer = view.peers[sourceId].flatMap(EnginePeer.init) else { return EliteProfileContent() }
+            if case let .user(user) = currentPeer, user.isDeleted { return EliteProfileContent() }
+            if case let .channel(channel) = currentPeer, channel.participationStatus == .kicked { return EliteProfileContent() }
+            var status = userStatus
+            switch currentPeer {
+            case let .channel(channel):
+                let count = (view.cachedData as? CachedChannelData)?.participantsSummary.memberCount
+                let text: String
+                if case .group = channel.info {
+                    text = count.map { presentation.strings.Conversation_StatusMembers($0) } ?? presentation.strings.Group_Status
+                } else {
+                    text = count.map { presentation.strings.Conversation_StatusSubscribers($0) } ?? presentation.strings.Channel_Status
+                }
+                status = PeerInfoStatusData(text: text, isActivity: false, key: nil)
+            case let .legacyGroup(group):
+                status = PeerInfoStatusData(text: presentation.strings.Conversation_StatusMembers(Int32(group.participantCount)), isActivity: false, key: nil)
+            default:
+                break
+            }
+            return EliteProfileContent(status: status, source: currentPeer, cachedData: view.cachedData, stories: stories, expiringStories: expiringStories, hasStories: hasStories,
+                gifts: gifts, collections: collections, hasGifts: hasGifts, music: music, musicState: musicState, channel: channel)
+        }
+    }
+}
+
+private func elitePresentingProfile(_ native: Signal<PeerInfoScreenData, NoError>, context: AccountContext, peerId: EnginePeer.Id) -> Signal<PeerInfoScreenData, NoError> {
+    let content = elitePastedProfileSource(context: context, peerId: peerId)
+    |> mapToSignal { snapshot -> Signal<EliteProfileContent?, NoError> in
+        guard let snapshot else { return .single(nil) }
+        return Signal<EliteProfileContent?, NoError>.single(EliteProfileContent(archivedHeader: snapshot.headerAppearance))
+        |> then(eliteLiveProfileContent(context: context, snapshot: snapshot) |> mapToSignal { live -> Signal<EliteProfileContent?, NoError> in
+            var live = live
+            live.archivedHeader = snapshot.headerAppearance
+            guard live.source == nil, snapshot.personalChannel != nil else { return .single(live) }
+            return eliteArchivedChannel(context: context, snapshot: snapshot) |> map { channel in
+                var content = live
+                content.channel = channel
+                return Optional(content)
+            }
+        })
+    }
+    return combineLatest(native, content)
+    |> map { data, content in
+        return content.map { data.displaying($0) } ?? data
+    }
+}
+
 public func peerInfoScreenData(
     context: AccountContext,
     peerId: EnginePeer.Id,
@@ -1154,7 +1492,7 @@ public func peerInfoScreenData(
     /// true: tabs wait for a story list never cached (today's screen); false: it reads as no stories (v2).
     waitsForUncachedStories: Bool
 ) -> Signal<PeerInfoScreenData, NoError> {
-    return peerInfoScreenInputData(context: context, peerId: peerId, isSettings: isSettings)
+    let native = peerInfoScreenInputData(context: context, peerId: peerId, isSettings: isSettings)
     |> mapToSignal { inputData -> Signal<PeerInfoScreenData, NoError> in
         let wasUpgradedGroup = Atomic<Bool?>(value: nil)
         
@@ -1243,100 +1581,7 @@ public func peerInfoScreenData(
                 premiumGiftOptions = .single([])
             }
             
-            enum StatusInputData: Equatable {
-                case none
-                case presence(TelegramUserPresence)
-                case bot(subscriberCount: Int32?)
-                case support
-            }
-            let status = Signal<PeerInfoStatusData?, NoError> { subscriber in
-                class Manager {
-                    var currentValue: TelegramUserPresence? = nil
-                    var updateManager: QueueLocalObject<PeerPresenceStatusManager>? = nil
-                }
-                let manager = Atomic<Manager>(value: Manager())
-                let notify: () -> Void = {
-                    let data = manager.with { manager -> PeerInfoStatusData? in
-                        if let presence = manager.currentValue {
-                            let timestamp = CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970
-                            let (text, isActivity) = stringAndActivityForUserPresence(strings: strings, dateTimeFormat: dateTimeFormat, presence: EnginePeer.Presence(presence), relativeTo: Int32(timestamp), expanded: true)
-                            var isHiddenStatus = false
-                            switch presence.status {
-                            case .recently(let isHidden), .lastWeek(let isHidden), .lastMonth(let isHidden):
-                                isHiddenStatus = isHidden
-                            default:
-                                break
-                            }
-                            return PeerInfoStatusData(text: text, isActivity: isActivity, isHiddenStatus: isHiddenStatus, key: nil)
-                        } else {
-                            return nil
-                        }
-                    }
-                    subscriber.putNext(data)
-                }
-                let disposable = (context.account.viewTracker.peerView(userPeerId, updateData: false)
-                |> map { view -> StatusInputData in
-                    guard let user = view.peers[userPeerId] as? TelegramUser else {
-                        return .none
-                    }
-                    if user.id == context.account.peerId {
-                        return .none
-                    }
-                    if user.isDeleted {
-                        return .none
-                    }
-                    if user.flags.contains(.isSupport) {
-                        return .support
-                    }
-                    if user.botInfo != nil {
-                        return .bot(subscriberCount: user.subscriberCount)
-                    }
-                    guard let presence = view.peerPresences[userPeerId] as? TelegramUserPresence else {
-                        return .none
-                    }
-                    return .presence(presence)
-                }
-                |> distinctUntilChanged).start(next: { inputData in
-                    switch inputData {
-                    case let .bot(subscriberCount):
-                        if let subscriberCount, subscriberCount > 0 {
-                            subscriber.putNext(PeerInfoStatusData(text: strings.Conversation_StatusBotSubscribers(subscriberCount), isActivity: false, key: nil))
-                        } else {
-                            subscriber.putNext(PeerInfoStatusData(text: strings.Bot_GenericBotStatus, isActivity: false, key: nil))
-                        }
-                    case .support:
-                        subscriber.putNext(PeerInfoStatusData(text: strings.Bot_GenericSupportStatus, isActivity: false, key: nil))
-                    default:
-                        var presence: TelegramUserPresence?
-                        if case let .presence(value) = inputData {
-                            presence = value
-                        }
-                        let _ = manager.with { manager -> Void in
-                            manager.currentValue = presence
-                            if let presence = presence {
-                                let updateManager: QueueLocalObject<PeerPresenceStatusManager>
-                                if let current = manager.updateManager {
-                                    updateManager = current
-                                } else {
-                                    updateManager = QueueLocalObject<PeerPresenceStatusManager>(queue: .mainQueue(), generate: {
-                                        return PeerPresenceStatusManager(update: {
-                                            notify()
-                                        })
-                                    })
-                                }
-                                updateManager.with { updateManager in
-                                    updateManager.reset(presence: EnginePeer.Presence(presence))
-                                }
-                            } else if let _ = manager.updateManager {
-                                manager.updateManager = nil
-                            }
-                        }
-                        notify()
-                    }
-                })
-                return disposable
-            }
-            |> distinctUntilChanged
+            let status = peerInfoUserStatus(context: context, userPeerId: userPeerId, strings: strings, dateTimeFormat: dateTimeFormat)
             
             var secretChatKeyFingerprint: Signal<EngineSecretChatKeyFingerprint?, NoError> = .single(nil)
             if let secretChatId {
@@ -2503,6 +2748,8 @@ public func peerInfoScreenData(
             }
         }
     }
+    guard !isSettings, isMyProfile || peerId != context.account.peerId, chatLocation.threadId == nil else { return native }
+    return elitePresentingProfile(native, context: context, peerId: peerId)
 }
 
 /// Whether the chat the profile's shared media lists forbids copying, which also blocks screenshots
@@ -2510,6 +2757,11 @@ public func peerInfoScreenData(
 /// not the private chat, so it follows the direct-messages channel's own protection (which cannot
 /// be enabled today) and never the private chat's.
 public func peerInfoIsCopyProtected(data: PeerInfoScreenData, sharedMediaFromForumTopic: (EnginePeer.Id, Int64)?) -> Bool {
+    if data.eliteProfileSource?.isCopyProtectionEnabled == true { return true }
+    if let sourceData = data.eliteProfileSourceCachedData as? CachedUserData,
+       sourceData.flags.contains(.copyProtectionEnabled) || sourceData.flags.contains(.myCopyProtectionEnabled) {
+        return true
+    }
     if sharedMediaFromForumTopic != nil {
         return EliteContentAccess.restrictsCopying(data.sharedMediaPeer?.isCopyProtectionEnabled ?? false)
     }

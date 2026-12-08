@@ -20,6 +20,7 @@ swift_library(
         "//submodules/ContextUI",
         "//submodules/Display",
         "//submodules/LocalizedPeerData",
+        "//submodules/PhoneNumberFormat",
         "//submodules/OverlayStatusController",
         "//submodules/InviteLinksUI",
         "//submodules/PresentationDataUtils",
@@ -29,6 +30,7 @@ swift_library(
         "//submodules/TelegramCore",
         "//submodules/TelegramPresentationData",
         "//submodules/TelegramStringFormatting",
+        "//submodules/TinyThumbnail",
         "//submodules/UndoUI",
     ],
     visibility = [

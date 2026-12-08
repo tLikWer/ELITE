@@ -10,18 +10,17 @@ extension PeerInfoScreenNode {
         guard let controller = self.controller else {
             return
         }
-        if let expiringStoryList = self.expiringStoryList, let expiringStoryListState = self.expiringStoryListState, !expiringStoryListState.items.isEmpty {
+        if let storyPeerId = self.avatarStoryPeerId, let expiringStoryListState = self.expiringStoryListState, !expiringStoryListState.items.isEmpty {
             if fromAvatar {
-                StoryContainerScreen.openPeerStories(context: self.context, peerId: self.peerId, parentController: controller, avatarNode: self.headerNode.avatarListNode.avatarContainerNode.avatarNode)
+                StoryContainerScreen.openPeerStories(context: self.context, peerId: storyPeerId, parentController: controller, avatarNode: self.headerNode.avatarListNode.avatarContainerNode.avatarNode)
                 return
             }
             
-            let _ = expiringStoryList
-            let storyContent = StoryContentContextImpl(context: self.context, isHidden: false, focusedPeerId: self.peerId, singlePeer: true)
+            let storyContent = StoryContentContextImpl(context: self.context, isHidden: false, focusedPeerId: storyPeerId, singlePeer: true)
             let _ = (storyContent.state
             |> take(1)
             |> deliverOnMainQueue).startStandalone(next: { [weak self] storyContentState in
-                guard let self else {
+                guard let self, self.avatarStoryPeerId == storyPeerId else {
                     return
                 }
                 var transitionIn: StoryContainerScreen.TransitionIn?

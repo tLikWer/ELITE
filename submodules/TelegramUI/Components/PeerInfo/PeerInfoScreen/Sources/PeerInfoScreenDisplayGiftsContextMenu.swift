@@ -18,7 +18,7 @@ extension PeerInfoScreenNode {
         guard let controller = self.controller else {
             return
         }
-        guard let data = self.data else {
+        guard let data = self.data, !data.hasEliteProfileProjection else {
             return
         }
         

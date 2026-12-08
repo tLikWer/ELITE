@@ -30,9 +30,10 @@ extension ProfileSnapshot {
         }
 
         // The colour and the collectible look, as a group's.
+        let decorationPeer = data.eliteHeaderPeer ?? peer
         var emojiStatusFileId: Int64?
         var look: ProfileLook = .standard
-        if let emojiStatus = peer.emojiStatus {
+        if let emojiStatus = decorationPeer.emojiStatus {
             switch emojiStatus.content {
             case let .emoji(fileId):
                 emojiStatusFileId = fileId
@@ -41,7 +42,7 @@ extension ProfileSnapshot {
                 look = .colorful(ProfileBackdropColors(center: ProfileRGB(rgb24: innerColor), edge: ProfileRGB(rgb24: outerColor), text: ProfileRGB(rgb24: textColor)))
             }
         }
-        if case .standard = look, let profileColor = peer.profileColor {
+        if case .standard = look, let profileColor = decorationPeer.profileColor {
             let colors = context.peerNameColors.getProfile(profileColor, dark: presentationData.theme.overallDarkAppearance)
             look = profileColorLook(main: ProfileRGB(colors.main), secondary: colors.secondary.flatMap { ProfileRGB($0) })
         }
@@ -121,7 +122,7 @@ extension ProfileSnapshot {
             showsBalance: showsBalance,
             showsSettings: isCreator || isAdmin,
             // Today's card (PIT:869-882): manageDirect, with the card's data (the monoforum's).
-            showsDirectMessagesCard: channel.hasPermission(.manageDirect) && data.personalChannel != nil
+            showsDirectMessagesCard: !data.hasEliteProfileProjection && channel.hasPermission(.manageDirect) && data.personalChannel != nil
         )
 
         self.init(
@@ -262,7 +263,7 @@ private func profileChannelEditFacts(data: PeerInfoScreenData, channel: Telegram
         facts.autoTranslateLocked = false
     }
     // The card in edit mode (PIT:1347-1360): changeInfo, with its data.
-    facts.hasDirectMessagesCard = channel.hasPermission(.changeInfo) && data.personalChannel != nil
+    facts.hasDirectMessagesCard = !data.hasEliteProfileProjection && channel.hasPermission(.changeInfo) && data.personalChannel != nil
     if channel.linkedMonoforumId != nil {
         if case let .channel(monoforumPeer) = data.linkedMonoforumPeer {
             if let stars = monoforumPeer.sendPaidMessageStars {
