@@ -97,7 +97,7 @@ def validate(root=ROOT):
         require('"//submodules/EliteTools"' in read(path), f"Missing tools Bazel dependency in {path}")
     media = read(CORE / "TelegramEngine/Messages/EliteMediaEngine.swift")
     require("return enqueueMessages(account: self.account" in media, "Converted media must use the real account send pipeline")
-    require("synchronous: true" in media and "completedResourcePath(resource)" in media, "Verify local media before enqueue")
+    require("synchronous: true" in media and "completedResourceStoragePath(resource)" in media, "Verify local media before enqueue")
     ui = read("submodules/EliteTools/Sources/EliteToolsController.swift")
     require("EliteMediaTool" not in ui and "EliteMediaKind" not in ui, "Removed video tools must not reappear in settings")
     voice = read("submodules/TelegramUI/Sources/SharedMediaPlayer.swift")

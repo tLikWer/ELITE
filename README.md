@@ -2,7 +2,7 @@
 
 Сборки GitHub Actions: [Bazel IPA / TestFlight](elite/GITHUB_ACTIONS.md). Проверки кода запускаются при push в `elite`; подписанная iOS-сборка — вручную через Actions → **Elite iOS - Bazel IPA**.
 
-Elite — неофициальный клиент Telegram API на основе **официального Telegram-iOS 13.1.1**. Авторизация, чаты, группы, каналы, медиа, звонки и шесть iOS-расширений используют исходную реализацию Telegram. Добавлены описанные ниже настройки Elite. Backend и заглушки не добавлены.
+Elite — неофициальный клиент Telegram API на основе **официального Telegram-iOS 13.5**. Авторизация, чаты, группы, каналы, медиа, звонки и шесть iOS-расширений используют исходную реализацию Telegram. Добавлены описанные ниже настройки Elite. Backend и заглушки не добавлены.
 
 Это подготовленный исходный проект, **не проверенный на iPhone бинарник**. На Windows iOS/IPA не собирается. Результаты проверок: [elite/VERIFICATION.md](elite/VERIFICATION.md).
 
@@ -29,14 +29,14 @@ Elite — неофициальный клиент Telegram API на основе
 | Параметр | Значение |
 |---|---|
 | Upstream | https://github.com/TelegramMessenger/Telegram-iOS |
-| Тег | `release-13.1.1` |
-| Commit | `fb0e62ba8a147f0821da6aa63c09da7d79a10111` |
+| Тег | `release-13.5` |
+| Commit | `4334a025cfdfcbf10ed5d98d5f07914797e7c19f` |
 | Xcode / Bazel | `27.1` / `9.2.0`, SHA256 Bazel из `versions.json` |
 | Codemagic | Apple Silicon `mac_mini_m4`, macOS 27 |
 | Минимальная iOS | `15.0` |
 | Локальная ветка | `elite` |
 
-Все 13 Git-submodule скачаны на pinned commits, включая LFS wallet-engine. Остальные **macOS toolchains и Bazel archives** скачиваются в CI по upstream `MODULE.bazel` / `MODULE.bazel.lock`; они не выдаются за установленные на Windows. Проверки Xcode/Bazel не обходятся. [Образ Xcode 27.1](https://docs.codemagic.io/specs-macos/xcode-27-1/) проверен по документации Codemagic.
+Проект использует 14 Git-подмодулей. Проверка сборки сверяет их ревизии с указанным официальным коммитом. Остальные **macOS toolchains и Bazel archives** скачиваются в CI по upstream `MODULE.bazel` / `MODULE.bazel.lock`; они не выдаются за установленные на Windows. Проверки Xcode/Bazel не обходятся. [Образ Xcode 27.1](https://docs.codemagic.io/specs-macos/xcode-27-1/) проверен по документации Codemagic.
 
 ## 1. Ваши Telegram и Apple данные
 
@@ -126,4 +126,4 @@ publishing:
 
 [LICENSE](LICENSE), [NOTICE.md](NOTICE.md), [README.upstream.md](README.upstream.md). Сохранены лицензии библиотек и история авторства. Изменения Elite датированы 2026-10-26. При распространении укажите неофициальный характер клиента и Telegram API, предоставьте соответствующий исходный код без секретов.
 
-[Официальная сборка](https://github.com/TelegramMessenger/Telegram-iOS/tree/release-13.1.1), [API Terms](https://core.telegram.org/api/terms), [API ID](https://core.telegram.org/api/obtaining_api_id), [push](https://core.telegram.org/api/push-updates), [Codemagic signing](https://docs.codemagic.io/yaml-code-signing/alternative-code-signing-methods/), [Codemagic TestFlight](https://docs.codemagic.io/yaml-publishing/app-store-connect/).
+[Официальная сборка](https://github.com/TelegramMessenger/Telegram-iOS/tree/release-13.5), [API Terms](https://core.telegram.org/api/terms), [API ID](https://core.telegram.org/api/obtaining_api_id), [push](https://core.telegram.org/api/push-updates), [Codemagic signing](https://docs.codemagic.io/yaml-code-signing/alternative-code-signing-methods/), [Codemagic TestFlight](https://docs.codemagic.io/yaml-publishing/app-store-connect/).

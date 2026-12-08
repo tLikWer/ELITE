@@ -14,7 +14,7 @@ public final class EliteAutomationMessageTemplateStore {
 
     public init(account: Account) {
         self.account = account
-        self.directory = URL(fileURLWithPath: account.basePath).appendingPathComponent("elite-message-templates", isDirectory: true)
+        self.directory = eliteMessageTemplatesDirectory(accountBasePath: account.basePath)
     }
 
     private func file(_ id: String) throws -> URL {
@@ -153,7 +153,7 @@ public final class EliteAutomationMessageTemplateStore {
             for (index, value) in results.enumerated() { resolved[keys[index]] = value?.media }
             func updated(_ value: Media) -> Media { value.id.flatMap { resolved[$0] } ?? value }
             func page(_ value: InstantPage) -> InstantPage {
-                InstantPage(blocks: value.blocks, rawMedia: value.rawMedia.mapValues(updated), isComplete: value.isComplete, rtl: value.rtl, url: value.url, views: value.views)
+                InstantPage(blocks: value.blocks, rawMedia: value.rawMedia.mapValues(updated), isComplete: value.isComplete, rtl: value.rtl, url: value.url, views: value.views, noAnimatePaths: value.noAnimatePaths)
             }
             let updatedAttributes: [MessageAttribute] = attributes.map { attribute in
                 if let rich = attribute as? RichTextMessageAttribute { return RichTextMessageAttribute(instantPage: page(rich.instantPage), fullInstantPage: rich.fullInstantPage.map(page)) }
@@ -180,7 +180,7 @@ public final class EliteAutomationMessageTemplateStore {
         }
         func page(_ value: InstantPage) throws -> InstantPage {
             let media = try value.rawMedia.mapValues(copy)
-            return InstantPage(blocks: value.blocks, rawMedia: media, isComplete: value.isComplete, rtl: value.rtl, url: value.url, views: value.views)
+            return InstantPage(blocks: value.blocks, rawMedia: media, isComplete: value.isComplete, rtl: value.rtl, url: value.url, views: value.views, noAnimatePaths: value.noAnimatePaths)
         }
         do {
             var attributes: [MessageAttribute] = []

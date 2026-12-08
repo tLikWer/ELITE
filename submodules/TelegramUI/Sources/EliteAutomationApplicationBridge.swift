@@ -208,13 +208,28 @@ final class EliteAutomationApplicationBridge {
                 context.sharedContext.navigateToChat(accountId: context.account.id, peerId: peerId, messageId: nil)
                 completion(.success(.bool(true)))
             } else {
-                let disposable = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)) |> deliverOnMainQueue).start(next: { [weak context] peer in
-                    guard let context = context, let peer = peer,
-                          let controller = context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil) else { completion(.failure(EliteAutomationAdapterError("Profile is unavailable"))); return }
-                    context.sharedContext.presentGlobalController(controller, nil)
-                    completion(.success(.bool(true)))
+                let cancelled = Atomic(value: false)
+                let lookup = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)) |> deliverOnMainQueue).start(next: { [weak self, weak context] peer in
+                    Task { @MainActor [weak self, weak context] in
+                        guard !cancelled.with({ $0 }) else { return }
+                        guard let context, let peer else {
+                            completion(.failure(EliteAutomationAdapterError("Profile is unavailable")))
+                            return
+                        }
+                        let controller = await context.sharedContext.makePeerInfoController(context: context, updatedPresentationData: nil, peer: peer, mode: .generic, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil)
+                        guard !cancelled.with({ $0 }) else { return }
+                        guard let controller, self?.primaryAccount == context.account.id.int64 else {
+                            completion(.failure(EliteAutomationAdapterError("Profile is unavailable")))
+                            return
+                        }
+                        context.sharedContext.presentGlobalController(controller, nil)
+                        completion(.success(.bool(true)))
+                    }
                 })
-                return EACancellation { disposable.dispose() }
+                return EACancellation {
+                    _ = cancelled.swap(true)
+                    lookup.dispose()
+                }
             }
         default: completion(.failure(EliteAutomationAdapterError("This action is not available")))
         }

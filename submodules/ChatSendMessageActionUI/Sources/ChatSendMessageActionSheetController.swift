@@ -13,6 +13,20 @@ import WallpaperBackgroundNode
 
 public enum SendMessageActionSheetControllerParams {
     public final class SendMessage {
+        /// The chat's "Always use in this chat" AI rewrite: while it is on, the menu turns it off; otherwise it opens the
+        /// AI Editor (where it is turned on). The menu closes either way.
+        public final class AIRewrite {
+            public let isOn: Bool
+            public let open: () -> Void
+            public let turnOff: () -> Void
+
+            public init(isOn: Bool, open: @escaping () -> Void, turnOff: @escaping () -> Void) {
+                self.isOn = isOn
+                self.open = open
+                self.turnOff = turnOff
+            }
+        }
+
         public let isScheduledMessages: Bool
         public let mediaPreview: ChatSendMessageContextScreenMediaPreview?
         public let mediaCaptionIsAbove: (Bool, (Bool) -> Void)?
@@ -28,6 +42,7 @@ public enum SendMessageActionSheetControllerParams {
         public let threadId: Int64?
         public let replyToMessageId: EngineMessageReplySubject?
         public let allowsTextSequences: Bool
+        public let aiRewrite: AIRewrite?
         
         public init(
             isScheduledMessages: Bool,
@@ -44,7 +59,8 @@ public enum SendMessageActionSheetControllerParams {
             isMonoforum: Bool,
             threadId: Int64? = nil,
             replyToMessageId: EngineMessageReplySubject? = nil,
-            allowsTextSequences: Bool = false
+            allowsTextSequences: Bool = false,
+            aiRewrite: AIRewrite? = nil
         ) {
             self.isScheduledMessages = isScheduledMessages
             self.mediaPreview = mediaPreview
@@ -61,6 +77,7 @@ public enum SendMessageActionSheetControllerParams {
             self.threadId = threadId
             self.replyToMessageId = replyToMessageId
             self.allowsTextSequences = allowsTextSequences
+            self.aiRewrite = aiRewrite
         }
     }
     

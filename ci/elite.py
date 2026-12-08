@@ -199,7 +199,12 @@ def validate():
     status = capture(["git", "submodule", "status", "--recursive"])
     # capture().strip() removes the first leading space; inspect all other status markers.
     require(not any(line[:1] in "-+U" for line in status.splitlines()), "Some submodules are missing or not at the pinned commit")
-    require(len(status.splitlines()) == 12, "Unexpected submodule inventory; review the upstream update")
+
+    def pinned_modules(revision):
+        entries = capture(["git", "ls-tree", "-r", revision], binary=True).splitlines()
+        return {entry for entry in entries if entry.startswith(b"160000 commit ")}
+
+    require(pinned_modules("HEAD") == pinned_modules(upstream), "Submodule paths or commits differ from the pinned upstream release")
     modules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     require("url=../" not in modules and "url = ../" not in modules, "Relative Git URLs break personal forks")
     build = (ROOT / "Telegram/BUILD").read_text(encoding="utf-8")
@@ -208,6 +213,7 @@ def validate():
     for target in ["ShareExtension", "NotificationContentExtension", "NotificationServiceExtension", "IntentsExtension", "WidgetExtension", "BroadcastUploadExtension"]:
         require('name = "' + target + '"' in build, f"Missing {target}")
     versions = read_json(ROOT / "versions.json")
+    require(settings["upstream_tag"] == "release-" + versions["app"], "App version differs from the pinned Telegram release")
     yaml = (ROOT / "codemagic.yaml").read_text(encoding="utf-8")
     require('xcode: "' + versions["xcode"] + '"' in yaml, "Codemagic Xcode does not match versions.json")
     require(not re.search(r"^\s*triggering:", yaml, re.M), "Automatic triggers must remain opt-in")
@@ -232,7 +238,7 @@ def validate():
         write_json(path, config)
         parsed = build_configuration_from_json(str(path))
         require(parsed.bundle_id == settings["bundle_id"] and parsed.enable_siri and parsed.enable_icloud, "Upstream configuration parser mismatch")
-    print(f"PASS: upstream {upstream[:12]}, 12 pinned submodules, branding, six iOS extensions, Xcode pin and upstream configuration parser")
+    print(f"PASS: upstream {upstream[:12]}, {len(status.splitlines())} pinned submodules, branding, six iOS extensions, Xcode pin and upstream configuration parser")
 
 
 def prepare():

@@ -40,7 +40,7 @@ class EliteFeatureAuditTests(unittest.TestCase):
         file.write_text(source.replace(old, new), encoding="utf-8")
 
     def test_current_schema_and_every_reviewed_call_are_covered(self):
-        self.assertEqual(self.result, {"receipt_methods": 10, "reviewed_receipt_calls": 30, "reviewed_files": 9})
+        self.assertEqual(self.result, {"receipt_methods": 10, "reviewed_receipt_calls": 28, "reviewed_files": 9})
 
     def test_manual_read_cannot_become_transport_default(self):
         root = self.fixture()
@@ -75,7 +75,7 @@ class EliteFeatureAuditTests(unittest.TestCase):
 
     def test_alternate_request_transport_cannot_bypass_guard(self):
         root = self.fixture()
-        self.mutate(root, CORE / "TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift", "network.request(Api.functions.messages.readDiscussion", "worker.request(Api.functions.messages.readDiscussion")
+        self.mutate(root, CORE / "State/Core/SyncCoreReadStateExecutors.swift", "network.request(Api.functions.messages.readDiscussion", "worker.request(Api.functions.messages.readDiscussion")
         with self.assertRaisesRegex(ValueError, "bypasses guarded"):
             validate(root)
 

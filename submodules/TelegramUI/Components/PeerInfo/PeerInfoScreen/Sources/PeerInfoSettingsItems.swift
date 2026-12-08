@@ -1,3 +1,4 @@
+import EliteTools
 import Foundation
 import UIKit
 import Display
@@ -13,6 +14,8 @@ import DeviceAccess
 import TelegramStringFormatting
 import PeerNameColorItem
 import WalletContext
+import NewsFeedSupport
+import PeerInfoData
 
 enum SettingsSection: Int, CaseIterable {
     case edit
@@ -257,11 +260,18 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 2, text: presentationData.strings.CallSettings_RecentCalls, icon: PresentationResourcesSettings.recentCalls, action: {
         interaction.openSettings(.recentCalls)
     }))
-    // Contacts live here rather than in the tab bar, which News took; so does its tab's "!" for contacts access.
-    let contactsWarning = data.globalSettings?.contactsWarning ?? false
-    items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 21, label: contactsWarning ? .badge("!", presentationData.theme.list.itemDestructiveColor) : .none, text: presentationData.strings.Contacts_Title, icon: PresentationResourcesSettings.contacts, action: {
-        interaction.openSettings(.contacts)
-    }))
+    // Premium from the settings data's own account peer, which rebuilds these rows: `context.isPremium` follows it later,
+    // so a purchase made here would leave Contacts' row out while the tab bar already swapped Contacts for News.
+    var isAccountPremium = context.isPremium
+    if case let .user(user) = data.peer {
+        isAccountPremium = user.isPremium
+    }
+    if isNewsFeedEnabled(appConfiguration: context.currentAppConfiguration.with { $0 }, isPremium: isAccountPremium) {
+        let contactsWarning = data.globalSettings?.contactsWarning ?? false
+        items[.shortcuts]!.append(PeerInfoScreenDisclosureItem(id: 21, label: contactsWarning ? .badge("!", presentationData.theme.list.itemDestructiveColor) : .none, text: presentationData.strings.Contacts_Title, icon: PresentationResourcesSettings.contacts, action: {
+            interaction.openSettings(.contacts)
+        }))
+    }
     
     let devicesLabel: String
     if let settings = data.globalSettings, let otherSessionsCount = settings.otherSessionsCount {
@@ -393,22 +403,6 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
         }
     }
     return result
-}
-
-func eliteActivityModeTitle(_ mode: EliteActivityMode, isRussian: Bool) -> String {
-    switch mode {
-    case .normal: return isRussian ? "Обычная" : "Normal"
-    case .hidden: return isRussian ? "Скрывать активность" : "Hide activity"
-    case .typing: return isRussian ? "Печатает" : "Typing"
-    case .recordingVoice: return isRussian ? "Записывает голосовое" : "Recording voice"
-    case .uploadingPhoto: return isRussian ? "Отправляет фото" : "Sending photo"
-    case .uploadingVideo: return isRussian ? "Отправляет видео" : "Sending video"
-    case .uploadingFile: return isRussian ? "Отправляет файл" : "Sending file"
-    case .playingGame: return isRussian ? "Играет" : "Playing game"
-    case .recordingVideoMessage: return isRussian ? "Записывает видеосообщение" : "Recording video message"
-    case .uploadingVideoMessage: return isRussian ? "Отправляет видеосообщение" : "Sending video message"
-    case .choosingSticker: return isRussian ? "Выбирает стикер" : "Choosing sticker"
-    }
 }
 
 func settingsEditingItems(data: PeerInfoScreenData?, state: PeerInfoState, context: AccountContext, presentationData: PresentationData, interaction: PeerInfoInteraction, isMyProfile: Bool) -> [(AnyHashable, [PeerInfoScreenItem])] {

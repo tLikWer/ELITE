@@ -14,7 +14,11 @@ private final class MediaResourceDataCopyFile : MediaResourceDataFetchCopyLocalI
     }
     func copyTo(url: URL) -> Bool {
         do {
-            try FileManager.default.copyItem(at: URL(fileURLWithPath: self.path), to: url)
+            if MediaBoxContent.isProtected(path: self.path) {
+                try MediaBoxContent.copyItem(atPath: self.path, toPath: url.path)
+            } else {
+                try FileManager.default.copyItem(at: URL(fileURLWithPath: self.path), to: url)
+            }
             return true
         } catch {
             return false

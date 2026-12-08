@@ -166,7 +166,7 @@ extension EliteAutomationService {
         } |> deliverOnMainQueue).start(next: { [weak self] photo in
             guard let self = self, let (peer, photo) = photo else { completion(.failure(EliteAutomationAdapterError("Your profile photo has changed or was removed"))); return }
             let fetched: Signal<Bool, NoError>
-            if account.postbox.mediaBox.completedResourcePath(photo.resource) != nil { fetched = .single(true) }
+            if account.postbox.mediaBox.completedResourceStoragePath(photo.resource) != nil { fetched = .single(true) }
             else {
                 fetched = fetchedMediaResource(mediaBox: account.postbox.mediaBox, userLocation: .peer(account.peerId), userContentType: .other, reference: .avatar(peer: peer, resource: photo.resource), reportResultStatus: true)
                 |> map { _ in true }
@@ -179,10 +179,10 @@ extension EliteAutomationService {
                 return account.postbox.transaction { transaction -> Result<EAValue, Error> in
                     do {
                         guard let user = transaction.getPeer(account.peerId) as? TelegramUser, user.photo.contains(where: { $0.resource.id.stringRepresentation == token.resourceId }),
-                              account.postbox.mediaBox.completedResourcePath(photo.resource) != nil else { throw EliteAutomationAdapterError("Your profile photo changed while it was loading") }
+                              account.postbox.mediaBox.completedResourceStoragePath(photo.resource) != nil else { throw EliteAutomationAdapterError("Your profile photo changed while it was loading") }
                         let local = LocalFileMediaResource(fileId: Int64.random(in: 1 ... Int64.max))
                         account.postbox.mediaBox.copyResourceData(from: photo.resource.id, to: local.id, synchronous: true)
-                        guard account.postbox.mediaBox.completedResourcePath(local) != nil else { throw EliteAutomationAdapterError("The profile photo could not be prepared") }
+                        guard account.postbox.mediaBox.completedResourceStoragePath(local) != nil else { throw EliteAutomationAdapterError("The profile photo could not be prepared") }
                         let representation = TelegramMediaImageRepresentation(dimensions: photo.dimensions, resource: local, progressiveSizes: [], immediateThumbnailData: photo.immediateThumbnailData, hasVideo: false, isPersonal: false)
                         let image = TelegramMediaImage(imageId: MediaId(namespace: Namespaces.Media.LocalImage, id: Int64.random(in: 1 ... Int64.max)), representations: [representation], immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: [])
                         return .success(try self.enqueueAutomationMedia(.standalone(media: image), originalCaption: "", originalAttributes: [], target: target, request: request, transaction: transaction))

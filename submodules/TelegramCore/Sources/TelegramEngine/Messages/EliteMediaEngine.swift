@@ -19,7 +19,7 @@ public extension TelegramEngine.Messages {
             let id = Int64.random(in: Int64.min ... Int64.max)
             let resource = LocalFileMediaResource(fileId: id)
             self.account.postbox.mediaBox.storeResourceData(resource.id, data: data, synchronous: true)
-            guard self.account.postbox.mediaBox.completedResourcePath(resource) != nil else {
+            guard self.account.postbox.mediaBox.completedResourceStoragePath(resource) != nil else {
                 subscriber.putError(.unavailable)
                 return EmptyDisposable
             }

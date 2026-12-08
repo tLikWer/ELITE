@@ -56,13 +56,31 @@ class LocalMessageTemplates(unittest.TestCase):
 
     def test_durable_media_includes_rich_pages_and_custom_emoji(self):
         text = source("submodules/TelegramCore/Sources/TelegramEngine/EliteAutomationMessageTemplates.swift")
-        self.assertIn('account.basePath).appendingPathComponent("elite-message-templates"', text)
+        self.assertIn("eliteMessageTemplatesDirectory(accountBasePath: account.basePath)", text)
         self.assertIn("options: .atomic", text)
         self.assertIn("destinationDirectory: directory.path", text)
         self.assertIn("rich.instantPage.rawMedia.values", text)
         self.assertIn("inlineStickers.values.map(copy)", text)
         self.assertIn("AutoclearTimeoutMessageAttribute", text)
         self.assertIn("map.liveBroadcastingTimeout == nil", text)
+
+    def test_media_replacement_preserves_rich_block_animation_settings(self):
+        text = source("submodules/TelegramCore/Sources/TelegramEngine/EliteAutomationMessageTemplates.swift")
+        copies = [line for line in text.splitlines() if "InstantPage(blocks: value.blocks" in line]
+        self.assertEqual(len(copies), 2)
+        for line in copies:
+            self.assertIn("noAnimatePaths: value.noAnimatePaths", line)
+
+    def test_protected_assets_use_account_key_after_cache_eviction(self):
+        account = source("submodules/TelegramCore/Sources/Account/Account.swift")
+        assets = source("submodules/TelegramCore/Sources/TelegramEngine/Messages/EliteExpiringMessages.swift")
+        fetch = source("submodules/TelegramCore/Sources/State/Fetch.swift")
+        self.assertIn("eliteRegisterMediaDirectories(postbox: postbox, accountBasePath: basePath)", account)
+        self.assertIn("protect(directory: eliteMessageTemplatesDirectory(accountBasePath: accountBasePath).path)", assets)
+        self.assertIn("protect(directory: elitePreservedMediaDirectory(postbox.mediaBox))", assets)
+        self.assertIn("MediaBoxContent.contentSize(path: path)", assets)
+        self.assertIn("mediaBox.encryption.encryptFile(from: source, to: destination, cipher: cipher)", assets)
+        self.assertIn("MediaBoxContent.copyItem(atPath: self.path, toPath: url.path)", fetch)
 
 
 if __name__ == "__main__":

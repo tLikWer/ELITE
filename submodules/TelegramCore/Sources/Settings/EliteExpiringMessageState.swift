@@ -26,15 +26,22 @@ struct EliteExpiringMessageQueue: Codable, Equatable {
 
 /// Lives beside the media cache, so automatic cache cleanup cannot remove these originals.
 enum ElitePersistentMediaStore {
-    static func copy(source: String, directory: String) throws -> (path: String, size: Int64) {
+    static func copy(
+        source: String,
+        directory: String,
+        contentSize: (String) throws -> Int64 = { path in
+            (try FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.int64Value ?? 0
+        },
+        copyFile: (String, String) throws -> Void = FileManager.default.copyItem(atPath:toPath:)
+    ) throws -> (path: String, size: Int64) {
         let manager = FileManager.default
-        let size = (try manager.attributesOfItem(atPath: source)[.size] as? NSNumber)?.int64Value ?? 0
+        let size = try contentSize(source)
         guard size > 0 else { throw CocoaError(.fileReadCorruptFile) }
         try manager.createDirectory(atPath: directory, withIntermediateDirectories: true, attributes: nil)
         let destination = (directory as NSString).appendingPathComponent(UUID().uuidString)
         do {
-            try manager.copyItem(atPath: source, toPath: destination)
-            let copiedSize = (try manager.attributesOfItem(atPath: destination)[.size] as? NSNumber)?.int64Value
+            try copyFile(source, destination)
+            let copiedSize = try contentSize(destination)
             guard copiedSize == size else { throw CocoaError(.fileWriteUnknown) }
             return (destination, size)
         } catch {

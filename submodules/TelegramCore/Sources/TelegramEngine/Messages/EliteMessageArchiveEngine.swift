@@ -156,9 +156,6 @@ func eliteRetainDeletedMessage(_ id: MessageId, transaction: Transaction, archiv
         var attributes = message.attributes.filter { !($0 is ReplyMarkupMessageAttribute) && !($0 is ReactionsMessageAttribute) }
         attributes.append(EliteDeletedMessageAttribute(deletedAt: Int32(Date().timeIntervalSince1970)))
         var tags = message.tags
-        tags.remove(.unseenPersonalMessage)
-        tags.remove(.unseenReaction)
-        tags.remove(.unseenPollVote)
         tags.remove(.pinned)
         return .update(StoreMessage(id: message.id, customStableId: nil, globallyUniqueId: message.globallyUniqueId, groupingKey: message.groupingKey, threadId: message.threadId, timestamp: message.timestamp, flags: StoreMessageFlags(message.flags), tags: tags, globalTags: message.globalTags, localTags: message.localTags, forwardInfo: message.forwardInfo.map { StoreMessageForwardInfo(authorId: $0.author?.id, sourceId: $0.source?.id, sourceMessageId: $0.sourceMessageId, date: $0.date, authorSignature: $0.authorSignature, psaType: $0.psaType, flags: $0.flags) }, authorId: message.author?.id, text: message.text, attributes: attributes, media: message.media))
     })

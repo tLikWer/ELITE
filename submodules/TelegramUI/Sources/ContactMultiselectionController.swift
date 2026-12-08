@@ -44,6 +44,7 @@ class ContactMultiselectionControllerImpl: ViewController, ContactMultiselection
     }
     
     var dismissed: (() -> Void)?
+    var didDisappear: (() -> Void)?
 
     private var _ready = Promise<Bool>()
     private var _limitsReady = Promise<Bool>()
@@ -819,6 +820,8 @@ class ContactMultiselectionControllerImpl: ViewController, ContactMultiselection
     
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        
+        self.didDisappear?()
         
         switch self.contactsNode.contentNode {
         case let .contacts(contactsNode):

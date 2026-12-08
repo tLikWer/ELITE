@@ -56,21 +56,9 @@ extension PeerInfoScreenNode {
         case .eliteTools:
             push(eliteToolsController(context: self.context))
         case .eliteActivity:
-            let isRussian = self.presentationData.strings.baseLanguageCode.lowercased().hasPrefix("ru")
-            let settings = self.context.account.network.eliteSettings
-            let sheet = ActionSheetController(presentationData: self.presentationData)
-            let choices: [ActionSheetItem] = EliteActivityMode.allCases.map { mode in
-                let title = (settings.activityMode == mode ? "✓ " : "") + eliteActivityModeTitle(mode, isRussian: isRussian)
-                return ActionSheetButtonItem(title: title, action: { [weak self, weak sheet] in
-                    settings.activityMode = mode
-                    sheet?.dismissAnimated()
-                    self?.interaction.requestLayout(false)
-                })
-            }
-            sheet.setItemGroups([
-                ActionSheetItemGroup(items: choices),
-                ActionSheetItemGroup(items: [ActionSheetButtonItem(title: self.presentationData.strings.Common_Cancel, action: { [weak sheet] in sheet?.dismissAnimated() })])
-            ])
+            let sheet = eliteActivitySettingsSheet(context: self.context, updated: { [weak self] in
+                self?.interaction.requestLayout(false)
+            })
             self.controller?.present(sheet, in: .window(.root), with: ViewControllerPresentationArguments(presentationAnimation: .modalSheet))
         case .avatar:
             self.controller?.openAvatarForEditing()
@@ -79,17 +67,20 @@ extension PeerInfoScreenNode {
         case .proxy:
             self.controller?.push(proxySettingsController(context: self.context))
         case .profile:
-            self.controller?.push(PeerInfoScreenImpl(
-                context: self.context,
-                updatedPresentationData: self.controller?.updatedPresentationData,
-                peerId: self.context.account.peerId,
-                avatarInitiallyExpanded: false,
-                isOpenedFromChat: false,
-                reactionSourceMessageId: nil,
-                callMessages: [],
-                isMyProfile: true,
-                profileGiftsContext: self.data?.profileGiftsContext
-            ))
+            // My Profile through the profile factory like every other entry (Profile v2, slice 7b): it no longer reuses
+            // Settings' gifts context, which today's reset and reloaded under Settings' header (O §11 #3).
+            guard let peer = self.data?.peer else {
+                return
+            }
+            let context = self.context
+            Task { @MainActor [weak self] in
+                guard let self else {
+                    return
+                }
+                context.sharedContext.pushPeerInfoController(context: context, updatedPresentationData: self.controller?.updatedPresentationData, peer: peer, mode: .myProfile, avatarInitiallyExpanded: false, fromChat: false, requestsContext: nil, source: self.controller, push: { [weak self] controller in
+                    self?.controller?.push(controller)
+                })
+            }
         case .stories:
             push(PeerInfoStoryGridScreen(context: self.context, peerId: self.context.account.peerId, scope: .saved))
         case .savedMessages:
@@ -105,7 +96,7 @@ extension PeerInfoScreenNode {
         case .recentCalls:
             push(CallListController(context: context, mode: .navigation))
         case .contacts:
-            push(ContactsController(context: context))
+            push(ContactsController(context: context, mode: .navigation))
         case .devices:
             let _ = (self.activeSessionsContextAndCount.get()
             |> take(1)
@@ -289,7 +280,28 @@ extension PeerInfoScreenNode {
             }
         case .wallet:
             guard WalletConfiguration.with(appConfiguration: self.context.currentAppConfiguration.with { $0 }).isAvailable else {
-                self.controller?.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: self.presentationData.strings.Wallet_Unavailable, timeout: nil, customUndoText: nil), action: { _ in return false }), in: .window(.root))
+                // `wallet_available` can be stale (the `updateConfig` that turns it on is not replayed to an app that
+                // was offline, and the periodic refresh is hourly), so the server is asked once before saying so.
+                if self.isRefreshingWalletAvailability {
+                    return
+                }
+                self.isRefreshingWalletAvailability = true
+                let _ = (self.context.engine.accountData.refreshedAppConfiguration()
+                |> map(Optional.init)
+                |> timeout(5.0, queue: Queue.mainQueue(), alternate: .single(nil))
+                |> deliverOnMainQueue).start(next: { [weak self] appConfiguration in
+                    guard let self else {
+                        return
+                    }
+                    self.isRefreshingWalletAvailability = false
+                    if let appConfiguration, WalletConfiguration.with(appConfiguration: appConfiguration).isAvailable {
+                        // The context's own copy follows the stored one asynchronously.
+                        let _ = self.context.currentAppConfiguration.swap(appConfiguration)
+                        push(self.context.sharedContext.makeWalletScreen(context: self.context))
+                    } else {
+                        self.controller?.present(UndoOverlayController(presentationData: self.presentationData, content: .info(title: nil, text: self.presentationData.strings.Wallet_Unavailable, timeout: nil, customUndoText: nil), action: { _ in return false }), in: .window(.root))
+                    }
+                })
                 return
             }
             push(self.context.sharedContext.makeWalletScreen(context: self.context))

@@ -80,6 +80,7 @@ public final class AvatarComponent: Component {
     /// Whether the photo is decoded on the main thread as the view is updated. A view built ahead of being
     /// shown (a list row entering during a scroll) can pass false and stay blank until it loads.
     let synchronousLoad: Bool
+    let usesLocalAppearance: Bool
 
     public init(
         context: AccountContext,
@@ -89,7 +90,8 @@ public final class AvatarComponent: Component {
         overrideImage: AvatarNodeImageOverride? = nil,
         icon: AnyComponent<Empty>? = nil,
         size: CGSize? = nil,
-        synchronousLoad: Bool = true
+        synchronousLoad: Bool = true,
+        usesLocalAppearance: Bool = false
     ) {
         self.context = context
         self.theme = theme
@@ -98,6 +100,7 @@ public final class AvatarComponent: Component {
         self.overrideImage = overrideImage
         self.icon = icon
         self.size = size
+        self.usesLocalAppearance = usesLocalAppearance
         self.synchronousLoad = synchronousLoad
     }
 
@@ -123,7 +126,7 @@ public final class AvatarComponent: Component {
         if lhs.size != rhs.size {
             return false
         }
-        if lhs.synchronousLoad != rhs.synchronousLoad {
+        if lhs.synchronousLoad != rhs.synchronousLoad || lhs.usesLocalAppearance != rhs.usesLocalAppearance {
             return false
         }
         return true
@@ -133,6 +136,7 @@ public final class AvatarComponent: Component {
     /// drawn by the same routine) and `imageLayer` its `ImageNode` (the photo). The update follows `AvatarNode.frame`
     /// and `ContentNode.setPeer(context:…)` step by step.
     public final class View: UIView {
+        private var localAvatar: AvatarNode?
         private let contentView: UIView
         private let imageLayer: AvatarComponentImageLayer
         private var icon: ComponentView<Empty>?
@@ -211,6 +215,23 @@ public final class AvatarComponent: Component {
             var clipStyle: AvatarNodeClipStyle = .round
             if case .roundedRect = component.clipStyle {
                 clipStyle = .roundedRect
+            }
+
+            if component.usesLocalAppearance {
+                let avatar = self.localAvatar ?? AvatarNode(font: self.font)
+                if self.localAvatar == nil {
+                    self.localAvatar = avatar
+                    avatar.isUserInteractionEnabled = false
+                    self.insertSubview(avatar.view, aboveSubview: self.contentView)
+                }
+                self.contentView.isHidden = true
+                avatar.frame = CGRect(origin: .zero, size: size)
+                avatar.setPeer(context: component.context, theme: component.theme, peer: component.peer, overrideImage: component.overrideImage, clipStyle: clipStyle, synchronousLoad: component.synchronousLoad, displayDimensions: size, cutoutRect: cutoutRect)
+                return size
+            } else if let avatar = self.localAvatar {
+                avatar.view.removeFromSuperview()
+                self.localAvatar = nil
+                self.contentView.isHidden = false
             }
 
             // `AvatarNode.frame`: only a new size lays the content out again, and it redraws the placeholder.

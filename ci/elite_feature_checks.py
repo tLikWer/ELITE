@@ -22,11 +22,11 @@ REVIEWED_CALLS = {
     "State/AccountViewTracker.swift": 2,
     "State/ManagedConsumePersonalMessagesActions.swift": 4,
     "State/ManagedSynchronizeConsumeMessageContentsOperations.swift": 2,
-    "State/ManagedSynchronizeMarkAllUnseenPersonalMessagesOperations.swift": 4,
+    "State/MessageCounterExecutors.swift": 3,
     "State/SynchronizePeerReadState.swift": 3,
-    "TelegramEngine/Messages/ApplyMaxReadIndexInteractively.swift": 6,
+    "State/Core/SyncCoreReadStateExecutors.swift": 5,
     "TelegramEngine/Messages/MarkAllChatsAsRead.swift": 2,
-    "TelegramEngine/Messages/ReplyThreadHistory.swift": 2,
+    "State/PendingThreadReads.swift": 2,
     "TelegramEngine/Messages/EliteReadMessage.swift": 5,
 }
 

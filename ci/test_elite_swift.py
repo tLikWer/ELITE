@@ -294,7 +294,7 @@ def main():
             ROOT / 'submodules/TelegramUI/Components/Chat/ChatMessageTextBubbleContentNode/Sources/ChatMessageTextBubbleContentNode.swift',
             ROOT / 'submodules/TelegramUI/Components/Gifts/GiftViewScreen/Sources/GiftViewScreen.swift',
             ROOT / 'submodules/TelegramUI/Components/MediaManager/PeerMessagesMediaPlaylist/Sources/PeerMessagesMediaPlaylist.swift',
-            ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoScreen/Sources/PeerInfoData.swift',
+            ROOT / 'submodules/TelegramUI/Components/PeerInfo/PeerInfoData/Sources/PeerInfoData.swift',
             ROOT / 'submodules/TelegramUI/Components/ShareScreen/Sources/ShareScreen.swift',
             ROOT / 'submodules/TelegramUI/Sources/Chat/ChatControllerOpenPollContextMenu.swift',
             ROOT / 'submodules/TelegramUI/Sources/Chat/ChatControllerOpenTodoContextMenu.swift',

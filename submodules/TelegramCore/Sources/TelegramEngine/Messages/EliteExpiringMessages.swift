@@ -36,15 +36,15 @@ final class ElitePreservedMessageAttribute: MessageContentOverrideAttribute {
 
 /// Runs for every Postbox rewrite, including history pages and server expiry updates.
 func eliteMergePreservedMessageAttributes(previous: [MessageAttribute], updated: inout [MessageAttribute]) {
+    if let deleted = previous.first(where: { $0 is EliteDeletedMessageAttribute }), !updated.contains(where: { $0 is EliteDeletedMessageAttribute }) {
+        updated.append(deleted)
+    }
     guard let preserved = (updated.first { $0 is ElitePreservedMessageAttribute }
         ?? previous.first { $0 is ElitePreservedMessageAttribute }) as? ElitePreservedMessageAttribute else { return }
     updated.removeAll { $0 is ElitePreservedMessageAttribute || $0 is AutoremoveTimeoutMessageAttribute
         || $0 is AutoclearTimeoutMessageAttribute || $0 is TextEntitiesMessageAttribute || $0 is RichTextMessageAttribute }
     updated.append(preserved)
     updated.append(contentsOf: preserved.contentAttributes)
-    if let deleted = previous.first(where: { $0 is EliteDeletedMessageAttribute }), !updated.contains(where: { $0 is EliteDeletedMessageAttribute }) {
-        updated.append(deleted)
-    }
 }
 
 private extension EliteExpiringMessageQueue.Entry {
@@ -118,7 +118,7 @@ private func eliteFetchPreservedMedia(account: Account, message: Message, media:
     var signals: [Signal<Bool, NoError>] = []
     for item in media {
         for resource in eliteRequiredResources(item) {
-            if account.postbox.mediaBox.completedResourcePath(resource) != nil { continue }
+            if account.postbox.mediaBox.completedResourceStoragePath(resource) != nil { continue }
             signals.append(fetchedMediaResource(mediaBox: account.postbox.mediaBox, userLocation: .peer(message.id.peerId),
                 userContentType: .other, reference: .media(media: .message(message: MessageReference(message), media: item), resource: resource),
                 reportResultStatus: true, continueInBackground: true)
@@ -131,15 +131,37 @@ private func eliteFetchPreservedMedia(account: Account, message: Message, media:
         |> timeout(120.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(false))
 }
 
+private func elitePreservedMediaDirectory(_ mediaBox: MediaBox) -> String {
+    URL(fileURLWithPath: mediaBox.basePath).deletingLastPathComponent().appendingPathComponent("elite-preserved-media").path
+}
+
+func eliteMessageTemplatesDirectory(accountBasePath: String) -> URL {
+    URL(fileURLWithPath: accountBasePath).appendingPathComponent("elite-message-templates", isDirectory: true)
+}
+
+func eliteRegisterMediaDirectories(postbox: Postbox, accountBasePath: String) {
+    postbox.mediaBox.protect(directory: elitePreservedMediaDirectory(postbox.mediaBox))
+    postbox.mediaBox.protect(directory: eliteMessageTemplatesDirectory(accountBasePath: accountBasePath).path)
+}
+
 func eliteCopyPreservedMedia(media: [Media], mediaBox: MediaBox, destinationDirectory: String? = nil, preserveMediaIds: Bool = false) throws -> (media: [Media], paths: [String]) {
-    let directory = destinationDirectory ?? URL(fileURLWithPath: mediaBox.basePath).deletingLastPathComponent().appendingPathComponent("elite-preserved-media").path
+    let directory = destinationDirectory ?? elitePreservedMediaDirectory(mediaBox)
     var paths: [String] = []
     var resources: [MediaResourceId: TelegramMediaResource] = [:]
     func copy(_ resource: TelegramMediaResource) throws -> TelegramMediaResource {
         if let existing = resources[resource.id] { return existing }
         let localPath = (resource as? LocalFileReferenceMediaResource)?.localFilePath
-        guard let source = mediaBox.completedResourcePath(resource) ?? localPath.flatMap({ FileManager.default.fileExists(atPath: $0) ? $0 : nil }) else { throw CocoaError(.fileNoSuchFile) }
-        let result = try ElitePersistentMediaStore.copy(source: source, directory: directory)
+        guard let source = mediaBox.completedResourceStoragePath(resource) ?? localPath.flatMap({ FileManager.default.fileExists(atPath: $0) ? $0 : nil }) else { throw CocoaError(.fileNoSuchFile) }
+        let result = try ElitePersistentMediaStore.copy(source: source, directory: directory, contentSize: { path in
+            guard let size = MediaBoxContent.contentSize(path: path) else { throw CocoaError(.fileReadCorruptFile) }
+            return size
+        }, copyFile: { source, destination in
+            if !MediaBoxContent.isProtected(path: source), mediaBox.encryptWrites {
+                guard let cipher = mediaBox.encryption.writeCipher(), mediaBox.encryption.encryptFile(from: source, to: destination, cipher: cipher) else { throw CocoaError(.fileWriteUnknown) }
+            } else {
+                try FileManager.default.copyItem(atPath: source, toPath: destination)
+            }
+        })
         paths.append(result.path)
         let local = LocalFileReferenceMediaResource(localFilePath: result.path, randomId: Int64.random(in: 1 ... Int64.max), size: result.size)
         mediaBox.copyResourceData(from: resource.id, to: local.id, synchronous: true)

@@ -31,6 +31,7 @@ def evaluate_rule_arguments():
                      telegram_app_specific_url_scheme=settings["url_scheme"],
                      telegram_team_id="TESTTEAM01", telegram_aps_environment="production",
                      telegram_enable_icloud=True, telegram_enable_siri=True,
+                     telegram_has_widget_runtime_extension=False,
                      telegram_use_xcode_managed_codesigning=False, telegram_bazel_path="/test/bazel")
     exec(compile(tree, "Telegram/BUILD (portable template check)", "exec"), namespace)
     return rules

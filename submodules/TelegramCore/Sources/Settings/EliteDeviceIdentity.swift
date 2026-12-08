@@ -16,7 +16,7 @@ public struct EliteDeviceIdentity: Equatable {
 
     /// Used before the first MTProto context of a new login exists. No device lookup is needed.
     static let loginDefault = EliteDeviceIdentity(values: [
-        "deviceModel": "iPhone", "systemVersion": "18.0", "appVersion": "13.2",
+        "deviceModel": "iPhone", "systemVersion": "18.0", "appVersion": "13.5",
         "systemLangCode": "en", "langCode": "en"
     ])
 
@@ -45,7 +45,7 @@ public struct EliteDeviceIdentity: Equatable {
                       "iPhone 8 Plus", "iPhone 8", "iPhone SE (3rd generation)", "iPhone SE (2nd generation)", "iPhone SE",
                       "iPad Pro", "iPad Air", "iPad mini", "iPad", "MacBook Pro", "MacBook Air", "iMac", "Samsung Galaxy", "Google Pixel", "Android", "Desktop"]
         case .systemVersion: values = ["27.0", "26.5", "26.0", "18.0", "17.0", "16.0", "15.0"]
-        case .appVersion: values = ["13.2", "13.1", "13.0", "12.9", "12.8"]
+        case .appVersion: values = ["13.5", "13.4", "13.3", "13.2", "13.1", "13.0", "12.9", "12.8"]
         case .systemLangCode, .langCode: values = ["ru", "en", "uz", "uk", "kk", "de", "fr", "es", "it", "pt", "tr", "ar", "zh", "ja", "ko"]
         }
         if let automatic, !automatic.isEmpty, !values.contains(automatic) { values.insert(automatic, at: 0) }

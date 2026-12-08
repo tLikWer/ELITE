@@ -1,4 +1,4 @@
-"""Persisted key compatibility and 13.2 integration regressions (source checks)."""
+"""Persisted key compatibility and upstream integration regressions (source checks)."""
 from pathlib import Path
 import re
 import unittest
@@ -8,6 +8,23 @@ CORE = ROOT / "submodules/TelegramCore/Sources"
 
 
 class UpgradeCompatibilityTests(unittest.TestCase):
+    def test_new_settings_screen_routes_to_elite_tools_and_account_login(self):
+        settings = ROOT / "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings"
+        rows = (settings / "SettingsRowViews.swift").read_text(encoding="utf-8")
+        actions = (settings / "SettingsActions.swift").read_text(encoding="utf-8")
+        self.assertIn("destination: .eliteTools", rows)
+        self.assertIn("eliteToolsController(context: self.context)", actions)
+        add_account = actions.split("func addAccount()", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("sharedContext.beginNewAuth(", add_account)
+        self.assertNotIn("maximumAvailableAccounts", add_account)
+        tab = (settings / "SettingsTabItem.swift").read_text(encoding="utf-8")
+        self.assertIn("settingsTabAvatarImage(", tab)
+
+    def test_new_profile_screen_dispatches_open_and_close_events(self):
+        screen = (ROOT / "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift").read_text(encoding="utf-8")
+        for visible in ("true", "false"):
+            self.assertIn(f"profileVisibilityChanged(peerId: self.peerId, visible: {visible})", screen)
+
     def test_installed_archive_and_queue_keys_are_unchanged_and_unique(self):
         source = (CORE / "SyncCore/SyncCore_Namespaces.swift").read_text(encoding="utf-8")
         enum = source.split("private enum PreferencesKeyValues: Int32 {", 1)[1].split("\n}", 1)[0]
@@ -15,7 +32,8 @@ class UpgradeCompatibilityTests(unittest.TestCase):
         self.assertEqual({name: keys[name] for name in ["eliteMessageArchive", "eliteReplyQueue", "eliteExpiringMessageQueue"]},
                          {"eliteMessageArchive": 52, "eliteReplyQueue": 53, "eliteExpiringMessageQueue": 54})
         self.assertEqual(len(keys), len(set(keys.values())), "A new Telegram preference must not reuse an installed Elite key")
-        self.assertNotIn(keys["stateSyncDebugSettings"], [52, 53, 54])
+        self.assertEqual([keys[name] for name in ("stateSyncDebugSettings", "pendingForumThreadInfos", "pendingThreadReads")],
+                         [10052, 10053, 10054])
 
     def test_installed_local_favorite_collections_are_unchanged_and_unique(self):
         source = (CORE / "SyncCore/SyncCore_Namespaces.swift").read_text(encoding="utf-8")
