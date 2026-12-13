@@ -15,6 +15,39 @@ from app_store_checks import PURPOSE_KEYS, source_contract
 
 
 class BuildFailureTests(unittest.TestCase):
+    def test_dependency_stage_uses_release_platform_and_never_exports_ipa(self):
+        from build_contract import evaluate_rule_arguments
+        from types import SimpleNamespace
+        targets = evaluate_rule_arguments()
+        deps = targets["EliteBuildDependencies"]
+        self.assertEqual(deps["platform_type"], "ios")
+        self.assertEqual(deps["minimum_os_version"], targets["Telegram"]["minimum_os_version"])
+        self.assertIn("manual", deps["tags"])
+        for label in deps["deps"]:
+            package, _, target = label[2:].partition(":")
+            self.assertIn('name = "' + (target or Path(package).name) + '"',
+                          (elite.ROOT / package / "BUILD").read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "build-input").mkdir()
+            artifacts = root / "artifacts"
+            artifacts.mkdir()
+            (artifacts / "Elite.ipa").write_bytes(b"OLD")
+            elite.write_json(root / "private/configuration.json", {"api_hash": "a" * 32})
+            process = SimpleNamespace(stdout=io.StringIO(""), wait=lambda: 0)
+            with patch.object(elite, "ROOT", root), patch.object(elite, "PRIVATE", root / "private"), \
+                 patch.object(elite, "ARTIFACTS", artifacts), patch.object(elite, "check_host"), \
+                 patch.object(elite, "project", return_value={"embed_watch_app": False}), \
+                 patch.dict(elite.os.environ, {"PROJECT_BUILD_NUMBER": "31"}, clear=True), \
+                 patch.object(elite.subprocess, "Popen", return_value=process) as popen:
+                elite.build(dependencies_only=True)
+            command = popen.call_args.args[0]
+            self.assertIn("--target=//Telegram:EliteBuildDependencies", command)
+            self.assertIn("--configuration=release_arm64", command)
+            self.assertFalse(any(arg.startswith("--outputBuildArtifactsPath") for arg in command))
+            self.assertFalse((artifacts / "Elite.ipa").exists())
+            self.assertFalse((artifacts / "build-metadata.json").exists())
+
     def test_compile_failure_is_fail_fast_sanitized_and_records_timing_without_stale_ipa(self):
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as directory:

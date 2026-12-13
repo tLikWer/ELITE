@@ -130,9 +130,11 @@ def unpack(archive, destination):
     return len(entries)
 
 
-def run(operation, root=ROOT, env=None):
+def run(operation, root=ROOT, env=None, *, required=False):
     env = os.environ if env is None else env
     if env.get("ELITE_BAZEL_CACHE", "1") == "0":
+        if required or operation == "check":
+            raise ValueError("Cache disabled")
         print("Bazel cache disabled; using a clean build")
         return
     cache = root / "build-input/bazel-cache"
@@ -143,13 +145,23 @@ def run(operation, root=ROOT, env=None):
     if not private.is_dir():
         raise ValueError("Release private directory is missing")
     if operation == "restore" and not sealed.is_file():
+        if required:
+            raise ValueError("Prepared cache missing")
         print("Bazel cache: cold build (no saved cache yet)")
         return
     if operation == "save" and not cache.is_dir():
+        if required:
+            raise ValueError("Missing Bazel action data")
         print("Bazel cache: no action results to save")
         return
     key = cache_key(env, json.loads((root / "versions.json").read_text()),
                     json.loads((root / "elite/project.json").read_text()))
+    if operation == "check":
+        # Fail before a long preparation job if the crypto wheel is unavailable.
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        Cipher(algorithms.AES(key), modes.GCM(os.urandom(12))).encryptor().finalize()
+        print("Bazel cache encryption available")
+        return
     started = time.monotonic()
     with tempfile.TemporaryDirectory(prefix="cache-", dir=private) as temporary:
         staging = Path(temporary)
@@ -159,10 +171,14 @@ def run(operation, root=ROOT, env=None):
                 raise ValueError("Refusing to replace an existing disk cache")
             decrypt(sealed, archive, key)
             count = unpack(archive, staging / "unpacked")
+            if required:
+                check_contents(staging / "unpacked")
             cache.parent.mkdir(parents=True, exist_ok=True)
             (staging / "unpacked").rename(cache)
             report = {"files": count}
         else:
+            if required:
+                check_contents(cache)
             report = pack(cache, archive)
             pending = staging / "cache.aesgcm"
             encrypt(archive, pending, key)
@@ -175,15 +191,26 @@ def run(operation, root=ROOT, env=None):
         print("Bazel cache: " + json.dumps(report, sort_keys=True))
 
 
+def check_contents(directory):
+    for namespace in ("ac", "cas"):
+        if not any(ENTRY.fullmatch(p.relative_to(directory).as_posix()) and p.is_file()
+                   and not p.is_symlink() and not p.parent.is_symlink()
+                   for p in (directory / namespace).glob("*/*")):
+            raise ValueError("Incomplete Bazel cache")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("restore", "save"))
+    parser.add_argument("operation", choices=("restore", "save", "check"))
+    parser.add_argument("--required", action="store_true", help="Stop rather than retry a cold build")
     args = parser.parse_args()
     try:
-        run(args.operation)
+        run(args.operation, required=args.required)
     except Exception as exc:
         # Cache corruption, key rotation, missing wheel or storage trouble must not
         # turn a valid build red. Do not print exception data that may contain secrets.
+        if args.required or args.operation == "check":
+            raise SystemExit(f"Bazel cache {args.operation} failed ({type(exc).__name__}); stopping before a cold retry") from None
         print(f"Bazel cache {args.operation} skipped ({type(exc).__name__}); continuing without it")
 
 

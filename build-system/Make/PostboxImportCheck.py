@@ -66,6 +66,9 @@ _BLOCK_COMMENT_STOPS = re.compile(r'/\*|\*/')
 _STRING_STOPS = re.compile(r'\\|"|\n')
 _MULTILINE_STRING_STOPS = re.compile(r'\\|"""')
 _FLAT_INTERPOLATION = re.compile(r'[^()"/]*\)')
+# Common one-line literals can be handled in one pass. Leave escapes, multiple
+# interpolations and nested expressions to the state machine below.
+_SIMPLE_LITERAL = re.compile(r'"[^"\\\n]*(?:\\\(([^()"/\n]*)\)[^"\\\n]*)?"')
 
 
 def _blank(text):
@@ -133,6 +136,15 @@ def strip_comments_and_strings(text):
                     out.append('   ')
                     i += 3
                 else:
+                    literal = _SIMPLE_LITERAL.match(text, i)
+                    if literal is not None:
+                        start, end = literal.span(1)
+                        if start < 0:
+                            out.append(' ' * (literal.end() - i))
+                        else:
+                            out.extend((' ' * (start - i), text[start:end], ' ' * (literal.end() - end)))
+                        i = literal.end()
+                        continue
                     stack.append(['str', 0])
                     out.append(' ')
                     i += 1

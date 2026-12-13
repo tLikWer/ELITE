@@ -84,6 +84,32 @@ class CacheArchiveTests(unittest.TestCase):
         cache.run("restore", self.root, {})
         self.assertFalse(self.disk.exists())
 
+    def test_required_cache_does_not_fall_back_to_a_cold_release(self):
+        for operation in ("save", "restore"):
+            with self.assertRaises(ValueError):
+                cache.run(operation, self.root, self.env, required=True)
+        with self.assertRaises(ValueError):
+            cache.run("check", self.root, {"ELITE_BAZEL_CACHE": "0"})
+        with patch.object(sys, "argv", ["bazel_cache.py", "restore", "--required"]), \
+             patch.object(cache, "run", side_effect=ValueError("PRIVATE DATA")), \
+             self.assertRaises(SystemExit) as result:
+            cache.main()
+        self.assertNotIn("PRIVATE DATA", str(result.exception))
+
+    @unittest.skipUnless(InvalidTag, "Install ci/requirements-cache.txt to test encryption")
+    def test_preparation_requires_index_and_blobs_and_can_resume(self):
+        cache.run("check", self.root, self.env)
+        blob = self.blob()
+        with self.assertRaises(ValueError):
+            cache.run("save", self.root, self.env, required=True)
+        self.assertFalse(self.sealed.exists())
+        index = self.blob(b"test result", "ac")
+        cache.run("save", self.root, self.env, required=True)
+        shutil.rmtree(self.disk)
+        cache.run("restore", self.root, self.env, required=True)
+        self.assertTrue((self.disk / blob).is_file())
+        self.assertTrue((self.disk / index).is_file())
+
     @unittest.skipUnless(InvalidTag, "Install ci/requirements-cache.txt to test encryption")
     def test_streaming_round_trip_crosses_several_chunk_boundaries(self):
         source = self.root / "large.zip"

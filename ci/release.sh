@@ -13,7 +13,24 @@ if [[ "${ELITE_SIGNING_SOURCE:-}" != "codemagic" ]]; then
   fi
 fi
 python3 ci/elite.py check-identity
-python3 ci/bazel_cache.py restore
+case "${1:-TestFlight}" in
+  PrepareDependencies)
+    python3 ci/bazel_cache.py check
+    python3 ci/elite.py build-dependencies
+    python3 ci/bazel_cache.py save --required
+    exit 0
+    ;;
+  TestFlightFromCache)
+    python3 ci/bazel_cache.py restore --required
+    ;;
+  TestFlight)
+    python3 ci/bazel_cache.py restore
+    ;;
+  *)
+    echo "Unknown release stage" >&2
+    exit 1
+    ;;
+esac
 python3 ci/elite.py build
 python3 ci/test_elite_storage.py
 python3 ci/elite.py verify-ipa

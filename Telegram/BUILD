@@ -39,7 +39,7 @@ load(
     "xcode_provisioning_profile",
 )
 
-load("@build_bazel_rules_apple//apple:apple.bzl", "local_provisioning_profile")
+load("@build_bazel_rules_apple//apple:apple.bzl", "apple_static_library", "local_provisioning_profile")
 
 load("//Telegram:prebuilt_watchos.bzl",
     "apple_prebuilt_watchos_application",
@@ -170,6 +170,22 @@ genrule(
 )
 
 minimum_os_version = "15.0"
+
+# Optional Codemagic cache preparation. Use the same Apple iOS split transition
+# as the release frameworks. A direct build of each library would target macOS.
+# The aggregate archive itself is neither linked into Telegram nor distributed.
+apple_static_library(
+    name = "EliteBuildDependencies",
+    minimum_os_version = minimum_os_version,
+    platform_type = "ios",
+    tags = ["manual", "no-remote-cache"],
+    deps = [
+        "//submodules/FFMpegBinding",
+        "//submodules/TelegramCore",
+        "//submodules/TelegramUI/Components/MessageWidget/WidgetRuntimeExtension:WidgetRuntimeExtensionLib",
+        "//submodules/TgVoipWebrtc",
+    ],
+)
 
 notificationServiceExtensionVersion = "v1"
 

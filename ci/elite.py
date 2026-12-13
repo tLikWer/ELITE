@@ -371,7 +371,7 @@ def redact(line, env):
     return line
 
 
-def build():
+def build(*, dependencies_only=False):
     check_host()
     number = build_number(os.environ)
     config = read_json(PRIVATE / "configuration.json")
@@ -383,8 +383,15 @@ def build():
     args = [sys.executable, "build-system/Make/Make.py", "--cacheDir=" + str(ROOT / "build-input/bazel-cache"),
             "build", "--configurationPath=" + str(PRIVATE / "configuration.json"),
             "--codesigningInformationPath=" + str(PRIVATE / "signing"), "--buildNumber=" + number,
-            "--configuration=release_arm64",
-            "--outputBuildArtifactsPath=" + str(PRIVATE / "output")]
+            "--configuration=release_arm64"]
+    if dependencies_only:
+        # The isolated graph is mostly C/C++ objects. Retain the memory budget
+        # and keep the four-job limit for the much larger Swift UI build.
+        with (ROOT / "build-input/elite.bazelrc").open("a", encoding="utf-8") as rc:
+            rc.write("build --jobs=6\n")
+        args.append("--target=//Telegram:EliteBuildDependencies")
+    else:
+        args.append("--outputBuildArtifactsPath=" + str(PRIVATE / "output"))
     # Fail fast for routine releases. Opt in when collecting several independent errors.
     if os.environ.get("ELITE_CONTINUE_ON_ERROR") == "1":
         args.append("--continueOnError")
@@ -407,6 +414,9 @@ def build():
         "exit_code": status, "bazel_summary": bazel_summary,
     })
     require(status == 0, "Official Bazel build failed; see sanitized artifacts/build.log")
+    if dependencies_only:
+        print("Built release dependencies for the encrypted cache. No IPA was produced.")
+        return
     # Leave uploadable files private until verify_ipa has checked every bundle.
     # Codemagic publishing can run after a failed script.
     write_json(ARTIFACTS / "build-metadata.json", {
@@ -499,7 +509,8 @@ def cleanup():
 
 
 def main():
-    commands = {"validate": validate, "check-host": check_host, "prepare": prepare, "check-identity": check_identity, "check-publishing": check_publishing, "build": build, "verify-ipa": verify_ipa, "cleanup": cleanup}
+    commands = {"validate": validate, "check-host": check_host, "prepare": prepare, "check-identity": check_identity, "check-publishing": check_publishing, "build": build, "verify-ipa": verify_ipa, "cleanup": cleanup,
+                "build-dependencies": lambda: build(dependencies_only=True)}
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=commands)
     args = parser.parse_args()

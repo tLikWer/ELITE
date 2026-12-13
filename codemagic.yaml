@@ -3,6 +3,16 @@ workflows:
     name: Elite - signed iOS IPA (Bazel)
     instance_type: mac_mini_m2
     max_build_duration: 120
+    # Both stages must use this workflow ID because Codemagic scopes caches by workflow.
+    inputs:
+      stage:
+        description: Build stage
+        type: choice
+        default: TestFlight
+        options:
+          - TestFlight
+          - PrepareDependencies
+          - TestFlightFromCache
     integrations:
       app_store_connect: SavdoGO
     environment:
@@ -39,8 +49,8 @@ workflows:
           python3 ci/test_elite_swift.py
           python3 -m unittest discover -s build-system/Make/tests -v
           python3 build-system/Make/PostboxImportCheck.py
-      - name: Validate signing, build full Bazel target, verify IPA and clean secrets
-        script: bash ci/release.sh
+      - name: Build ${{ inputs.stage }} with Bazel and clean secrets
+        script: bash ci/release.sh "${{ inputs.stage }}"
     artifacts:
       - artifacts/Elite.ipa
       - artifacts/Elite.DSYMs.zip
