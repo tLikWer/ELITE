@@ -20,10 +20,19 @@ class UpgradeCompatibilityTests(unittest.TestCase):
         tab = (settings / "SettingsTabItem.swift").read_text(encoding="utf-8")
         self.assertIn("settingsTabAvatarImage(", tab)
 
-    def test_new_profile_screen_dispatches_open_and_close_events(self):
-        screen = (ROOT / "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/ProfileScreen.swift").read_text(encoding="utf-8")
-        for visible in ("true", "false"):
-            self.assertIn(f"profileVisibilityChanged(peerId: self.peerId, visible: {visible})", screen)
+    def test_profile_screens_share_each_lifecycle_override_with_upstream(self):
+        root = ROOT / "submodules/TelegramUI/Components/PeerInfo"
+        for module, controller in (("ProfileScreen", "ProfileScreen"), ("PeerInfoScreen", "PeerInfoScreenImpl")):
+            source = (root / module / "Sources" / f"{module}.swift").read_text(encoding="utf-8")
+            screen = source.split(f"class {controller}:", 1)[1].split("\n}", 1)[0]
+            for method, visible in (("viewDidAppear", "true"), ("viewDidDisappear", "false")):
+                with self.subTest(controller=controller, method=method):
+                    bodies = re.findall(rf"^    [^\n]*\bfunc {method}\(.*?\n    \}}", screen, re.M | re.S)
+                    self.assertEqual(len(bodies), 1)
+                    self.assertEqual(bodies[0].count(f"super.{method}("), 1)
+                    self.assertEqual(bodies[0].count(f"profileVisibilityChanged(peerId: self.peerId, visible: {visible})"), 1)
+                    if controller == "PeerInfoScreenImpl" and method == "viewDidDisappear":
+                        self.assertIn("self.controllerNode.resetHeaderExpansion()", bodies[0])
 
     def test_installed_archive_and_queue_keys_are_unchanged_and_unique(self):
         source = (CORE / "SyncCore/SyncCore_Namespaces.swift").read_text(encoding="utf-8")

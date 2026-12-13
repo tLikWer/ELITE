@@ -7202,6 +7202,11 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                 self.controllerNode.resetHeaderExpansion()
             }
         }
+
+        if self.eliteAutomationProfileOpen, self.isMovingFromParent || self.isBeingDismissed || (self.navigationController as? NavigationController)?.viewControllers.contains(where: { $0 === self }) == false {
+            self.eliteAutomationProfileOpen = false
+            self.context.engine.automations.profileVisibilityChanged(peerId: self.peerId, visible: false)
+        }
     }
     
     override public func viewWillDisappear(_ animated: Bool) {
@@ -7304,13 +7309,6 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
     }
     
     fileprivate weak var expansionQrCodeToPush: ViewController?
-    override public func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        if self.eliteAutomationProfileOpen, self.isMovingFromParent || self.isBeingDismissed || (self.navigationController as? NavigationController)?.viewControllers.contains(where: { $0 === self }) == false {
-            self.eliteAutomationProfileOpen = false
-            self.context.engine.automations.profileVisibilityChanged(peerId: self.peerId, visible: false)
-        }
-    }
     private weak var expandedQrCode: ViewController?
 
     override public func navigationExpansionSource(above controller: ViewController, operation: NavigationExpansionOperation) -> NavigationExpansionSource? {
