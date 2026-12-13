@@ -17,7 +17,7 @@ func markMentionsSeenInteractively(transaction: Transaction, ids: [MessageId], s
                 transaction.updateMessage(id, update: { currentMessage in
                     var attributes = currentMessage.attributes
                     loop: for j in 0 ..< attributes.count {
-                        if let attribute = attributes[j] as? ConsumablePersonalMentionMessageAttribute {
+                        if attributes[j] is ConsumablePersonalMentionMessageAttribute {
                             attributes[j] = ConsumablePersonalMentionMessageAttribute(consumed: !synchronize, pending: synchronize)
                             break loop
                         }
