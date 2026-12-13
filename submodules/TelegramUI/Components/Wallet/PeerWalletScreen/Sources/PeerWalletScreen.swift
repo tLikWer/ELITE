@@ -151,6 +151,9 @@ private final class PeerWalletOverlayComponent: Component {
         private var cardFrame = CGRect.zero
         private var buttonFrame = CGRect.zero
         private var animationSize = CGSize.zero
+        private var hasAnimationLayout: Bool {
+            return self.animationSize.width > 0.0 && self.animationSize.height > 0.0 && !self.cardFrame.isEmpty
+        }
         private var animator: SharedDisplayLinkDriver.Link?
         private var progress: CGFloat = 0.0
         private var usesFlight = false
@@ -278,7 +281,7 @@ private final class PeerWalletOverlayComponent: Component {
             let backgroundAlpha = self.backgroundHidden ? 0.0 : self.backgroundProgress
             self.blurView.alpha = backgroundAlpha
             self.dimView.alpha = backgroundAlpha
-            guard let card = self.card.view as? WalletCardComponent.View else { return }
+            guard self.hasAnimationLayout, let card = self.card.view as? WalletCardComponent.View else { return }
             var transform = CATransform3DIdentity
             var center = self.cardFrame.center
             self.cardContainer.alpha = 1.0
@@ -475,7 +478,7 @@ private final class PeerWalletOverlayComponent: Component {
         }
 
         private func beginPendingAnimation() {
-            guard self.pendingAnimateIn, self.window != nil, !self.bounds.isEmpty, !self.cardFrame.isEmpty else { return }
+            guard self.pendingAnimateIn, self.window != nil, !self.bounds.isEmpty, self.hasAnimationLayout else { return }
             self.pendingAnimateIn = false
             self.usesFlight = self.prepareShutter(initialSource: self.initialSource)
             self.initialSource = nil
@@ -659,13 +662,18 @@ private final class PeerWalletOverlayComponent: Component {
                 cardView.giftStyleUpdated = nil
             }
 
-            let isOwnWallet = component.peer.id == component.context.account.peerId
-            let showsWalletInfo = !isOwnWallet && !state.hasOwnWallet
+            // A display-only card needs the same transition geometry even without a send button.
+            defer {
+                self.animationSize = availableSize
+                self.applyProgress()
+                self.beginPendingAnimation()
+            }
             guard let sendMoney = component.sendMoney else {
                 self.sendButton.view?.removeFromSuperview()
-                self.beginPendingAnimation()
                 return availableSize
             }
+            let isOwnWallet = component.peer.id == component.context.account.peerId
+            let showsWalletInfo = !isOwnWallet && !state.hasOwnWallet
             let buttonSize = self.sendButton.update(
                 transition: transition,
                 component: AnyComponent(ButtonComponent(
@@ -702,9 +710,6 @@ private final class PeerWalletOverlayComponent: Component {
                 self.buttonFrame = CGRect(x: floor(centerX - buttonSize.width * 0.5), y: buttonTop, width: buttonSize.width, height: buttonSize.height)
                 transition.setFrame(view: buttonView, frame: self.buttonFrame)
             }
-            self.animationSize = availableSize
-            self.applyProgress()
-            self.beginPendingAnimation()
             return availableSize
         }
     }

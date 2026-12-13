@@ -8,6 +8,30 @@ CORE = ROOT / "submodules/TelegramCore/Sources"
 
 
 class UpgradeCompatibilityTests(unittest.TestCase):
+    def test_elite_list_callbacks_match_telegram_protocol(self):
+        protocol = (ROOT / "submodules/Display/Source/ListViewItem.swift").read_text(encoding="utf-8")
+        items = ROOT / "submodules/EliteTools/Sources"
+        for method in ("nodeConfiguredForParams", "updateNode"):
+            # Compare the callback type, including the return type of the outer closure.
+            declaration = re.search(rf"func {method}\(async: .*?completion: (.+)\)\s*$", protocol, re.M)
+            self.assertIsNotNone(declaration, method)
+            expected = "".join(declaration[1].split())
+            checked = 0
+            for path in items.rglob("*.swift"):
+                source = path.read_text(encoding="utf-8")
+                for callback in re.findall(rf"func {method}\(async: [^{{]*?completion: ([^{{]+?)\)\s*\{{", source):
+                    with self.subTest(file=path.name, method=method):
+                        self.assertEqual("".join(callback.split()), expected)
+                    checked += 1
+            self.assertGreater(checked, 0)
+
+    def test_profile_copy_has_themed_overlay_dependency(self):
+        common = ROOT / "submodules/TelegramUI/Components/PeerInfo/PeerInfoCommon"
+        source = (common / "Sources/EliteProfileAppearanceMenu.swift").read_text(encoding="utf-8")
+        if "OverlayStatusController(theme:" in source:
+            self.assertIn("import PresentationDataUtils", source)
+            self.assertIn('"//submodules/PresentationDataUtils"', (common / "BUILD").read_text(encoding="utf-8"))
+
     def test_new_settings_screen_routes_to_elite_tools_and_account_login(self):
         settings = ROOT / "submodules/TelegramUI/Components/PeerInfo/ProfileScreen/Sources/Settings"
         rows = (settings / "SettingsRowViews.swift").read_text(encoding="utf-8")

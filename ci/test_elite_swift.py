@@ -2,7 +2,9 @@
 """Fast native policy tests using the real SwiftSignalKit, before the full Bazel build."""
 from pathlib import Path
 import json
+import os
 import platform
+import re
 import subprocess
 import sys
 import tempfile
@@ -10,6 +12,70 @@ from test_elite_automations import run_automation_tests
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "submodules/TelegramCore/Sources"
+
+
+def changed_swift_paths():
+    """Include new integration files even if the manual macOS test list hasn't caught up."""
+    upstream = json.loads((ROOT / "elite/project.json").read_text(encoding="utf-8"))["upstream_commit"]
+    paths = subprocess.check_output(
+        ["git", "diff", "--name-only", "-z", "--diff-filter=ACMRT", upstream, "--", "*.swift"], cwd=ROOT
+    )
+    return [ROOT / os.fsdecode(path) for path in paths.split(b"\0") if path]
+
+
+def source_issues(source):
+    # The parser alone accepts a missing overload import and unused optional bindings.
+    # Restrict the latter check to single conditional casts with a flat body.
+    if re.search(r"\bOverlayStatusController\s*\(\s*theme\s*:", source) and not re.search(
+        r"(?m)^\s*import\s+PresentationDataUtils\b", source
+    ):
+        yield "OverlayStatusController(theme:type:) requires import PresentationDataUtils"
+    for match in re.finditer(r"\bif let (\w+) = [\w.\[\]]+ as\? [\w.]+\s*\{([^{}]*)\}", source):
+        name, body = match.groups()
+        if name != "_" and not re.search(rf"\b{name}\b", body):
+            line = source.count("\n", 0, match.start()) + 1
+            yield f"line {line}: unused conditional binding '{name}', use an 'is' check"
+
+
+def parse_sources(paths, compiler):
+    # Swift rejects two files with the same basename, even in separate modules.
+    # Short batches also fit the Windows command-line limit.
+    batches = []
+    windows = platform.system() == "Windows"
+    for path in sorted(set(paths)):
+        for names, batch in batches:
+            if path.name not in names and (not windows or len(batch) < 64):
+                names.add(path.name)
+                batch.append(path)
+                break
+        else:
+            batches.append(({path.name}, [path]))
+    failures = 0
+    for _, batch in batches:
+        try:
+            subprocess.run([*compiler, "-frontend", "-parse", "-warnings-as-errors", *map(str, batch)], check=True)
+        except subprocess.CalledProcessError:
+            failures += 1
+    return failures
+
+
+def check_sources():
+    paths = changed_swift_paths()
+    if not paths:
+        raise SystemExit("No Swift changes found against the pinned Telegram revision")
+    issues = [f"{path.relative_to(ROOT)}: {issue}" for path in paths
+              for issue in source_issues(path.read_text(encoding="utf-8"))]
+    compiler = ["xcrun", "swiftc"] if platform.system() == "Darwin" else ["swiftc"]
+    failures = parse_sources(paths, compiler)
+    if failures:
+        issues.append(f"Swift syntax checks failed in {failures} batches")
+    tests = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "ci/tests",
+                            "-p", "test_elite_upgrade_compatibility.py"], cwd=ROOT)
+    if tests.returncode:
+        issues.append("Telegram integration checks failed")
+    if issues:
+        raise SystemExit("\n".join(issues))
+    print(f"PASS: {len(paths)} changed Swift files parsed and checked for known source issues (no iOS type checking)")
 
 
 def test_archive_postbox(out):
@@ -333,24 +399,14 @@ def main():
             ROOT / "submodules/TelegramUI/Sources/EliteLoginTabController.swift",
             ROOT / "submodules/TelegramUI/Sources/EliteAutomationApplicationBridge.swift",
         ])
-        integration = sorted(set(integration))
-        # Different modules intentionally have identically named source files. Swift's parser
-        # rejects those in one invocation, so cover every path in basename-unique batches.
-        batches = []
-        for path in integration:
-            for names, paths in batches:
-                if path.name not in names:
-                    names.add(path.name)
-                    paths.append(path)
-                    break
-            else:
-                batches.append(({path.name}, [path]))
-        for _, paths in batches:
-            subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", *map(str, paths)], check=True)
-        # Swift rejects duplicate basenames in one invocation (TelegramUI has ChatController.swift too).
-        subprocess.run(["xcrun", "swiftc", "-frontend", "-parse", str(ROOT / "submodules/AccountContext/Sources/ChatController.swift")], check=True)
+        integration.append(ROOT / "submodules/AccountContext/Sources/ChatController.swift")
+        if parse_sources(integration, ["xcrun", "swiftc"]):
+            raise SystemExit("Swift integration syntax checks failed")
         print("PASS native Elite receipt/content/archive tests, real Postbox persistence and integration syntax checks (UIKit typechecking requires full Bazel build)")
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--check-sources"]:
+        check_sources()
+    else:
+        main()

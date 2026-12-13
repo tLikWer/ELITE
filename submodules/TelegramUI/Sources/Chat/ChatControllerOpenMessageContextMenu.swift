@@ -147,6 +147,51 @@ extension ChatControllerImpl {
         return items
     }
 
+    private func addEliteMessageActions(to actions: inout ContextController.Items, topMessage: EngineRawMessage, eliteHistory: [EliteMessageHistoryItem]) {
+        switch actions.content {
+        case let .list(itemList):
+            var eliteItems = itemList
+            eliteItems.append(contentsOf: self.eliteMessageMetadataMenuItems(message: EngineMessage(topMessage), existingItems: itemList))
+            if self.context.account.network.eliteSettings.isEnabled,
+               topMessage.flags.contains(.Incoming), topMessage.id.peerId != self.context.account.peerId,
+               topMessage.id.namespace == Namespaces.Message.Cloud || topMessage.id.namespace == Namespaces.Message.SecretIncoming {
+                eliteItems.insert(.action(ContextMenuActionItem(text: eliteText(self.context, "Прочитать", "Mark as Read"), textLayout: .secondLineWithValue(eliteText(self.context, "До этого сообщения включительно", "Up to this message")), icon: { theme in
+                    generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Read"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] _, finish in
+                    finish(.default)
+                    guard let self else { return }
+                    // Only this request is authorized; suppression remains on.
+                    let _ = (self.context.engine.messages.eliteMarkMessageRead(id: topMessage.id, threadId: self.chatLocation.threadId)
+                    |> deliverOnMainQueue).startStandalone(error: { [weak self] error in
+                        guard let self else { return }
+                        let text: String
+                        switch error {
+                        case .unavailable: text = eliteText(self.context, "Для этого сообщения отметка прочтения недоступна.", "A read receipt is unavailable for this message.")
+                        case .failed: text = eliteText(self.context, "Telegram не подтвердил прочтение. Попробуйте ещё раз.", "Telegram did not confirm the read receipt. Please try again.")
+                        }
+                        self.present(textAlertController(context: self.context, title: eliteText(self.context, "Не удалось отметить прочитанным", "Could not mark as read"), text: text, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
+                    })
+                })), at: 0)
+            }
+            if !eliteHistory.isEmpty {
+                eliteItems.append(.action(ContextMenuActionItem(text: eliteText(self.context, "История изменений", "Edit History"), icon: { theme in
+                    generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.contextMenu.primaryColor)
+                }, action: { [weak self] _, finish in
+                    finish(.default)
+                    Queue.mainQueue().after(0.3) {
+                        guard let self else { return }
+                        self.push(eliteMessageHistoryController(context: self.context, peerId: topMessage.id.peerId, messageId: topMessage.id))
+                    }
+                })))
+            }
+            actions.content = .list(eliteItems)
+        case let .twoLists(first, second):
+            actions.content = .twoLists(first, second + self.eliteMessageMetadataMenuItems(message: EngineMessage(topMessage), existingItems: first + second))
+        case .custom:
+            break
+        }
+    }
+
     func openMessageContextMenu(message: EngineMessage, selectAll: Bool, node: ASDisplayNode, frame: CGRect, anyRecognizer: UIGestureRecognizer?, location: CGPoint?) -> Void {
         if self.presentationInterfaceState.interfaceState.selectionState != nil {
             return
@@ -201,7 +246,7 @@ extension ChatControllerImpl {
 
             let canBypassReactionRestrictions = canBypassRestrictions(chatPresentationInterfaceState: self.presentationInterfaceState)
 
-            let _ = combineLatest(queue: .mainQueue(),
+            let menuData = combineLatest(queue: .mainQueue(),
                 self.context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: self.context.account.peerId)),
                 contextMenuForChatPresentationInterfaceState(chatPresentationInterfaceState: self.presentationInterfaceState, context: self.context, messages: updatedMessages, controllerInteraction: self.controllerInteraction, selectAll: selectAll, interfaceInteraction: self.interfaceInteraction, messageNode: node as? ChatMessageItemView),
                 peerMessageAllowedReactions(context: self.context, message: topMessage, ignoreDefault: canBypassReactionRestrictions),
@@ -209,7 +254,8 @@ extension ChatControllerImpl {
                 topMessageReactions(context: self.context, message: topMessage, subPeerId: self.chatLocation.threadId.flatMap(EnginePeer.Id.init), ignoreDefault: canBypassReactionRestrictions),
                 ApplicationSpecificNotice.getChatTextSelectionTips(accountManager: self.context.sharedContext.accountManager),
                 self.context.engine.messages.eliteMessageHistory(peerId: topMessage.id.peerId, messageId: topMessage.id) |> take(1)
-            ).startStandalone(next: { [weak self] peer, actions, allowedReactionsAndStars, selectedReactions, topReactions, chatTextSelectionTips, eliteHistory in
+            )
+            let _ = menuData.startStandalone(next: { [weak self] peer, actions, allowedReactionsAndStars, selectedReactions, topReactions, chatTextSelectionTips, eliteHistory in
                 guard let self else {
                     return
                 }
@@ -217,48 +263,7 @@ extension ChatControllerImpl {
                 var (allowedReactions, _) = allowedReactionsAndStars
                 
                 var actions = actions
-                switch actions.content {
-                case let .list(itemList):
-                    var eliteItems = itemList
-                    eliteItems.append(contentsOf: self.eliteMessageMetadataMenuItems(message: EngineMessage(topMessage), existingItems: itemList))
-                    if self.context.account.network.eliteSettings.isEnabled,
-                       topMessage.flags.contains(.Incoming), topMessage.id.peerId != self.context.account.peerId,
-                       topMessage.id.namespace == Namespaces.Message.Cloud || topMessage.id.namespace == Namespaces.Message.SecretIncoming {
-                        eliteItems.insert(.action(ContextMenuActionItem(text: eliteText(self.context, "Прочитать", "Mark as Read"), textLayout: .secondLineWithValue(eliteText(self.context, "До этого сообщения включительно", "Up to this message")), icon: { theme in
-                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Read"), color: theme.contextMenu.primaryColor)
-                        }, action: { [weak self] _, finish in
-                            finish(.default)
-                            guard let self else { return }
-                            // Only this request is authorized; suppression remains on.
-                            let _ = (self.context.engine.messages.eliteMarkMessageRead(id: topMessage.id, threadId: self.chatLocation.threadId)
-                            |> deliverOnMainQueue).startStandalone(error: { [weak self] error in
-                                guard let self else { return }
-                                let text: String
-                                switch error {
-                                case .unavailable: text = eliteText(self.context, "Для этого сообщения отметка прочтения недоступна.", "A read receipt is unavailable for this message.")
-                                case .failed: text = eliteText(self.context, "Telegram не подтвердил прочтение. Попробуйте ещё раз.", "Telegram did not confirm the read receipt. Please try again.")
-                                }
-                                self.present(textAlertController(context: self.context, title: eliteText(self.context, "Не удалось отметить прочитанным", "Could not mark as read"), text: text, actions: [TextAlertAction(type: .defaultAction, title: self.presentationData.strings.Common_OK, action: {})]), in: .window(.root))
-                            })
-                        })), at: 0)
-                    }
-                    if !eliteHistory.isEmpty {
-                        eliteItems.append(.action(ContextMenuActionItem(text: eliteText(self.context, "История изменений", "Edit History"), icon: { theme in
-                            generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Edit"), color: theme.contextMenu.primaryColor)
-                        }, action: { [weak self] _, finish in
-                            finish(.default)
-                            Queue.mainQueue().after(0.3) {
-                                guard let self else { return }
-                                self.push(eliteMessageHistoryController(context: self.context, peerId: topMessage.id.peerId, messageId: topMessage.id))
-                            }
-                        })))
-                    }
-                    actions.content = .list(eliteItems)
-                case let .twoLists(first, second):
-                    actions.content = .twoLists(first, second + self.eliteMessageMetadataMenuItems(message: EngineMessage(topMessage), existingItems: first + second))
-                case .custom:
-                    break
-                }
+                self.addEliteMessageActions(to: &actions, topMessage: topMessage, eliteHistory: eliteHistory)
                 
                 if allowedReactions != nil, case let .customChatContents(customChatContents) = self.presentationInterfaceState.subject {
                     if case let .hashTagSearch(publicPosts) = customChatContents.kind, publicPosts {
