@@ -210,7 +210,7 @@ final class EliteAutomationApplicationBridge {
             } else {
                 let cancelled = Atomic(value: false)
                 let lookup = (context.engine.data.get(TelegramEngine.EngineData.Item.Peer.Peer(id: peerId)) |> deliverOnMainQueue).start(next: { [weak self, weak context] peer in
-                    Task { @MainActor [weak self, weak context] in
+                    _ = Task<Void, Never> { @MainActor [weak self, weak context] in
                         guard !cancelled.with({ $0 }) else { return }
                         guard let context, let peer else {
                             completion(.failure(EliteAutomationAdapterError("Profile is unavailable")))

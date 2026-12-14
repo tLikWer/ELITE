@@ -8,6 +8,18 @@ CORE = ROOT / "submodules/TelegramCore/Sources"
 
 
 class UpgradeCompatibilityTests(unittest.TestCase):
+    def test_automation_profile_lookup_discards_task_and_rechecks_cancellation(self):
+        source = (ROOT / "submodules/TelegramUI/Sources/EliteAutomationApplicationBridge.swift").read_text(encoding="utf-8")
+        lookup = source.split('case "ui.openChat", "ui.openProfile":', 1)[1].split("return EACancellation", 1)[0]
+        before, after = lookup.split("await context.sharedContext.makePeerInfoController(", 1)
+        # Signal.start(next:) expects Void. A bare Task closure here is ambiguous in Swift 6.4.
+        self.assertRegex(before, r"_\s*=\s*Task(?:<Void,\s*Never>)?\s*\{\s*@MainActor")
+        self.assertIn("guard !cancelled.with", before)
+        presentation = after.split("context.sharedContext.presentGlobalController(", 1)
+        self.assertEqual(len(presentation), 2)
+        self.assertIn("guard !cancelled.with", presentation[0])
+        self.assertIn("primaryAccount == context.account.id.int64", presentation[0])
+
     def test_elite_list_callbacks_match_telegram_protocol(self):
         protocol = (ROOT / "submodules/Display/Source/ListViewItem.swift").read_text(encoding="utf-8")
         items = ROOT / "submodules/EliteTools/Sources"
