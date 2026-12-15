@@ -202,9 +202,19 @@ def validate():
 
     def pinned_modules(revision):
         entries = capture(["git", "ls-tree", "-r", revision], binary=True).splitlines()
-        return {entry for entry in entries if entry.startswith(b"160000 commit ")}
+        pins = {}
+        for entry in entries:
+            if entry.startswith(b"160000 commit "):
+                metadata, path = entry.split(b"\t", 1)
+                pins[path] = metadata.removeprefix(b"160000 commit ")
+        return pins
 
-    require(pinned_modules("HEAD") == pinned_modules(upstream), "Submodule paths or commits differ from the pinned upstream release")
+    expected_pins = pinned_modules(upstream)
+    tinylid_path = b"third-party/tinylid/tinylid"
+    require(tinylid_path in expected_pins, "TinyLID is missing from the pinned upstream release")
+    # Use the first TinyLID revision with both the GPL text and the Cargo license declaration.
+    expected_pins[tinylid_path] = b"64739ceb84a49d2b57bf2b017ac5a70cb6659a4f"
+    require(pinned_modules("HEAD") == expected_pins, "Submodule paths or commits differ from Elite's pinned revisions")
     modules = (ROOT / ".gitmodules").read_text(encoding="utf-8")
     require("url=../" not in modules and "url = ../" not in modules, "Relative Git URLs break personal forks")
     build = (ROOT / "Telegram/BUILD").read_text(encoding="utf-8")

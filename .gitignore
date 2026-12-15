@@ -83,6 +83,7 @@ tools/sim-watcher/dist/
 
 # Elite: generated credentials, signing material, and local verification output.
 /elite-private/
+/EliteAPNs/
 /artifacts/
 /verification-output/
 /.env

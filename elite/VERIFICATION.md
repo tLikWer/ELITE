@@ -251,7 +251,7 @@ Local verification after the fix: 50/50 Elite Python checks passed, including re
 
 ## Follow-up: personal TestFlight and shorter settings (2026-10-27)
 
-The owner confirmed the new features work and supplied a post-processing log for build UUID `d2e0925d-007d-4760-996b-4a4240e5595f`: upload and Apple processing succeeded, but external TestFlight beta review submission failed because First Name, Last Name, Phone Number and Email were missing from Beta App Review Information. This is not an IPA compilation or upload failure.
+The owner confirmed the new features work and supplied a post-processing log for that build: upload and Apple processing succeeded, but external TestFlight beta review submission failed because First Name, Last Name, Phone Number and Email were missing from Beta App Review Information. This is not an IPA compilation or upload failure.
 
 For the owner's personal use, `submit_to_testflight` is now false, while App Store Connect publishing/authentication remains enabled. Codemagic documents this flag as **beta review submission**, not upload. The configuration validator now enforces no external beta review and no App Store review; README instructions match the actual workflow. The already processed build can be assigned to an internal tester group without rebuilding. External testing would require completing the real review contact information separately.
 

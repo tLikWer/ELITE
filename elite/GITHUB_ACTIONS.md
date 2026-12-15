@@ -1,9 +1,10 @@
 # GitHub Actions: Bazel → signed IPA → TestFlight
 
-Two workflows are available on the `elite` branch:
+Three workflows are available on the `elite` branch:
 
 - **Elite checks** runs source audits, portable tests and the Postbox guard on pushes and pull requests. It never receives signing or Telegram credentials.
 - **Elite iOS - Bazel IPA** starts manually from Actions → Run workflow. It compiles the complete `Telegram/Telegram` target through `Make.py`, signs all seven bundles, verifies the IPA, saves artifacts and optionally uploads to App Store Connect for internal TestFlight. It does not submit to Beta App Review or App Store review.
+- **Elite iOS - Upload existing IPA** accepts a successful signed build's run ID and artifact ID. It validates the source artifact and uploads the same IPA to internal TestFlight while the artifact is available.
 
 The build uses GitHub's Apple Silicon `xcode-27` runner, explicitly selects Xcode 27.1 from `versions.json`, and uses the SHA256-pinned Bazel 9.2.0. The `codemagic-cli-tools` package runs locally on GitHub for Apple API/signing utilities; the Codemagic service, integration and build-minute balance are not involved.
 
@@ -27,7 +28,7 @@ The API key needs access to the Elite app and to Certificates, Identifiers & Pro
 
 ## Running
 
-Open [Elite iOS - Bazel IPA](https://github.com/tLikWer/ELITE/actions/workflows/elite-ios.yml), select `elite`, then Run workflow. Leave **Upload verified IPA…** enabled for TestFlight, or disable it for an IPA artifact only. An Ubuntu input check rejects missing credentials before starting the macOS build. Apple app access and identity are checked before compilation.
+Open **Elite iOS - Bazel IPA** in the repository's Actions tab, select `elite`, then Run workflow. Leave **Upload verified IPA…** enabled for TestFlight, or disable it for an IPA artifact only. An Ubuntu input check rejects missing credentials before starting the macOS build. Apple app access and identity are checked before compilation in either mode. Both signed workflows are scoped to the owner repository and `elite` in their YAML.
 
 The automatic build number is `200000 + GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT`, so a retry gets a different number. The optional input overrides it when needed; always use a number greater than the last uploaded build. If switching back to Codemagic after a GitHub upload, also override Codemagic's number (its default range starts at 100000).
 

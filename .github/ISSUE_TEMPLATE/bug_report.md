@@ -1,40 +1,25 @@
 ---
-name: "\U0001F41E Bug Report"
-about: "Report a bug if something isn't working as expected in Telegram Messenger for iOS."
-title: ""
+name: Bug report
+about: Describe a reproducible problem in Elite for iOS
 labels: bug
-assignees: ""
 ---
 
-<!-- Thanks for reporting issues of Telegram Messenger for iOS! 
-This is a bug report template. Please, be as descriptive as possible. Issues lacking detail, or for any other reason than to report a bug, may be closed without action.
+### What happened
 
-First, complete the checklist by replacing the empty checkboxes [] with checked ones [x]. -->
+Describe the actual and expected behavior.
 
-### Checklist
-- [ ] I am reporting an issue in existing functionality that does not work as intended
-- [ ] I've searched for existing [GitHub issues](https://github.com/telegrammessenger/Telegram-iOS/issues)
+### Steps to reproduce
 
-### Description
-Describe the issue that you are experiencing
-
-### Expected Behavior
-Tell us what should happen
-
-### Actual Behavior
-Tell us what happens instead
-
-### Steps to Reproduce
-1. 
-2. 
-3. 
-
-### Screenshots and Videos 
-Remove, if not applicable
+1.
+2.
+3.
 
 ### Environment
-**Device:** `iPhone/iPad X`
 
-**iOS version**: `13.X`
+- Elite version, build number, or commit
+- iOS version and device or simulator
+- Does this also reproduce in the official client, if checked?
 
-**App version:** `7.X`
+### Supporting information
+
+Optional screenshots or logs using a test account. Remove phone numbers, identifiers, message contents, tokens, and credentials. Report sensitive security issues privately.
